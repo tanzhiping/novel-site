@@ -10,6 +10,18 @@ const store = {
 const drafts = store.get('drafts', {}); // { bookId: { chId: {title, body, draft} } }
 const progress = store.get('progress', {}); // { bookId: { chId, para } }
 
+// ---- local identity (demo-grade, browser only) ----
+// A stable random id per browser. NOTE: this is client-side only — a determined user
+// could forge it. Real isolation needs a server; see HANDOVER.md.
+function userId() {
+  let id = store.get('uid', '');
+  if (!id) { id = 'u-' + Math.random().toString(36).slice(2, 10); store.put('uid', id); }
+  return id;
+}
+function nick() { return store.get('nick', '') || ('读者' + userId().slice(-4)); }
+const isMine = (b) => !!b && b.owner === userId();
+const isPublic = (b) => !!b && b.owner === 'public';
+
 // ---- auto-publish config ----
 // Token lives only in this browser's localStorage — it is never written into the site source.
 // A classic PAT with repo scope (or fine-grained Contents:read/write on this repo) works.
@@ -18,11 +30,13 @@ const DATA_API = `https://api.github.com/repos/${REPO}/contents/data/novels.json
 const token = () => (store.get('token', '') || '').trim();
 
 // Merge a published patch into a books array. Returns a new array; never mutates input.
+// Enforces ownership: only chapters for books the current user owns are merged.
 function mergePatch(books, published) {
   const out = JSON.parse(JSON.stringify(books));
+  const uid = userId();
   for (const [bookId, chapters] of Object.entries(published || {})) {
-    let book = out.find((b) => b.id === bookId);
-    if (!book) continue; // new books are created locally only; publish focuses on chapters
+    const book = out.find((b) => b.id === bookId);
+    if (!book || book.owner !== uid) continue; // 只能改自己的书
     for (const [chId, ch] of Object.entries(chapters)) {
       const entry = { id: chId, title: ch.title, words: ch.words, draft: false, body: ch.body };
       const i = book.chapters.findIndex((c) => c.id === chId);
@@ -33,19 +47,16 @@ function mergePatch(books, published) {
   return out;
 }
 
-// Publish straight to the repo via the Contents API. Throws on error so caller can fall back.
-async function publishOnline(patch) {
+// Commit a full books array to the repo via the Contents API. Throws on error.
+async function commitBooks(books, message, patchForFallback) {
   const tok = token();
-  if (!tok) throw Object.assign(new Error('未配置 token'), { code: 'no-token' });
-  const headers = { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' };
+  if (!tok) throw Object.assign(new Error('未配置 token'), { code: 'no-token', patch: patchForFallback });
+  const headers = { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'yangguige/1.0' };
   const cur = await fetch(DATA_API, { headers }).then((r) => {
     if (!r.ok) throw new Error('读取线上书库失败 (HTTP ' + r.status + ')');
     return r.json();
   });
-  const merged = mergePatch(BOOKS, patch.published);
-  const content = btoa(unescape(encodeURIComponent(JSON.stringify(merged, null, 2) + '\n')));
-  const titles = Object.values(patch.published || {}).flatMap((cs) => Object.values(cs).map((c) => c.title));
-  const message = '发布章节：' + (titles[0] || '新章节') + (titles.length > 1 ? ` 等 ${titles.length} 章` : '');
+  const content = btoa(unescape(encodeURIComponent(JSON.stringify(books, null, 2) + '\n')));
   const res = await fetch(DATA_API, {
     method: 'PUT',
     headers: { ...headers, 'Content-Type': 'application/json' },
@@ -53,11 +64,18 @@ async function publishOnline(patch) {
   });
   if (!res.ok) {
     const info = await res.json().catch(() => ({}));
-    throw new Error('提交失败 (HTTP ' + res.status + ')' + (info.message ? '：' + info.message : ''));
+    throw Object.assign(new Error('提交失败 (HTTP ' + res.status + ')' + (info.message ? '：' + info.message : '')), { patch: patchForFallback });
   }
-  // reflect the published chapters in the local in-memory books so drafts stop showing as drafts
-  BOOKS.splice(0, BOOKS.length, ...merged);
+  BOOKS.splice(0, BOOKS.length, ...books); // keep in-memory books in sync
   return true;
+}
+
+// Publish chapters: merge then commit. Falls back to a patch download on failure.
+async function publishOnline(patch) {
+  const merged = mergePatch(BOOKS, patch.published);
+  const titles = Object.values(patch.published || {}).flatMap((cs) => Object.values(cs).map((c) => c.title));
+  const message = '发布章节：' + (titles[0] || '新章节') + (titles.length > 1 ? ` 等 ${titles.length} 章` : '');
+  return commitBooks(merged, message, patch);
 }
 
 function downloadPatch(patch) {
@@ -100,7 +118,7 @@ function renderShelf() {
     const pct = p ? Math.round((b.chapters.findIndex((c) => c.id === p.chId) + 1) / b.chapters.length * 100) : 0;
     return `<a class="book" href="#book/${b.id}">
       <div class="cover" style="${cover(b)}">${esc(b.title.slice(0, 6))}</div>
-      <div class="bt">${esc(b.title)}</div>
+      <div class="bt">${esc(b.title)}${isMine(b) ? '<span class="badge mine">我的</span>' : ''}</div>
       <div class="ba">${esc(b.author)} · ${done} 章${p ? ` · 已读至 ${pct}%` : ''}</div>
     </a>`;
   }).join('');
@@ -200,36 +218,87 @@ $('#nightBtn').onclick = () => { document.body.classList.toggle('dark'); $('#nig
 // ---- author ----
 let aBook = null, editingId = null;
 function renderAuthorBooks() {
-  $('#authorBooks').innerHTML = BOOKS.map((b) => {
-    const ds = Object.keys(drafts[b.id] ?? {}).length;
-    return `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px">
-      <div><b>${esc(b.title)}</b><div class="sub">共 ${b.chapters.length} 章 · ${ds} 篇草稿</div></div>
-      <button class="btn ghost" style="flex:none;padding:8px 16px" data-book="${b.id}">管理章节</button>
-    </div>`;
-  }).join('') + `<div style="display:flex;gap:10px;margin-top:10px">
+  const mine = BOOKS.filter(isMine);
+  $('#authorBooks').innerHTML = `<div class="idcard">身份：<b>${esc(nick())}</b> <span class="sub">（本机 · ${esc(userId())}）</span></div>` +
+    (mine.length
+      ? mine.map((b) => {
+          const ds = Object.keys(drafts[b.id] ?? {}).length;
+          return `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px">
+            <div><b>${esc(b.title)}</b><div class="sub">共 ${b.chapters.length} 章 · ${ds} 篇草稿</div></div>
+            <button class="btn ghost" style="flex:none;padding:8px 16px" data-book="${b.id}">管理章节</button>
+          </div>`;
+        }).join('')
+      : '<p class="sub" style="margin-top:14px">你还没有书。在下方创建一本，即可开始写作与发布。</p>') +
+    `<div style="display:flex;gap:10px;margin-top:14px">
       <input id="newBookTitle" placeholder="新书书名">
       <button class="btn" id="makeBook">创建</button></div>`;
   $('#authorBooks').querySelectorAll('[data-book]').forEach((btn) => btn.onclick = () => openAuthorBook(btn.dataset.book));
-  $('#makeBook').onclick = () => {
-    const t = $('#newBookTitle').value.trim();
-    if (!t) return;
-    BOOKS.push({ id: 'b' + Date.now(), title: t, author: 'me', tags: ['未分类'], status: '连载中', summary: '（简介待补）', cover: ['#2c4a6e', '#4a8f8f'], chapters: [] });
-    fetch('data/novels.json').then(() => {});
-    localStorage.setItem('yg-newbook', JSON.stringify(BOOKS[BOOKS.length - 1]));
-    alert('书已建在本地（演示环境新书不进线上库）；发布时随数据文件一起提交');
-    $('#newBookTitle').value = '';
-  };
+  $('#makeBook').onclick = makeBook;
 }
+
+// Create a book and commit it straight to the repo, owned by this browser.
+async function makeBook() {
+  const title = $('#newBookTitle').value.trim();
+  if (!title) return;
+  if (!token()) return alert('请先在上方配置 GitHub token，新书需要提交到线上书库');
+  const btn = $('#makeBook');
+  btn.disabled = true; btn.textContent = '创建中…';
+  const book = {
+    id: 'b' + Date.now(), title, author: nick(), tags: ['原创'], status: '连载中',
+    summary: '（简介待补）', cover: ['#2c4a6e', '#4a8f8f'],
+    owner: userId(), ownerName: nick(), chapters: [],
+  };
+  const next = [...BOOKS, book];
+  try {
+    await commitBooks(next, '新建书籍：' + title, { newBook: book });
+    $('#newBookTitle').value = '';
+    alert('新书已创建并上线！现在可以为它写章节了。');
+    renderAuthorBooks();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = '创建';
+    alert('创建失败：' + e.message + '（未写入线上，请重试）');
+  }
+}
+
+// 下架整本书：从线上书库移除（仅限本人）
+async function unpublishBook() {
+  if (!isMine(aBook)) return alert('只能下架自己的书');
+  if (!confirm('确定下架《' + aBook.title + '》？这本线的所有章节都会从书库移除，本机草稿也会清除。')) return;
+  if (!token()) return alert('请先配置 GitHub token');
+  const book = aBook;
+  const next = BOOKS.filter((b) => b.id !== book.id);
+  try {
+    await commitBooks(next, '下架书籍：' + book.title, { unpublish: book.id });
+    delete drafts[book.id]; store.put('drafts', drafts);
+    delete progress[book.id]; store.put('progress', progress);
+    alert('《' + book.title + '》已下架。');
+    $('#authorChapters').style.display = 'none';
+    $('#authorBooks').style.display = 'block';
+    renderAuthorBooks();
+    renderShelf();
+  } catch (e) {
+    alert('下架失败：' + e.message);
+  }
+}
+
 function openAuthorBook(id) {
   aBook = bookById(id);
+  if (!isMine(aBook)) return alert('只能管理自己的书');
   $('#authorBooks').style.display = 'none';
   $('#authorChapters').style.display = 'block';
   renderAuthorChapters();
 }
 function renderAuthorChapters() {
   const ds = drafts[aBook.id] ?? {};
-  const list = [...aBook.chapters.map((c) => ({ ...c, mine: false })), ...Object.entries(ds).map(([id, d]) => ({ id, title: d.title, words: d.body.length, mine: true, draft: true }))];
-  $('#authorChapters').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2>${esc(aBook.title)}</h2><button class="btn ghost" style="flex:none;padding:8px 14px" id="aBack">返回</button></div>` +
+  // 整本书都是本人的，线上章节也可编辑（编辑后重新发布覆盖）
+  const list = [...aBook.chapters.map((c) => ({ ...c, mine: true })), ...Object.entries(ds).map(([id, d]) => ({ id, title: d.title, words: d.body.length, mine: true, draft: true }))];
+  $('#authorChapters').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">
+      <h2 style="margin:0">${esc(aBook.title)}</h2>
+      <div style="display:flex;gap:6px">
+        <button class="btn ghost" style="flex:none;padding:8px 12px" id="aBack">返回</button>
+        <button class="btn ghost danger" style="flex:none;padding:8px 12px" id="aUnpub">下架</button>
+      </div>
+    </div>` +
     list.map((c) => `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:8px">
       <div><b>${esc(c.title)}${c.draft ? '<span class="draft-tag">草稿</span>' : ''}</b><div class="sub">${c.words} 字</div></div>
       <div style="display:flex;gap:6px">
@@ -239,6 +308,7 @@ function renderAuthorChapters() {
     </div>`).join('') +
     `<button class="newbook" id="newCh">＋ 写新章节</button>`;
   $('#aBack').onclick = () => { $('#authorBooks').style.display = 'block'; $('#authorChapters').style.display = 'none'; };
+  $('#aUnpub').onclick = unpublishBook;
   $('#authorChapters').querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => {
     const item = list.find((c) => c.id === b.dataset.edit);
     if (item?.mine) editChapter(b.dataset.edit); else openReader(aBook.id, b.dataset.edit);
@@ -266,6 +336,7 @@ function editChapter(chId) {
   $('#chPublish').onclick = () => saveChapter(false);
 }
 function saveChapter(draft) {
+  if (!isMine(aBook)) return alert('只能编辑自己书里的章节');
   const title = $('#chTitle').value.trim();
   const body = $('#chBody').value;
   if (!title || !body.trim()) return alert('标题和正文都要有');
@@ -303,6 +374,16 @@ function saveChapter(draft) {
 }
 function openAuthor() {
   go('author');
+  // 昵称
+  const nickInput = $('#nickInput');
+  if (nickInput) {
+    nickInput.value = nick();
+    const saveNick = $('#saveNick');
+    if (saveNick) saveNick.onclick = () => {
+      const v = nickInput.value.trim();
+      if (v) { store.put('nick', v); alert('昵称已保存'); renderAuthorBooks(); }
+    };
+  }
   // 回填已保存的 token（只显示是否配置，不回显明文到页面文本）
   const gh = $('#ghToken');
   if (gh) gh.value = token();

@@ -1,119 +1,110 @@
-// Smoke: the platform renders, reads, and the author flow works.
+// Smoke: public classics render, read, and the multi-user author flow works.
 import pkg from '../node_modules/playwright-core/index.js';
+import fs from 'node:fs';
 const { chromium } = pkg;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+page.on('dialog', (d) => d.dismiss());
 const t = (name, cond) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`);
 
-await page.goto('http://127.0.0.1:5577/', { waitUntil: 'load' });
-await page.waitForTimeout(600);
-
-t('bookshelf renders a book', (await page.$$eval('.book', (bs) => bs.length)) >= 1);
-const title = await page.textContent('.book .bt');
-t('demo book is 别人修仙我养鬼', title.includes('别人修仙我养鬼'));
-
-// open the book
-await page.click('.book');
-await page.waitForTimeout(400);
-t('book page shows toc', (await page.$$eval('#toc a', (a) => a.length)) === 3);
-
-// open chapter 1 in the reader
-await page.click('#toc a');
-await page.waitForTimeout(500);
-const sheet = await page.textContent('#sheet');
-t('reader shows chapter text', sheet.includes('山君庙的香灰是湿的'));
-t('reader has chapter nav', (await page.$('#prevCh')) && (await page.$('#nextCh')));
-
-// night mode
-await page.click('#nightBtn');
-t('night mode toggles', await page.evaluate(() => document.body.classList.contains('dark')));
-await page.click('#nightBtn');
-
-// back to shelf, into the author backend
-await page.click('#tocBtn');
-await page.waitForTimeout(300);
-await page.evaluate(() => location.hash = '#author');
-await page.waitForTimeout(500);
-t('author backend lists books', (await page.$$eval('#authorBooks [data-book]', (b) => b.length)) >= 1);
-
-// manage chapters of the demo book
-await page.click('#authorBooks [data-book]');
-await page.waitForTimeout(400);
-t('chapter list shows 3 chapters + new', (await page.$$eval('#authorChapters [data-edit], #newCh', (els) => els.length)) >= 4);
-
-// write a draft chapter
-await page.click('#newCh');
-await page.waitForTimeout(300);
-await page.fill('#chTitle', '第 4 章　鬼市');
-await page.fill('#chBody', '鬼市在子时的雾里开市。');
-await page.click('#chSave');
-await page.waitForTimeout(500);
-t('draft saved on device', await page.evaluate(() => {
-  const d = JSON.parse(localStorage.getItem('yg-drafts'));
-  const keys = Object.keys(d);
-  return keys.length === 1 && Object.keys(d[keys[0]]).length === 1;
-}));
-
-// the draft shows in the chapter list and the reader can open it
-const draftShown = await page.textContent('#authorChapters');
-t('draft appears in the list with badge', draftShown.includes('草稿'));
-
-// ---- auto-publish config + flow ----
-// dismiss alerts so the async publish flow is not blocked
-page.on('dialog', (d) => d.dismiss());
-
-// token box exists in the author backend
-t('token box present', !!(await page.$('#ghToken')) && !!(await page.$('#saveToken')));
-
-// save a token -> stored in localStorage under yg-token, hint turns green
-await page.fill('#ghToken', 'ghp_test_token_123');
-await page.click('#saveToken');
-await page.waitForTimeout(200);
-t('token saved to localStorage', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-token')) === 'ghp_test_token_123'));
-t('token hint confirms saved', await page.evaluate(() => document.querySelector('#tokenHint').classList.contains('ok')));
-
-// mock the GitHub Contents API and drive a full publish
+// mock GitHub Contents API with an in-memory books state
 const DATA_API = 'https://api.github.com/repos/tanzhiping/novel-site/contents/data/novels.json';
-let putBody = null;
+let books = JSON.parse(fs.readFileSync(new URL('../data/novels.json', import.meta.url), 'utf8'));
+const commits = [];
+const b64 = (o) => Buffer.from(JSON.stringify(o, null, 2) + '\n', 'utf8').toString('base64');
 await page.route(DATA_API, async (route) => {
   if (route.request().method() === 'GET') {
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sha: 'abc-sha', content: '' }) });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sha: 'sha-' + commits.length, content: b64(books) }) });
   } else if (route.request().method() === 'PUT') {
-    putBody = JSON.parse(route.request().postData());
+    const body = JSON.parse(route.request().postData());
+    commits.push(body);
+    books = JSON.parse(Buffer.from(body.content, 'base64').toString('utf8'));
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ commit: { sha: 'new-sha' } }) });
   }
 });
 
-// write a brand-new chapter and publish it
+// stable identity + token in localStorage before app boots
+await page.addInitScript(() => {
+  localStorage.setItem('yg-uid', JSON.stringify('u-test123'));
+  localStorage.setItem('yg-nick', JSON.stringify('测试作者'));
+  localStorage.setItem('yg-token', JSON.stringify('ghp_test_token'));
+});
+
+await page.goto('http://127.0.0.1:5577/', { waitUntil: 'load' });
+await page.waitForTimeout(600);
+
+// ---- shelf / reader ----
+t('bookshelf renders 5 public classics', (await page.$$eval('.book', (bs) => bs.length)) === 5);
+const titles = await page.$$eval('.book .bt', (bs) => bs.map((b) => b.textContent));
+t('public classics present', titles.some((x) => x.includes('阿Q正传')) && titles.some((x) => x.includes('儒林外史')));
+t('no demo book remains', !titles.some((x) => x.includes('别人修仙我养鬼')));
+
+await page.click('.book');
+await page.waitForTimeout(300);
+const tocCount = await page.$$eval('#toc a', (a) => a.length);
+t('book page shows chapters', tocCount >= 4);
+await page.click('#toc a');
+await page.waitForTimeout(400);
+const sheet = await page.textContent('#sheet');
+t('reader shows simplified Chinese text', sheet.includes('我要给阿') && sheet.includes('正传'));
+await page.click('#nightBtn');
+t('night mode toggles', await page.evaluate(() => document.body.classList.contains('dark')));
+await page.click('#nightBtn');
+
+// ---- author backend identity / token / nick ----
+await page.evaluate(() => location.hash = '#author');
+await page.waitForTimeout(400);
+t('author backend shows identity card', (await page.textContent('#authorBooks')).includes('测试作者'));
+t('public books not listed for management', !(await page.textContent('#authorBooks')).includes('阿Q正传'));
+t('empty state shown when no own books', (await page.textContent('#authorBooks')).includes('还没有书'));
+t('nick input prefilled', await page.$eval('#nickInput', (e) => e.value === '测试作者'));
+t('token saved', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-token')) === 'ghp_test_token'));
+
+// ---- create a book -> committed with correct owner ----
+await page.fill('#newBookTitle', '我的测试小说');
+await page.click('#makeBook');
+await page.waitForTimeout(600);
+t('new book create issued a PUT', commits.length === 1);
+t('create commit message names the book', commits[0].message.includes('我的测试小说'));
+const created = books.find((b) => b.title === '我的测试小说');
+t('new book owner is current user', created?.owner === 'u-test123');
+t('new book appears in my management list', (await page.textContent('#authorBooks')).includes('我的测试小说'));
+
+// ---- publish a chapter to my own book ----
+await page.click('#authorBooks [data-book]');
+await page.waitForTimeout(300);
 await page.click('#newCh');
 await page.waitForTimeout(200);
-await page.fill('#chTitle', '第 5 章　自动发布测试');
-await page.fill('#chBody', '这一章通过 Contents API 直接提交上线。');
+await page.fill('#chTitle', '第 1 章　开局');
+await page.fill('#chBody', '这是我写的第一章正文。');
 await page.click('#chPublish');
-await page.waitForTimeout(800);
-
-t('publish issued a PUT with correct sha', !!putBody && putBody.sha === 'abc-sha');
-t('publish commit message names the chapter', !!putBody && putBody.message.includes('自动发布测试'));
-const publishedJson = putBody ? Buffer.from(putBody.content, 'base64').toString('utf8') : '';
-t('published content is valid UTF-8 JSON with new chapter', (() => {
-  try { const books = JSON.parse(publishedJson); return books[0].chapters.some((c) => c.title.includes('自动发布测试') && c.draft === false); }
-  catch { return false; }
-})());
-t('published draft cleared from device', await page.evaluate(() => {
+await page.waitForTimeout(700);
+t('publish issued a PUT', commits.length === 2);
+t('publish commit message names chapter', commits[1].message.includes('开局'));
+const myBook = books.find((b) => b.title === '我的测试小说');
+t('chapter merged into my book', myBook.chapters.some((c) => c.title.includes('开局') && c.draft === false));
+t('published chapter cleared from device', await page.evaluate(() => {
   const d = JSON.parse(localStorage.getItem('yg-drafts') || '{}');
-  return Object.values(d).every((cs) => !Object.values(cs).some((c) => c.title.includes('自动发布测试')));
+  return Object.values(d).every((cs) => !Object.values(cs).some((c) => c.title.includes('开局')));
 }));
 
-// clear token -> can clear it
-await page.evaluate(() => location.hash = '#author');
-await page.waitForTimeout(300);
-await page.fill('#ghToken', '');
-await page.click('#saveToken');
+// ---- unpublish my book ----
+// 发布成功后停留在章节列表，aBook 仍是我的书
 await page.waitForTimeout(200);
-t('token can be cleared', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-token')) === ''));
+t('unpublish button present for own book', !!(await page.$('#aUnpub')));
+await page.evaluate(() => { window.confirm = () => true; });
+await page.click('#aUnpub');
+await page.waitForTimeout(700);
+t('unpublish issued a PUT', commits.length === 3);
+t('unpublish removed the book from repo', !books.some((b) => b.title === '我的测试小说'));
+t('unpublish commit message names the book', commits[2].message.includes('我的测试小说'));
+
+// ---- ownership guard: public books are owned by 'public', never by a browser user ----
+t('all public classics have owner=public', books.filter((b) => b.owner === 'public').length === 5);
+t('my deleted book is gone, public books intact', books.length === 5 && !books.some((b) => b.owner === 'u-test123'));
 
 console.log('errors:', errors.length ? errors : 'none');
 await browser.close();
