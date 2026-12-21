@@ -31,6 +31,11 @@ for (const a of assets) {
 
 // 构建号：时间 + 全部 hash 的短摘要
 // 摘要由内容决定；时间戳只在内容变化时更新，文件没改则完全幂等（不产生无意义 diff）。
+// 关键：把 index.html 自身内容也纳入摘要（去掉 buildVer 行避免循环），
+// 否则只改 index.html 的 CSS/脚本时构建号不变，会导致"自动版本检测"误判为无新版、用户看不到改动。
+const htmlCore = html.replace(/<div class="buildver"[^>]*id="buildVer"[^>]*>[\s\S]*?<\/div>/, '<div class="buildver" id="buildVer"></div>');
+const htmlHash = crypto.createHash('sha256').update(htmlCore).digest('hex').slice(0, 10);
+hashes['__index__'] = htmlHash;
 const combined = crypto.createHash('sha256').update(Object.values(hashes).join('')).digest('hex').slice(0, 8);
 const existing = html.match(/id="buildVer"[^>]*>版本\s*([\d.]+-[a-f0-9]+)</);
 let stamp;
@@ -53,5 +58,6 @@ if (/<div class="buildver"[^>]*id="buildVer"[^>]*>[\s\S]*?<\/div>/.test(html)) {
 
 fs.writeFileSync(htmlPath, html, 'utf8');
 console.log('版本号已更新：');
-for (const [a, h] of Object.entries(hashes)) console.log(`  ${a} -> ?v=${h}`);
+for (const [a, h] of Object.entries(hashes)) if (a !== '__index__') console.log(`  ${a} -> ?v=${h}`);
+console.log(`  index.html 内容hash：${htmlHash}`);
 console.log(`构建号：${build}`);
