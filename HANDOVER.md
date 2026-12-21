@@ -23,6 +23,7 @@ novel-site/
 ├── vendor/jszip.min.js   # JSZip 3.10.1（EPUB 解压用，本地化避免 CDN 依赖）
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
+├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
 ├── tools/smoke.mjs       # 主无头测试（55 项，mock Supabase API）
 └── tools/import-test.mjs # 导入功能测试（18 项，自包含 TXT/EPUB 样本）
 ```
@@ -33,7 +34,10 @@ novel-site/
 2. **执行 SQL**：SQL Editor 里先跑 `supabase/schema.sql`，再跑 `supabase/seed.sql`。
 3. **填配置**：把 `config.js` 两行改成项目 URL 和 anon key（Project Settings → API 里拿）。anon key 是公开的，放前端安全由 RLS 保证。
 4. **邮箱验证**：默认开启，测试时可到 Authentication → Providers → Email 关掉 "Confirm email"，否则注册后要先验证邮件。
-5. **上线**：`git add -A && git commit && git push`，Pages 1–2 分钟生效。
+5. **打版本号（每次改完前端必做）**：`node tools/version.mjs`。它按各资源内容 hash 自动更新 index.html 里的 `?v=`，并把构建号写进页面底部。文件改了 hash 就变（强制浏览器拉新），没改就不变（继续用缓存）——**不用再手动改版本号、用户也不用清缓存**。
+6. **上线**：`git add -A && git commit && git push`，Pages 1–2 分钟生效。
+
+> 版本机制：`tools/version.mjs` 对 vendor/jszip.min.js、config.js、data/novels.js、app.js 逐个算 SHA-256 前 10 位作 `?v=`；构建号=时间戳+全部 hash 的摘要。幂等：文件不变则 hash 不变。
 
 ## 数据格式
 
@@ -64,6 +68,7 @@ novel-site/
 - 作者后台：创建书（可填简介+标签）/ 写章存草稿 / 发布 / **编辑已发布章节**（点"改"加载线上内容，保存修改直接覆盖该章，不新增不删除）/ 编辑书籍信息（书名/简介/标签/状态）/ 下架整本，全部服务端校验 owner
 - 章节按序排列：`chapterNo(title)` 提取"第N章"（支持中文/阿拉伯数字，如第十二章/第 12 章），`sortChapters()` 排序；作者列表、读者目录、存储数组都按序（无章节号的置后）
 - 站名：**兔子**（改名 2026-12）；favicon 为"兔"字
+- **自动版本号**：`tools/version.mjs` 按内容 hash 给资源打 `?v=`（改了才变，破缓存），页面底部显示构建号，不用手动清浏览器缓存
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
 ## 常见坑（都踩过）

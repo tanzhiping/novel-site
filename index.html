@@ -97,6 +97,7 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .tokenbox input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 14px; background: var(--bg); color: var(--ink); }
 .tokenbox .pub-note { margin-top: 8px; }
 .tokenbox .pub-note.ok { color: #2e8b57; }
+.buildver { text-align: center; color: var(--dim); font-size: 11px; padding: 4px 0 20px; opacity: .6; }
 </style>
 </head>
 <body>
@@ -153,11 +154,12 @@ h2 { font-size: 17px; margin: 0 0 10px; }
     <div id="editor" class="editor" style="display:none"></div>
   </section>
 </div>
+<div class="buildver" id="buildVer">版本 20261221.2230-fef58890</div>
 
-<script src="vendor/jszip.min.js?v=20261221k"></script>
-<script src="config.js?v=20261221k"></script>
-<script src="data/novels.js?v=20261221k"></script>
-<script src="app.js?v=20261221k"></script>
+<script src="vendor/jszip.min.js?v=acc7e41455"></script>
+<script src="config.js?v=74350aa3ce"></script>
+<script src="data/novels.js?v=3dcd06916d"></script>
+<script src="app.js?v=aafd70d483"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

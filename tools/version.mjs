@@ -1,0 +1,50 @@
+// 自动版本号：按文件内容 hash 给静态资源打 ?v=，并在页面写入构建号。
+// 用法：node tools/version.mjs
+// 效果：文件改了 → hash 变 → 浏览器强制拉新；文件没改 → hash 不变 → 继续用缓存。
+// 以后每次改完前端代码、部署前跑一次即可，不用手动改版本号、不用清浏览器缓存。
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(fileURLToPath(new URL('../index.html', import.meta.url)));
+const htmlPath = path.join(root, 'index.html');
+let html = fs.readFileSync(htmlPath, 'utf8');
+
+// 需要打版本号的静态资源（相对站点根目录）
+const assets = [
+  'vendor/jszip.min.js',
+  'config.js',
+  'data/novels.js',
+  'app.js',
+];
+
+const hashOf = (p) => crypto.createHash('sha256').update(fs.readFileSync(path.join(root, p))).digest('hex').slice(0, 10);
+const hashes = {};
+for (const a of assets) {
+  hashes[a] = hashOf(a);
+  // 替换 src="路径?v=任意" 为 src="路径?v=<hash>"
+  const escaped = a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(src="${escaped}\\?v=)[^"]*(")`, 'g');
+  html = html.replace(re, `$1${hashes[a]}$2`);
+}
+
+// 构建号：时间 + 全部 hash 的短摘要（仅在内容变化时变）
+const combined = crypto.createHash('sha256').update(Object.values(hashes).join('')).digest('hex').slice(0, 8);
+const now = new Date();
+const pad = (n) => String(n).padStart(2, '0');
+const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.${pad(now.getHours())}${pad(now.getMinutes())}`;
+const build = `${stamp}-${combined}`;
+
+// 写入页面底部版本号（替换占位或插入）
+const verHtml = `<div class="buildver" id="buildVer">版本 ${build}</div>`;
+if (/<div class="buildver"[^>]*id="buildVer"[^>]*>[\s\S]*?<\/div>/.test(html)) {
+  html = html.replace(/<div class="buildver"[^>]*id="buildVer"[^>]*>[\s\S]*?<\/div>/, verHtml);
+} else {
+  html = html.replace('</div>\n\n<script src="vendor/', '</div>\n' + verHtml + '\n\n<script src="vendor/');
+}
+
+fs.writeFileSync(htmlPath, html, 'utf8');
+console.log('版本号已更新：');
+for (const [a, h] of Object.entries(hashes)) console.log(`  ${a} -> ?v=${h}`);
+console.log(`构建号：${build}`);
