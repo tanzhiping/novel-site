@@ -471,6 +471,9 @@ function updateReaderChrome() {
   var rt = $('#readerTitle'); if (rt) rt.textContent = state.book.title;
   var rpt = $('#rpBookTitle'); if (rpt) rpt.textContent = state.book.title;
   var rpp = $('#rpProgressText'); if (rpp) rpp.textContent = (idx + 1) + ' / ' + total + ' 章 · ' + pct + '%';
+  // 顶部常驻章节条：当前第几章 + 章节名
+  var cb = $('#chapterBarText');
+  if (cb) cb.textContent = '第 ' + (idx + 1) + ' / ' + total + ' 章 · ' + (state.ch.title || '');
   progress[state.book.id] = { chId: state.ch.id, para: state.para };
   store.put('progress', progress);
 }
@@ -652,6 +655,8 @@ $('#panelMask').onclick = closePanel;
 $('#rpClose').onclick = closePanel;
 $('#rpBack').onclick = function() { closePanel(); location.hash = '#shelf'; };
 $('#readerBack').onclick = function() { location.hash = '#shelf'; };
+var chapterBar = $('#chapterBar');
+if (chapterBar) chapterBar.onclick = function() { openPanel(); };
 $('#rpPrevCh').onclick = function() { goChapter(-1); };
 $('#rpNextCh').onclick = function() { goChapter(1); };
 $('#rpMode').onclick = function() {

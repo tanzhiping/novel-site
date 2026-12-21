@@ -142,6 +142,9 @@ t('shelf book opens reader directly', await page.evaluate(() => document.querySe
 t('reader shows simplified text', (await page.textContent('#sheet')).includes('我要给阿'));
 t('reader title shown', (await page.textContent('#readerTitle')).length > 0);
 t('scroll mode default', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode') || '"scroll"') === 'scroll'));
+// 顶部常驻章节条：显示第几章 + 章节名
+t('chapter bar visible', await page.$eval('#chapterBar', e => getComputedStyle(e).display !== 'none'));
+t('chapter bar shows chapter no + title', /第\s*\d+\s*\/\s*\d+\s*章/.test(await page.textContent('#chapterBarText')) && (await page.textContent('#chapterBarText')).length > 8);
 
 // ---- 点屏幕中间弹出功能卡 ----
 await page.click('#reader .pad'); // 默认点中心 = 中间 1/3

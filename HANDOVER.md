@@ -27,7 +27,7 @@ novel-site/
 ├── manifest.webmanifest  # PWA 清单（standalone 安装、图标、主题色）
 ├── sw.js                 # Service Worker（HTML network-first + 带hash静态资源 cache-first + API 不缓存）
 ├── icons/                # PWA 图标（192/512/maskable/apple-touch，"兔"字渐变）
-├── tools/smoke.mjs       # 主无头测试（91 项，mock Supabase API，手机视口）
+├── tools/smoke.mjs       # 主无头测试（93 项，mock Supabase API，手机视口）
 ├── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
 ├── tools/desk-test.mjs   # 响应式双 UI 测试（22 项，手机+桌面视口切换）
 └── tools/pwa-test.mjs    # PWA 测试（13 项，manifest/SW注册/预缓存/安装卡）
@@ -68,7 +68,7 @@ novel-site/
 - **书架收藏制 + 云同步**：书架只显示用户从书城加入的书（localStorage `yg-shelf`）；书城可加入、书架可移出；**发布的书默认不进书架，只在作者后台显示**。登录用户书架同步到 Supabase `shelf` 表（按 user_id，见 schema.sql 第8节），任意设备登录都是自己的书；本地书 `local-` 前缀不同步、只留本机
 - 书架（封面渐变、进度）、书页（目录、草稿徽标）
 - **书架/书城点书直接进阅读**（`#read/:bookId` → `openContinue()` 按 progress 从上次章节继续，没读过从第一章）
-- **阅读器（番茄式）**：沉浸纸色、进度条、**续读**（从上次段落继续）；**点屏三分区**——上1/3上一段（自动 prepend 上一章）、中间1/3弹出功能卡、下1/3下一段（自动 append 下一章）；**双阅读模式**（默认滑屏连读 `scroll`，`tap`：点屏翻段，模式存 `yg-readmode`）
+- **阅读器（番茄式）**：沉浸纸色、进度条、**顶部常驻章节条** `#chapterBar`（"第 X / Y 章 · 章节名"，点击弹出功能卡选章，随滚动更新，沉浸低调不遮挡正文）、**续读**（从上次段落继续）；**点屏三分区**——上1/3上一段（自动 prepend 上一章）、中间1/3弹出功能卡、下1/3下一段（自动 append 下一章）；**双阅读模式**（默认滑屏连读 `scroll`，`tap`：点屏翻段，模式存 `yg-readmode`）
   - **无限滚动（2026-12 终极去卡顿）**：`#sheet` 是连续容器，以当前章为中心预渲染前后各一章（`.ch-seg[data-ch]`）；滚动接近底部 `insertAdjacentHTML('beforeend',下一章)`、接近顶部 `afterbegin(上一章)` 并把 `scrollTop` 下移新增高度（视觉不跳）。全程**不替换正文 DOM**，跨章零卡顿。滚动用 rAF 节流，按屏幕顶部可见 `p` 的父 `.ch-seg[data-ch]` 更新 `state.ch/para` + `history.replaceState` 同步地址栏 + `markTocCur()` 更新目录高亮（只更新 chrome，不动正文）
   - `switchChapter()`：目标章已在容器就 `scrollIntoView` 无缝跳过去；否则（主动选章跨多章）以目标章为中心重建一次。`nextPara/prevPara` 点屏翻段到容器边界时也会按需 append/prepend
   - 阅读器给 body 加 `reading` class + `.sheet` 设 `overscroll-behavior:contain`；touchmove 只在"第一章顶部下拉"时 `preventDefault` 阻止浏览器下拉刷新（章节边界已由连续滚动自然处理，无需手势切章）
@@ -119,7 +119,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：91 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：93 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs
