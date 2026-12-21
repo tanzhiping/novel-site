@@ -1,438 +1,436 @@
-// 养鬼阁 — a novel platform: read on the phone, write chapters in the browser.
-// What is written is kept on the device (drafts) and handed over as a data file when published;
-// the site's books are served from data/novels.json.
-// ES5-friendly helpers (avoid ?. / ?? so older android browsers can parse this file)
+// 养鬼阁 — 对标番茄小说的在线小说平台。
+// 公版书静态随页加载；用户书存 Supabase，注册登录即可写作，RLS 保证只能改自己的书。
+// 纯 ES5 兼容写法：无 ?. / ?? / 顶层 await / type=module。
+
+// ---- 轻量兼容辅助 ----
 function val(v, d) { return v === null || v === undefined ? d : v; }
 function obj(o) { return o || {}; }
-// 轻量 polyfill：兼容较老安卓浏览器的 Array/Object 方法
 if (!Array.prototype.find) Array.prototype.find = function(fn){ for (var i=0;i<this.length;i++) if (fn(this[i],i,this)) return this[i]; return undefined; };
 if (!Array.prototype.findIndex) Array.prototype.findIndex = function(fn){ for (var i=0;i<this.length;i++) if (fn(this[i],i,this)) return i; return -1; };
-if (!Array.prototype.flatMap) Array.prototype.flatMap = function(fn){ var r=[]; for (var i=0;i<this.length;i++){ var v=fn(this[i],i,this); r=r.concat(v); } return r; };
+if (!Array.prototype.flatMap) Array.prototype.flatMap = function(fn){ var r=[]; for (var i=0;i<this.length;i++){ r=r.concat(fn(this[i],i,this)); } return r; };
 if (!Object.entries) Object.entries = function(o){ var r=[]; for (var k in o) if (o.hasOwnProperty(k)) r.push([k,o[k]]); return r; };
 if (!Object.values) Object.values = function(o){ var r=[]; for (var k in o) if (o.hasOwnProperty(k)) r.push(o[k]); return r; };
-const $ = (s) => document.querySelector(s);
-// 书库随页面同步加载（data/novels.js 设 window.__NOVELS__），不依赖运行时 fetch——
-// 微信 WebView 里 fetch 可能永久 pending 导致空书架。发布流程会同时更新 novels.js 与 novels.json。
-let BOOKS = Array.isArray(window.__NOVELS__) ? window.__NOVELS__ : [];
-const store = {
-  get(k, d) { try { return val(JSON.parse(localStorage.getItem('yg-' + k)), d); } catch(e) { return d; } },
-  put(k, v) { localStorage.setItem('yg-' + k, JSON.stringify(v)); },
+
+var $ = function(s) { return document.querySelector(s); };
+var esc = function(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); };
+var cover = function(b) { var c = b.cover || ['#2c4a6e','#4a8f8f']; return 'background:linear-gradient(135deg,' + c[0] + ',' + c[1] + ')'; };
+
+// ---- 配置 ----
+var SUPA_URL = (window.__SUPA_URL__ || '').replace(/\/$/, '');
+var SUPA_ANON = window.__SUPA_ANON__ || '';
+var SUPA_READY = SUPA_URL.indexOf('YOUR_PROJECT') < 0 && SUPA_ANON.indexOf('YOUR_ANON') < 0 && !!SUPA_URL && !!SUPA_ANON;
+
+var store = {
+  get: function(k, d) { try { return val(JSON.parse(localStorage.getItem('yg-' + k)), d); } catch(e) { return d; } },
+  put: function(k, v) { localStorage.setItem('yg-' + k, JSON.stringify(v)); },
+  del: function(k) { localStorage.removeItem('yg-' + k); }
 };
-const drafts = store.get('drafts', {}); // { bookId: { chId: {title, body, draft} } }
-const progress = store.get('progress', {}); // { bookId: { chId, para } }
+var drafts = store.get('drafts', {});
+var progress = store.get('progress', {});
+var session = store.get('session', null);
+var me = function() { return session && session.user ? session.user : null; };
+var myUid = function() { var u = me(); return u ? u.id : null; };
+var displayName = function() { return store.get('nick', '') || (me() ? me().email.split('@')[0] : '读者'); };
 
-// ---- local identity (demo-grade, browser only) ----
-// A stable random id per browser. NOTE: this is client-side only — a determined user
-// could forge it. Real isolation needs a server; see HANDOVER.md.
-function userId() {
-  let id = store.get('uid', '');
-  if (!id) { id = 'u-' + Math.random().toString(36).slice(2, 10); store.put('uid', id); }
-  return id;
+// ---- 数据：静态公版书 + Supabase 用户书 ----
+var PUBLIC_BOOKS = Array.isArray(window.__NOVELS__) ? window.__NOVELS__ : [];
+var USER_BOOKS = [];
+var BOOKS = [];
+function rebuildBooks() { BOOKS = PUBLIC_BOOKS.concat(USER_BOOKS); }
+var bookById = function(id) { return BOOKS.find(function(b){ return b.id === id; }); };
+
+// ---- Supabase REST 封装 ----
+function supaHeaders(withAuth) {
+  var h = { 'apikey': SUPA_ANON, 'Content-Type': 'application/json' };
+  if (withAuth && session && session.access_token) h['Authorization'] = 'Bearer ' + session.access_token;
+  return h;
 }
-function nick() { return store.get('nick', '') || ('读者' + userId().slice(-4)); }
-const isMine = (b) => !!b && b.owner === userId();
-const isPublic = (b) => !!b && b.owner === 'public';
-
-// ---- auto-publish config ----
-// Token lives only in this browser's localStorage — it is never written into the site source.
-// A classic PAT with repo scope (or fine-grained Contents:read/write on this repo) works.
-const REPO = 'tanzhiping/novel-site';
-const DATA_API = `https://api.github.com/repos/${REPO}/contents/data/novels.json`;
-const token = () => (store.get('token', '') || '').trim();
-
-// Merge a published patch into a books array. Returns a new array; never mutates input.
-// Enforces ownership: only chapters for books the current user owns are merged.
-function mergePatch(books, published) {
-  const out = JSON.parse(JSON.stringify(books));
-  const uid = userId();
-  for (const [bookId, chapters] of Object.entries(published || {})) {
-    const book = out.find((b) => b.id === bookId);
-    if (!book || book.owner !== uid) continue; // 只能改自己的书
-    for (const [chId, ch] of Object.entries(chapters)) {
-      const entry = { id: chId, title: ch.title, words: ch.words, draft: false, body: ch.body };
-      const i = book.chapters.findIndex((c) => c.id === chId);
-      if (i >= 0) book.chapters[i] = { ...book.chapters[i], ...entry };
-      else book.chapters.push(entry);
-    }
+async function supaFetch(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign(supaHeaders(opts.auth !== false), opts.headers || {});
+  var r = await fetch(SUPA_URL + path, opts);
+  var text = await r.text();
+  var data = null;
+  try { data = text ? JSON.parse(text) : null; } catch(e) { data = text; }
+  if (!r.ok) {
+    var err = new Error((data && data.message) || ('HTTP ' + r.status));
+    err.status = r.status;
+    throw err;
   }
-  return out;
+  return data;
+}
+async function sbLoadBooks() {
+  if (!SUPA_READY) return;
+  var rows = await supaFetch('/rest/v1/books?select=*', { auth: false });
+  // 过滤掉 owner_id 为空的公版书（它们由静态 novels.js 提供，避免重复显示）
+  USER_BOOKS = (rows || []).filter(function(b){ return !!b.owner_id; }).map(function(b){
+    return {
+      id: b.id, title: b.title, author: b.author, tags: b.tags || [], status: b.status,
+      summary: b.summary,
+      cover: typeof b.cover === 'string' ? JSON.parse(b.cover) : (b.cover || ['#2c4a6e','#4a8f8f']),
+      chapters: typeof b.chapters === 'string' ? JSON.parse(b.chapters) : (b.chapters || []),
+      owner_id: b.owner_id, owner_name: b.owner_name || ''
+    };
+  });
+  rebuildBooks();
 }
 
-// 书库有两份：data/novels.json（规范数据）与 data/novels.js（页面同步加载用）。
-// 每次提交都要同时更新，否则线上书架不刷新。
-const DATA_JS_API = `https://api.github.com/repos/${REPO}/contents/data/novels.js`;
-async function putFile(api, content, message, headers, patchForFallback) {
-  const cur = await fetch(api, { headers }).then((r) => {
-    if (!r.ok) throw Object.assign(new Error('读取线上文件失败 (HTTP ' + r.status + ')'), { patch: patchForFallback });
-    return r.json();
-  });
-  const res = await fetch(api, {
-    method: 'PUT',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, content, sha: cur.sha, branch: 'main' }),
-  });
-  if (!res.ok) {
-    const info = await res.json().catch(() => ({}));
-    throw Object.assign(new Error('提交失败 (HTTP ' + res.status + ')' + (info.message ? '：' + info.message : '')), { patch: patchForFallback });
-  }
+// ---- 认证 ----
+async function sbSignup(email, password) {
+  return supaFetch('/auth/v1/signup', { method: 'POST', auth: false, body: JSON.stringify({ email: email, password: password }) });
 }
-// Commit a full books array to the repo via the Contents API. Throws on error.
-async function commitBooks(books, message, patchForFallback) {
-  const tok = token();
-  if (!tok) throw Object.assign(new Error('未配置 token'), { code: 'no-token', patch: patchForFallback });
-  const headers = { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'yangguige/1.0' };
-  const jsonContent = btoa(unescape(encodeURIComponent(JSON.stringify(books, null, 2) + '\n')));
-  const jsContent = btoa(unescape(encodeURIComponent('// 书库数据：随页面同步加载，避免微信 WebView 运行时 fetch 卡死。发布流程会同时更新本文件与 novels.json。\nwindow.__NOVELS__ = ' + JSON.stringify(books, null, 2) + ';\n')));
-  await putFile(DATA_API, jsonContent, message, headers, patchForFallback);
-  await putFile(DATA_JS_API, jsContent, message, headers, patchForFallback);
-  BOOKS.splice(0, BOOKS.length, ...books); // keep in-memory books in sync
+async function sbLogin(email, password) {
+  var d = await supaFetch('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: JSON.stringify({ email: email, password: password }) });
+  session = { access_token: d.access_token, user: d.user };
+  store.put('session', session);
+  return d;
+}
+async function sbLogout() {
+  try { await supaFetch('/auth/v1/logout', { method: 'POST', auth: false }); } catch(e) {}
+  session = null; store.del('session');
+}
+function requireLogin() {
+  if (!SUPA_READY) { alert('站点尚未配置数据库（Supabase），请联系管理员'); return false; }
+  if (!me()) { alert('请先登录'); return false; }
   return true;
 }
 
-// Publish chapters: merge then commit. Falls back to a patch download on failure.
-async function publishOnline(patch) {
-  const merged = mergePatch(BOOKS, patch.published);
-  const titles = Object.values(patch.published || {}).flatMap((cs) => Object.values(cs).map((c) => c.title));
-  const message = '发布章节：' + (titles[0] || '新章节') + (titles.length > 1 ? ` 等 ${titles.length} 章` : '');
-  return commitBooks(merged, message, patch);
-}
-
-function downloadPatch(patch) {
-  const blob = new Blob([JSON.stringify(patch)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'novels-patch.json';
-  a.click();
-}
-
-const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const cover = (b) => `background:linear-gradient(135deg, ${b.cover[0]}, ${b.cover[1]})`;
-const bookById = (id) => BOOKS.find((b) => b.id === id);
-
-// ---- navigation ----
-const pages = { shelf: $('#p-shelf'), book: $('#p-book'), reader: $('#reader'), author: $('#p-author') };
-let cur = 'shelf';
+// ---- 导航 ----
+var pages = { shelf: $('#p-shelf'), book: $('#p-book'), reader: $('#reader'), author: $('#p-author') };
+var cur = 'shelf';
 function go(name) {
   cur = name;
-  for (const k in pages) pages[k].classList.toggle('on', k === name);
+  for (var k in pages) pages[k].classList.toggle('on', k === name);
   $('#back').hidden = name === 'shelf';
-  $('#topTitle').textContent = { shelf: '养鬼阁', book: '', reader: '', author: '作者后台' }[name];
+  $('#topTitle').textContent = ({ shelf: '养鬼阁', book: '', reader: '', author: '作者后台' })[name];
   $('#topRight').innerHTML = name === 'shelf' ? '<a href="#author" style="color:var(--accent)">作者</a>' : '';
   window.scrollTo(0, 0);
 }
-$('#back').onclick = () => location.hash = cur === 'reader' ? '#book' : '#shelf';
-addEventListener('hashchange', () => {
-  if (!BOOKS.length) return; // 书库还没加载好，交给 boot() 按当前 hash 渲染
-  const h = location.hash;
+$('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : '#shelf'; };
+addEventListener('hashchange', function() {
+  if (!BOOKS.length) return;
+  var h = location.hash;
   if (h === '#author') openAuthor();
-  else if (h.startsWith('#book/')) openBook(h.slice(6));
-  else if (h.startsWith('#reader/')) { const [, bid, cid] = h.split('/'); openReader(bid, cid); }
+  else if (h.indexOf('#book/') === 0) openBook(h.slice(6));
+  else if (h.indexOf('#reader/') === 0) { var p = h.split('/'); openReader(p[1], p[2]); }
   else go(h.slice(1) || 'shelf');
 });
 
-// ---- bookshelf ----
+// ---- 书架 ----
 function renderShelf() {
-  $('#shelf').innerHTML = BOOKS.map((b) => {
-    const p = progress[b.id];
-    const done = b.chapters.filter((c) => c.draft === false).length;
-    const pct = p ? Math.round((b.chapters.findIndex((c) => c.id === p.chId) + 1) / b.chapters.length * 100) : 0;
-    return `<a class="book" href="#book/${b.id}">
-      <div class="cover" style="${cover(b)}">${esc(b.title.slice(0, 6))}</div>
-      <div class="bt">${esc(b.title)}${isMine(b) ? '<span class="badge mine">我的</span>' : ''}</div>
-      <div class="ba">${esc(b.author)} · ${done} 章${p ? ` · 已读至 ${pct}%` : ''}</div>
-    </a>`;
+  $('#shelf').innerHTML = BOOKS.map(function(b) {
+    var p = progress[b.id];
+    var done = (b.chapters || []).filter(function(c){ return c.draft === false; }).length;
+    var pct = p ? Math.round(((b.chapters || []).findIndex(function(c){ return c.id === p.chId; }) + 1) / (b.chapters || []).length * 100) : 0;
+    var mine = b.owner_id && b.owner_id === myUid();
+    return '<a class="book" href="#book/' + esc(b.id) + '">' +
+      '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
+      '<div class="bt">' + esc(b.title) + (mine ? '<span class="badge mine">我的</span>' : '') + '</div>' +
+      '<div class="ba">' + esc(b.author) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
+    '</a>';
   }).join('');
 }
 function openBook(id) {
-  const b = bookById(id);
+  var b = bookById(id);
   if (!b) return go('shelf');
   $('#topTitle').textContent = b.title;
-  const p = progress[id];
-  $('#bookMeta').innerHTML = `
-    <div class="cover" style="${cover(b)}">${esc(b.title)}</div>
-    <div class="info">
-      <h1>${esc(b.title)}</h1>
-      <div class="sub">${esc(b.author)} · ${b.status}</div>
-      <p class="sub" style="margin:8px 0">${esc(b.summary)}</p>
-      <div class="tags">${b.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
-    </div>`;
-  $('#toc').innerHTML = b.chapters.map((c) => {
-    const d = obj(drafts[b.id])[c.id];
-    const isDraft = d ? d.draft : c.draft;
-    return `<a href="#reader/${b.id}/${c.id}"><span>${esc(c.title)}${isDraft ? '<span class="badge draft">草稿</span>' : ''}</span><span class="sub">${c.words} 字</span></a>`;
+  var p = progress[id];
+  $('#bookMeta').innerHTML =
+    '<div class="cover" style="' + cover(b) + '">' + esc(b.title) + '</div>' +
+    '<div class="info"><h1>' + esc(b.title) + '</h1>' +
+      '<div class="sub">' + esc(b.author) + ' · ' + esc(b.status) + '</div>' +
+      '<p class="sub" style="margin:8px 0">' + esc(b.summary) + '</p>' +
+      '<div class="tags">' + (b.tags || []).map(function(t){ return '<span>' + esc(t) + '</span>'; }).join('') + '</div>' +
+    '</div>';
+  $('#toc').innerHTML = (b.chapters || []).map(function(c) {
+    var d = drafts[b.id] && drafts[b.id][c.id];
+    var isDraft = d ? d.draft : c.draft;
+    return '<a href="#reader/' + esc(b.id) + '/' + esc(c.id) + '"><span>' + esc(c.title) + (isDraft ? '<span class="badge draft">草稿</span>' : '') + '</span><span class="sub">' + c.words + ' 字</span></a>';
   }).join('');
   go('book');
 }
 
-// ---- reader ----
-let state = { book: null, ch: null, para: 0 };
+// ---- 阅读器 ----
+var state = { book: null, ch: null, para: 0 };
 function openReader(bookId, chId) {
-  const b = bookById(bookId);
-  const c = b && b.chapters.find((x) => x.id === chId);
+  var b = bookById(bookId);
+  var c = b && b.chapters.find(function(x){ return x.id === chId; });
   if (!c) return;
-  const d = obj(drafts[bookId])[chId];
-  const ch = d ? { title: d.title, body: d.body } : c;
+  var d = drafts[bookId] && drafts[bookId][chId];
+  var ch = d ? { title: d.title, body: d.body } : c;
   state = { book: b, ch: c, para: obj(progress[bookId]).chId === chId ? val(obj(progress[bookId]).para, 0) : 0 };
-  const paras = ch.body.split('\n');
-  state.paras = paras;
+  state.paras = ch.body.split('\n');
   renderSheet();
   go('reader');
 }
 function renderSheet() {
-  const { book, ch, paras, para } = state;
-  $('#sheet').innerHTML = `<h3>${esc(ch.title)}</h3>` + paras.map((p, i) => `<p data-i="${i}">${esc(p) || '&nbsp;'}</p>`).join('');
+  var paras = state.paras, para = state.para;
+  $('#sheet').innerHTML = '<h3>' + esc(state.ch.title) + '</h3>' + paras.map(function(p, i){ return '<p data-i="' + i + '">' + (esc(p) || '&nbsp;') + '</p>'; }).join('');
   $('#sheet').style.fontSize = val(state.font, 17);
-  const el = $('#sheet');
+  var el = $('#sheet');
   el.scrollTop = 0;
-  // mark the read paragraph
-  const ps = el.querySelectorAll('p');
-  ps.forEach((p) => p.style.opacity = Number(p.dataset.i) <= para ? 1 : .55);
-  const idx = book.chapters.findIndex((c) => c.id === ch.id);
-  $('#prog').style.width = `${Math.round((idx + 1) / book.chapters.length * 100)}%`;
+  var ps = el.querySelectorAll('p');
+  for (var i=0;i<ps.length;i++) ps[i].style.opacity = Number(ps[i].getAttribute('data-i')) <= para ? 1 : .55;
+  var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; });
+  $('#prog').style.width = Math.round((idx + 1) / state.book.chapters.length * 100) + '%';
   $('#prevCh').disabled = idx <= 0;
-  $('#nextCh').disabled = idx >= book.chapters.length - 1;
-  // remember progress
-  progress[book.id] = { chId: ch.id, para: state.para };
+  $('#nextCh').disabled = idx >= state.book.chapters.length - 1;
+  progress[state.book.id] = { chId: state.ch.id, para: state.para };
   store.put('progress', progress);
 }
-// tap zones: right half of the screen goes on, left half back (a phone held one-handed)
-$('#reader .pad') && $('#reader .pad').addEventListener('click', (e) => {
+var pad = $('#reader .pad');
+if (pad) pad.addEventListener('click', function(e) {
   if (e.target.closest('.ribbon') || e.target.closest('.tools')) return;
-  const r = e.currentTarget.getBoundingClientRect();
+  var r = e.currentTarget.getBoundingClientRect();
   if (e.clientX - r.left > r.width / 2) nextPara(); else prevPara();
 });
 function nextPara() {
-  const sheet = $('#sheet');
-  const ps = [...sheet.querySelectorAll('p')];
-  const at = ps.findIndex((p) => p.getBoundingClientRect().top > 60);
-  const next = at + 1 < ps.length ? at + 1 : ps.length - 1;
+  var ps = [].slice.call($('#sheet').querySelectorAll('p'));
+  var at = ps.findIndex(function(p){ return p.getBoundingClientRect().top > 60; });
+  var next = at + 1 < ps.length ? at + 1 : ps.length - 1;
   if (ps[next]) ps[next].scrollIntoView({ block: 'start' });
   state.para = Math.max(state.para, next);
-  ps.forEach((p) => p.style.opacity = Number(p.dataset.i) <= state.para ? 1 : .55);
+  ps.forEach(function(p){ p.style.opacity = Number(p.getAttribute('data-i')) <= state.para ? 1 : .55; });
   progress[state.book.id] = { chId: state.ch.id, para: state.para };
   store.put('progress', progress);
 }
 function prevPara() {
-  const sheet = $('#sheet');
-  const ps = [...sheet.querySelectorAll('p')];
-  const at = ps.findIndex((p) => p.getBoundingClientRect().top > 60);
+  var ps = [].slice.call($('#sheet').querySelectorAll('p'));
+  var at = ps.findIndex(function(p){ return p.getBoundingClientRect().top > 60; });
   if (at <= 0) { goChapter(-1); return; }
   if (ps[at - 1]) ps[at - 1].scrollIntoView({ block: 'start' });
   state.para = Math.max(0, at - 1);
-  ps.forEach((p) => p.style.opacity = Number(p.dataset.i) <= state.para ? 1 : .55);
+  ps.forEach(function(p){ p.style.opacity = Number(p.getAttribute('data-i')) <= state.para ? 1 : .55; });
   progress[state.book.id] = { chId: state.ch.id, para: state.para };
   store.put('progress', progress);
 }
 function goChapter(d) {
-  const idx = state.book.chapters.findIndex((c) => c.id === state.ch.id) + d;
+  var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; }) + d;
   if (idx < 0 || idx >= state.book.chapters.length) return;
-  location.hash = `#reader/${state.book.id}/${state.book.chapters[idx].id}`;
+  location.hash = '#reader/' + state.book.id + '/' + state.book.chapters[idx].id;
 }
-$('#prevCh').onclick = () => goChapter(-1);
-$('#nextCh').onclick = () => goChapter(1);
-$('#tocBtn').onclick = () => location.hash = `#book/${state.book.id}`;
-$('#fontDown').onclick = () => { state.font = Math.max(14, (val(state.font, 17)) - 1); $('#sheet').style.fontSize = state.font; };
-$('#fontUp').onclick = () => { state.font = Math.min(24, (val(state.font, 17)) + 1); $('#sheet').style.fontSize = state.font; };
-$('#nightBtn').onclick = () => { document.body.classList.toggle('dark'); $('#nightBtn').textContent = document.body.classList.contains('dark') ? '☀️' : '🌙'; };
+$('#prevCh').onclick = function() { goChapter(-1); };
+$('#nextCh').onclick = function() { goChapter(1); };
+$('#tocBtn').onclick = function() { location.hash = '#book/' + state.book.id; };
+$('#fontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font; };
+$('#fontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font; };
+$('#nightBtn').onclick = function() { document.body.classList.toggle('dark'); $('#nightBtn').textContent = document.body.classList.contains('dark') ? '☀️' : '🌙'; };
 
-// ---- author ----
-let aBook = null, editingId = null;
-function renderAuthorBooks() {
-  const mine = BOOKS.filter(isMine);
-  $('#authorBooks').innerHTML = `<div class="idcard">身份：<b>${esc(nick())}</b> <span class="sub">（本机 · ${esc(userId())}）</span></div>` +
-    (mine.length
-      ? mine.map((b) => {
-          const ds = Object.keys(obj(drafts[b.id])).length;
-          return `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px">
-            <div><b>${esc(b.title)}</b><div class="sub">共 ${b.chapters.length} 章 · ${ds} 篇草稿</div></div>
-            <button class="btn ghost" style="flex:none;padding:8px 16px" data-book="${b.id}">管理章节</button>
-          </div>`;
-        }).join('')
-      : '<p class="sub" style="margin-top:14px">你还没有书。在下方创建一本，即可开始写作与发布。</p>') +
-    `<div style="display:flex;gap:10px;margin-top:14px">
-      <input id="newBookTitle" placeholder="新书书名">
-      <button class="btn" id="makeBook">创建</button></div>`;
-  $('#authorBooks').querySelectorAll('[data-book]').forEach((btn) => btn.onclick = () => openAuthorBook(btn.dataset.book));
-  $('#makeBook').onclick = makeBook;
-}
-
-// Create a book and commit it straight to the repo, owned by this browser.
-async function makeBook() {
-  const title = $('#newBookTitle').value.trim();
-  if (!title) return;
-  if (!token()) return alert('请先在上方配置 GitHub token，新书需要提交到线上书库');
-  const btn = $('#makeBook');
-  btn.disabled = true; btn.textContent = '创建中…';
-  const book = {
-    id: 'b' + Date.now(), title, author: nick(), tags: ['原创'], status: '连载中',
-    summary: '（简介待补）', cover: ['#2c4a6e', '#4a8f8f'],
-    owner: userId(), ownerName: nick(), chapters: [],
-  };
-  const next = [...BOOKS, book];
-  try {
-    await commitBooks(next, '新建书籍：' + title, { newBook: book });
-    $('#newBookTitle').value = '';
-    alert('新书已创建并上线！现在可以为它写章节了。');
-    renderAuthorBooks();
-  } catch (e) {
-    btn.disabled = false; btn.textContent = '创建';
-    alert('创建失败：' + e.message + '（未写入线上，请重试）');
+// ---- 作者后台 ----
+var aBook = null, editingId = null;
+function renderAuthUI() {
+  var box = $('#authBox');
+  if (!box) return;
+  if (!me()) {
+    box.innerHTML = '<div class="authrow"><input id="authEmail" type="email" placeholder="邮箱"><input id="authPass" type="password" placeholder="密码">' +
+      '<button class="btn ghost" id="btnLogin" style="flex:none;padding:9px 14px">登录</button>' +
+      '<button class="btn ghost" id="btnSignup" style="flex:none;padding:9px 14px">注册</button></div>' +
+      '<p class="pub-note">注册登录即可写作发布，只能管理自己的书，不需要任何 token。</p>';
+    $('#btnLogin').onclick = doLogin;
+    $('#btnSignup').onclick = doSignup;
+  } else {
+    box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+      '<span style="font-size:13px">已登录：<b>' + esc(me().email) + '</b></span>' +
+      '<button class="btn ghost" id="btnLogout" style="flex:none;padding:8px 14px">退出</button></div>' +
+      '<div class="nick-row"><input id="nickInput" placeholder="笔名（显示用）" value="' + esc(displayName()) + '"><button class="btn ghost" id="saveNick" style="flex:none;padding:9px 14px">存笔名</button></div>';
+    $('#btnLogout').onclick = doLogout;
+    $('#saveNick').onclick = function() {
+      var v = $('#nickInput').value.trim();
+      if (v) { store.put('nick', v); alert('笔名已保存'); renderAuthorBooks(); }
+    };
   }
 }
-
-// 下架整本书：从线上书库移除（仅限本人）
-async function unpublishBook() {
-  if (!isMine(aBook)) return alert('只能下架自己的书');
-  if (!confirm('确定下架《' + aBook.title + '》？这本线的所有章节都会从书库移除，本机草稿也会清除。')) return;
-  if (!token()) return alert('请先配置 GitHub token');
-  const book = aBook;
-  const next = BOOKS.filter((b) => b.id !== book.id);
+async function doLogin() {
+  var email = $('#authEmail').value.trim(), pass = $('#authPass').value;
+  if (!email || !pass) return alert('请填邮箱和密码');
   try {
-    await commitBooks(next, '下架书籍：' + book.title, { unpublish: book.id });
-    delete drafts[book.id]; store.put('drafts', drafts);
-    delete progress[book.id]; store.put('progress', progress);
-    alert('《' + book.title + '》已下架。');
+    await sbLogin(email, pass);
+    await sbLoadBooks();
+    renderAuthUI(); renderAuthorBooks(); renderShelf();
+    alert('登录成功');
+  } catch(e) { alert('登录失败：' + e.message); }
+}
+async function doSignup() {
+  var email = $('#authEmail').value.trim(), pass = $('#authPass').value;
+  if (!email || !pass) return alert('请填邮箱和密码');
+  if (pass.length < 6) return alert('密码至少 6 位');
+  try {
+    var d = await sbSignup(email, pass);
+    if (d && d.access_token) {
+      session = { access_token: d.access_token, user: d.user };
+      store.put('session', session);
+      await sbLoadBooks();
+      renderAuthUI(); renderAuthorBooks(); renderShelf();
+      alert('注册成功，已自动登录');
+    } else {
+      alert('注册成功！请查收验证邮件后登录（若邮箱验证已开启）');
+    }
+  } catch(e) { alert('注册失败：' + e.message); }
+}
+async function doLogout() {
+  await sbLogout();
+  USER_BOOKS = []; rebuildBooks();
+  renderAuthUI(); renderAuthorBooks(); renderShelf();
+  alert('已退出');
+}
+function myBooks() {
+  var uid = myUid();
+  return USER_BOOKS.filter(function(b){ return uid && b.owner_id === uid; });
+}
+function renderAuthorBooks() {
+  var mine = myBooks();
+  var list = mine.length
+    ? mine.map(function(b) {
+        var ds = obj(drafts[b.id]);
+        var n = Object.keys(ds).length;
+        return '<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px">' +
+          '<div><b>' + esc(b.title) + '</b><div class="sub">共 ' + (b.chapters || []).length + ' 章 · ' + n + ' 篇草稿</div></div>' +
+          '<button class="btn ghost" style="flex:none;padding:8px 16px" data-book="' + esc(b.id) + '">管理章节</button></div>';
+      }).join('')
+    : '<p class="sub" style="margin-top:14px">' + (me() ? '你还没有书，在下方创建一本即可开始写作。' : '登录后即可创建和管理自己的书。') + '</p>';
+  $('#authorBooks').innerHTML = list +
+    (me() ? '<div style="display:flex;gap:10px;margin-top:14px"><input id="newBookTitle" placeholder="新书书名"><button class="btn" id="makeBook">创建</button></div>' : '');
+  $('#authorBooks').querySelectorAll('[data-book]').forEach(function(btn){ btn.onclick = function(){ openAuthorBook(btn.getAttribute('data-book')); }; });
+  var mk = $('#makeBook');
+  if (mk) mk.onclick = makeBook;
+}
+async function makeBook() {
+  if (!requireLogin()) return;
+  var title = $('#newBookTitle').value.trim();
+  if (!title) return;
+  var btn = $('#makeBook'); btn.disabled = true; btn.textContent = '创建中…';
+  var rec = {
+    id: 'b' + Date.now(), title: title, author: displayName(), tags: ['原创'], status: '连载中',
+    summary: '（简介待补）', cover: ['#2c4a6e','#4a8f8f'], chapters: [], owner_id: myUid(), owner_name: displayName()
+  };
+  try {
+    await supaFetch('/rest/v1/books', { method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(rec) });
+    await sbLoadBooks();
+    $('#newBookTitle').value = '';
+    alert('新书已创建！现在可以为它写章节了。');
+    renderAuthorBooks(); renderShelf();
+  } catch(e) {
+    btn.disabled = false; btn.textContent = '创建';
+    alert('创建失败：' + e.message);
+  }
+}
+async function unpublishBook() {
+  if (!me()) return alert('请先登录');
+  if (!aBook || aBook.owner_id !== myUid()) return alert('只能下架自己的书');
+  if (!confirm('确定下架《' + aBook.title + '》？所有章节会从书库移除，本机草稿也会清除。')) return;
+  try {
+    await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(aBook.id), { method: 'DELETE', auth: true });
+    var bookId = aBook.id;
+    delete drafts[bookId]; store.put('drafts', drafts);
+    delete progress[bookId]; store.put('progress', progress);
+    await sbLoadBooks();
+    alert('《' + aBook.title + '》已下架。');
     $('#authorChapters').style.display = 'none';
     $('#authorBooks').style.display = 'block';
-    renderAuthorBooks();
-    renderShelf();
-  } catch (e) {
-    alert('下架失败：' + e.message);
-  }
+    renderAuthorBooks(); renderShelf();
+  } catch(e) { alert('下架失败：' + e.message); }
 }
-
 function openAuthorBook(id) {
   aBook = bookById(id);
-  if (!isMine(aBook)) return alert('只能管理自己的书');
+  if (!aBook || aBook.owner_id !== myUid()) return alert('只能管理自己的书');
   $('#authorBooks').style.display = 'none';
   $('#authorChapters').style.display = 'block';
   renderAuthorChapters();
 }
 function renderAuthorChapters() {
-  const ds = obj(drafts[aBook.id]);
-  // 整本书都是本人的，线上章节也可编辑（编辑后重新发布覆盖）
-  const list = [...aBook.chapters.map((c) => ({ ...c, mine: true })), ...Object.entries(ds).map(([id, d]) => ({ id, title: d.title, words: d.body.length, mine: true, draft: true }))];
-  $('#authorChapters').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">
-      <h2 style="margin:0">${esc(aBook.title)}</h2>
-      <div style="display:flex;gap:6px">
-        <button class="btn ghost" style="flex:none;padding:8px 12px" id="aBack">返回</button>
-        <button class="btn ghost danger" style="flex:none;padding:8px 12px" id="aUnpub">下架</button>
-      </div>
-    </div>` +
-    list.map((c) => `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:8px">
-      <div><b>${esc(c.title)}${c.draft ? '<span class="draft-tag">草稿</span>' : ''}</b><div class="sub">${c.words} 字</div></div>
-      <div style="display:flex;gap:6px">
-        <button class="btn ghost" style="flex:none;padding:7px 12px" data-edit="${c.id}">${c.mine ? '改' : '看'}</button>
-        ${c.mine ? `<button class="btn ghost" style="flex:none;padding:7px 12px" data-del="${c.id}">删</button>` : ''}
-      </div>
-    </div>`).join('') +
-    `<button class="newbook" id="newCh">＋ 写新章节</button>`;
-  $('#aBack').onclick = () => { $('#authorBooks').style.display = 'block'; $('#authorChapters').style.display = 'none'; };
+  var ds = obj(drafts[aBook.id]);
+  var list = (aBook.chapters || []).map(function(c){ return { id: c.id, title: c.title, words: c.words, mine: true, draft: false }; })
+    .concat(Object.keys(ds).map(function(id){ var d = ds[id]; return { id: id, title: d.title, words: (d.body || '').length, mine: true, draft: true }; }));
+  $('#authorChapters').innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">' +
+      '<h2 style="margin:0">' + esc(aBook.title) + '</h2>' +
+      '<div style="display:flex;gap:6px"><button class="btn ghost" style="flex:none;padding:8px 12px" id="aBack">返回</button>' +
+      '<button class="btn ghost danger" style="flex:none;padding:8px 12px" id="aUnpub">下架</button></div></div>' +
+    list.map(function(c) {
+      return '<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:8px">' +
+        '<div><b>' + esc(c.title) + (c.draft ? '<span class="draft-tag">草稿</span>' : '') + '</b><div class="sub">' + c.words + ' 字</div></div>' +
+        '<div style="display:flex;gap:6px"><button class="btn ghost" style="flex:none;padding:7px 12px" data-edit="' + esc(c.id) + '">' + (c.draft ? '改' : '看') + '</button>' +
+        (c.draft ? '<button class="btn ghost" style="flex:none;padding:7px 12px" data-del="' + esc(c.id) + '">删</button>' : '') + '</div></div>';
+    }).join('') +
+    '<button class="newbook" id="newCh">＋ 写新章节</button>';
+  $('#aBack').onclick = function() { $('#authorBooks').style.display = 'block'; $('#authorChapters').style.display = 'none'; };
   $('#aUnpub').onclick = unpublishBook;
-  $('#authorChapters').querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => {
-    const item = list.find((c) => c.id === b.dataset.edit);
-    if (item && item.mine) editChapter(b.dataset.edit); else openReader(aBook.id, b.dataset.edit);
+  $('#authorChapters').querySelectorAll('[data-edit]').forEach(function(b) {
+    b.onclick = function() {
+      var item = list.find(function(c){ return c.id === b.getAttribute('data-edit'); });
+      if (item && item.draft) editChapter(b.getAttribute('data-edit')); else openReader(aBook.id, b.getAttribute('data-edit'));
+    };
   });
-  $('#authorChapters').querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { delete drafts[aBook.id][b.dataset.del]; store.put('drafts', drafts); renderAuthorChapters(); });
-  $('#newCh').onclick = () => editChapter(null);
+  $('#authorChapters').querySelectorAll('[data-del]').forEach(function(b) {
+    b.onclick = function() { delete drafts[aBook.id][b.getAttribute('data-del')]; store.put('drafts', drafts); renderAuthorChapters(); };
+  });
+  $('#newCh').onclick = function() { editChapter(null); };
 }
 function editChapter(chId) {
   editingId = chId;
-  const existing = chId ? obj(drafts[aBook.id])[chId] : null;
+  var existing = chId ? obj(drafts[aBook.id])[chId] : null;
   $('#authorChapters').style.display = 'none';
   $('#editor').style.display = 'block';
-  $('#editor').innerHTML = `
-    <h2>${existing ? '改章节' : '写新章节'}</h2>
-    <input id="chTitle" placeholder="章节标题（如：第 4 章　鬼市）" value="${existing ? esc(existing.title) : ''}">
-    <textarea id="chBody" placeholder="正文…">${existing ? esc(existing.body) : ''}</textarea>
-    <div class="bar">
-      <button class="btn ghost" id="chCancel">放弃</button>
-      <button class="btn" id="chSave">存草稿</button>
-      <button class="btn" id="chPublish">发布</button>
-    </div>
-    <p class="pub-note">发布：若已在作者后台配置 GitHub token，会直接提交到线上（1–2 分钟生效）；未配置则下载 novels-patch.json 作为兜底。存草稿只留在本机。</p>`;
-  $('#chCancel').onclick = () => { $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); };
-  $('#chSave').onclick = () => saveChapter(true);
-  $('#chPublish').onclick = () => saveChapter(false);
+  $('#editor').innerHTML = '<h2>' + (existing ? '改章节' : '写新章节') + '</h2>' +
+    '<input id="chTitle" placeholder="章节标题（如：第 1 章　开局）" value="' + (existing ? esc(existing.title) : '') + '">' +
+    '<textarea id="chBody" placeholder="正文…">' + (existing ? esc(existing.body) : '') + '</textarea>' +
+    '<div class="bar"><button class="btn ghost" id="chCancel">放弃</button>' +
+    '<button class="btn" id="chSave">存草稿</button><button class="btn" id="chPublish">发布</button></div>' +
+    '<p class="pub-note">发布会提交到线上（所有人可见）；存草稿只留在本机。</p>';
+  $('#chCancel').onclick = function() { $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); };
+  $('#chSave').onclick = function() { saveChapter(true); };
+  $('#chPublish').onclick = function() { saveChapter(false); };
 }
-function saveChapter(draft) {
-  if (!isMine(aBook)) return alert('只能编辑自己书里的章节');
-  const title = $('#chTitle').value.trim();
-  const body = $('#chBody').value;
+async function saveChapter(draft) {
+  if (!aBook || aBook.owner_id !== myUid()) return alert('只能编辑自己书里的章节');
+  var title = $('#chTitle').value.trim(), body = $('#chBody').value;
   if (!title || !body.trim()) return alert('标题和正文都要有');
-  drafts[aBook.id] = obj(drafts[aBook.id]);
-  const id = val(editingId, 'ch' + Date.now());
-  drafts[aBook.id][id] = { title, body, draft };
-  store.put('drafts', drafts);
-  // publish: try auto-publish first, fall back to downloading the patch
-  if (!draft) {
-    const patch = { published: { [aBook.id]: { [id]: { title, body, words: body.length, draft: false } } } };
-    const pubBtn = $('#chPublish');
-    if (pubBtn) { pubBtn.disabled = true; pubBtn.textContent = '发布中…'; }
-    publishOnline(patch).then(() => {
-      alert('已发布上线！稍等 1–2 分钟，线上读者即可看到新章节。');
-      // 清掉本机已发布的草稿，避免重复显示
-      if (drafts[aBook.id]) { delete drafts[aBook.id][id]; store.put('drafts', drafts); }
-      $('#editor').style.display = 'none';
-      $('#authorChapters').style.display = 'block';
-      renderAuthorChapters();
-    }).catch((e) => {
-      if (pubBtn) { pubBtn.disabled = false; pubBtn.textContent = '发布'; }
-      downloadPatch(patch);
-      const hint = e.code === 'no-token'
-        ? '尚未配置 GitHub token，已下载 novels-patch.json 作为兜底。可到作者后台顶部填入 token 后重试，或把文件发给我手动合并。'
-        : '自动发布失败（' + e.message + '），已下载 novels-patch.json 作为兜底——可发给我手动合并。';
-      alert(hint);
-    });
-    return; // keep editor visible until the async result arrives
-  } else {
+  var id = val(editingId, 'ch' + Date.now());
+  if (draft) {
+    drafts[aBook.id] = obj(drafts[aBook.id]);
+    drafts[aBook.id][id] = { title: title, body: body, draft: true };
+    store.put('drafts', drafts);
     alert('草稿已存（本机）');
+    $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters();
+    return;
   }
-  $('#editor').style.display = 'none';
-  $('#authorChapters').style.display = 'block';
-  renderAuthorChapters();
+  if (!requireLogin()) return;
+  var btn = $('#chPublish'); btn.disabled = true; btn.textContent = '发布中…';
+  var chapters = JSON.parse(JSON.stringify(aBook.chapters || []));
+  var entry = { id: id, title: title, body: body, words: body.length, draft: false };
+  var i = chapters.findIndex(function(c){ return c.id === id; });
+  if (i >= 0) chapters[i] = entry; else chapters.push(entry);
+  try {
+    await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(aBook.id), {
+      method: 'PATCH', auth: true, headers: { 'Prefer': 'return=representation' },
+      body: JSON.stringify({ chapters: chapters, updated_at: new Date().toISOString() })
+    });
+    if (drafts[aBook.id]) { delete drafts[aBook.id][id]; store.put('drafts', drafts); }
+    await sbLoadBooks();
+    alert('已发布上线！所有人现在都能读到这一章。');
+    $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); renderShelf();
+  } catch(e) {
+    btn.disabled = false; btn.textContent = '发布';
+    alert('发布失败：' + e.message);
+  }
 }
 function openAuthor() {
   go('author');
-  // 昵称
-  const nickInput = $('#nickInput');
-  if (nickInput) {
-    nickInput.value = nick();
-    const saveNick = $('#saveNick');
-    if (saveNick) saveNick.onclick = () => {
-      const v = nickInput.value.trim();
-      if (v) { store.put('nick', v); alert('昵称已保存'); renderAuthorBooks(); }
-    };
-  }
-  // 回填已保存的 token（只显示是否配置，不回显明文到页面文本）
-  const gh = $('#ghToken');
-  if (gh) gh.value = token();
-  const hint = $('#tokenHint');
-  if (hint) {
-    hint.textContent = token()
-      ? '✓ 已在本机保存 token，点「发布」将自动提交到线上。留空并保存可清除。'
-      : '自动发布需填一个 GitHub token（classic 勾 repo，或 fine-grained 给本仓库 Contents 读写）。只存在这台设备，不会写进网站源码。';
-    hint.classList.toggle('ok', !!token());
-  }
-  const save = $('#saveToken');
-  if (save) save.onclick = () => {
-    store.put('token', gh.value.trim());
-    const ok = !!token();
-    hint.textContent = ok ? '✓ 已保存 token，点「发布」将自动提交到线上。' : '已清除 token，发布会回到下载 patch 文件的方式。';
-    hint.classList.toggle('ok', ok);
-    alert(ok ? 'token 已保存到本机' : 'token 已清除');
-  };
+  renderAuthUI();
   renderAuthorBooks();
 }
 
-// boot —— 书库已随页面同步加载，直接渲染
+// ---- boot ----
 function boot() {
-  window.__APP_OK__ = true; // 自检标记：脚本已成功执行
-  if (!BOOKS.length) {
+  window.__APP_OK__ = true;
+  if (!PUBLIC_BOOKS.length && !SUPA_READY) {
     $('#shelf').innerHTML = '<p class="sub" style="padding:20px">书库加载失败，请下拉刷新重试。</p>';
     return;
   }
+  rebuildBooks();
   renderShelf();
+  if (SUPA_READY) {
+    sbLoadBooks().then(function(){ renderShelf(); if (cur === 'author') renderAuthorBooks(); }).catch(function(e){ console.error('加载用户书失败', e); });
+  }
   go(location.hash.slice(1) || 'shelf');
 }
 boot();
