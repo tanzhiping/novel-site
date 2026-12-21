@@ -15,7 +15,7 @@
 
 ```
 novel-site/
-├── index.html            # 全部 UI（书架/书城/书页/阅读器/作者后台，原生 CSS 暗色模式）
+├── index.html            # 全部 UI（响应式双布局：手机移动式 + 桌面高端式；原生 CSS 暗色模式）
 ├── app.js                # 全部逻辑（ES5 兼容写法；Supabase Auth + REST；hash 路由）
 ├── config.js             # Supabase 配置：URL + anon key（占位符，需填真实值才能启用用户书）
 ├── data/novels.json      # 公版书规范数据（生成 novels.js 用）
@@ -24,8 +24,9 @@ novel-site/
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（90 项，mock Supabase API）
-└── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
+├── tools/smoke.mjs       # 主无头测试（90 项，mock Supabase API，手机视口）
+├── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
+└── tools/desk-test.mjs   # 响应式双 UI 测试（22 项，手机+桌面视口切换）
 ```
 
 ## 部署 / 配置（关键）
@@ -75,6 +76,7 @@ novel-site/
 - 章节按序排列：`chapterNo(title)` 提取"第N章"（支持中文/阿拉伯数字，如第十二章/第 12 章），`sortChapters()` 排序；作者列表、读者目录、存储数组都按序（无章节号的置后）
 - **自定义封面（本地图片）**：通用选择器 `coverPickerHtml/bindCoverPicker/compressImage`（上传本地图片→canvas 压缩成 300×420 JPEG data URL），接入创建新书(nbCover)/编辑书籍信息(biCover)/导入本地书(impCover)；封面存 data URL 字符串，兼容旧渐变数组（`cover()`/`parseCover()` 双兼容）。作者后台已取消上传入口（导入只在书架页，给自己看）。草稿覆盖线上章时列表显示"有未发布修改"徽标
 - 站名：**兔子**（改名 2026-12）；favicon 为"兔"字
+- **响应式双 UI（2026-12）**：同一套 DOM，用 `@media (min-width:900px)` 切换布局。手机端：移动式（顶部 simple bar + 3列网格 + 底部功能卡）；桌面端：高端布局——顶部 sticky 导航（logo/书架·书城·作者中心/搜索/用户区 `renderDeskUser()`）、hero 渐变横幅+统计、书网格 5 列+卡片 hover、书页两栏、阅读器正文居中(max820)+右侧 380 抽屉面板（阅读时隐藏顶部导航、面板打开正文左移让位）、作者后台两栏。新增元素：`#deskHeader/.desk-nav/#deskSearch/#deskUser`、`.desk-hero`、`.mob-only`、`.desk-crumb`。**坑**：桌面端给 `.page` 设 `display:grid` 会覆盖 `.page{display:none}` 导致所有页同时显示——必须写成 `#p-author.on{display:grid}`。测试 `tools/desk-test.mjs` 覆盖两套视口
 - **自动版本号**：`tools/version.mjs` 按内容 hash 给资源打 `?v=`（改了才变，破缓存），页面底部显示构建号，不用手动清浏览器缓存
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
@@ -114,4 +116,6 @@ CHROME=/usr/bin/chromium node tools/smoke.mjs
 # 期望：90 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
+CHROME=/usr/bin/chromium node tools/desk-test.mjs
+# 期望：22 项 PASS，errors: none（手机390/桌面1280视口切换，验证两套布局）
 ```

@@ -263,7 +263,23 @@ function go(name) {
     '<a href="#city" class="' + (name === 'city' ? 'on' : '') + '">书城</a>' +
     '<a href="#author" class="' + (name === 'author' ? 'on' : '') + '">作者</a></div>';
   $('#topRight').innerHTML = (name === 'shelf' || name === 'city' || name === 'author') ? tabs : '';
+  // 桌面导航高亮
+  var dn = $('#deskNav');
+  if (dn) dn.querySelectorAll('[data-nav]').forEach(function(a) {
+    a.classList.toggle('on', a.getAttribute('data-nav') === name);
+  });
+  renderDeskUser();
   window.scrollTo(0, 0);
+}
+// 桌面端右上角用户区：未登录显示登录/注册，已登录显示笔名
+function renderDeskUser() {
+  var box = $('#deskUser'); if (!box) return;
+  if (me()) {
+    var nick = displayName();
+    box.innerHTML = '<span class="du-nick">' + esc(nick) + '</span> · <a href="#author">作者中心</a>';
+  } else {
+    box.innerHTML = '<a href="#author">登录 / 注册</a>';
+  }
 }
 $('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : '#shelf'; };
 function route() {
@@ -302,6 +318,8 @@ function renderShelf() {
   $('#shelf').innerHTML = list.map(function(b){ return bookCard(b, 'shelf'); }).join('');
   $('#shelfEmpty').style.display = list.length ? 'none' : 'block';
   $('#shelf').style.display = list.length ? 'grid' : 'none';
+  var dc = $('#deskShelfCount'); if (dc) dc.textContent = list.length;
+  var dt = $('#deskBookTotal'); if (dt) dt.textContent = BOOKS.length;
 }
 function addToShelf(id) {
   if (shelfIds.indexOf(id) < 0) { shelfIds.push(id); store.put('shelf', shelfIds); sbSaveShelf(); }
@@ -330,6 +348,7 @@ function renderCity() {
   $('#cityGrid').innerHTML = list.map(function(b){ return bookCard(b, 'city'); }).join('');
   $('#cityEmpty').style.display = list.length ? 'none' : 'block';
   $('#cityGrid').style.display = list.length ? 'grid' : 'none';
+  var cc = $('#deskCityCount'); if (cc) cc.textContent = (PUBLIC_BOOKS.length + USER_BOOKS.length);
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
 function bindShelfActions(container) {
@@ -357,8 +376,23 @@ if (searchEl) {
 }
 var searchClear = $('#searchClear');
 if (searchClear) searchClear.onclick = function() {
-  cityQuery = ''; if (searchEl) searchEl.value = ''; renderCity();
+  cityQuery = ''; if (searchEl) searchEl.value = '';
+  var ds = $('#deskSearch'); if (ds) ds.value = '';
+  renderCity();
 };
+// 桌面搜索框：实时过滤并跳到书城，同步手机搜索框
+var deskSearch = $('#deskSearch');
+function deskSearchNow() {
+  cityQuery = deskSearch.value;
+  if (searchEl) searchEl.value = cityQuery;
+  if (cur !== 'city') location.hash = '#city'; else renderCity();
+}
+if (deskSearch) {
+  deskSearch.addEventListener('input', function() { cityQuery = deskSearch.value; if (searchEl) searchEl.value = cityQuery; if (cur === 'city') renderCity(); });
+  deskSearch.addEventListener('keydown', function(e) { if (e.key === 'Enter') { if (cur !== 'city') location.hash = '#city'; else renderCity(); } });
+}
+var deskSearchGo = $('#deskSearchGo');
+if (deskSearchGo) deskSearchGo.onclick = deskSearchNow;
 function openBook(id) {
   var b = bookById(id);
   if (!b) return go('shelf');
@@ -665,7 +699,7 @@ async function doLogin() {
     await sbLogin(email, pass);
     await sbLoadBooks();
     await sbLoadShelf();
-    renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+    renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity(); renderDeskUser();
     alert('登录成功');
   } catch(e) { alert('登录失败：' + e.message); }
 }
@@ -679,7 +713,7 @@ async function doSignup() {
       setSession(d);
       await sbLoadBooks();
       await sbLoadShelf();
-      renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+      renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity(); renderDeskUser();
       alert('注册成功，已自动登录');
     } else {
       alert('注册成功！请查收验证邮件后登录（若邮箱验证已开启）');
@@ -689,7 +723,7 @@ async function doSignup() {
 async function doLogout() {
   await sbLogout();
   USER_BOOKS = []; rebuildBooks();
-  renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+  renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity(); renderDeskUser();
   alert('已退出');
 }
 function myBooks() {

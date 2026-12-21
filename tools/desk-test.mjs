@@ -1,0 +1,83 @@
+// 响应式双 UI 测试：手机端保持移动布局，桌面端(≥900px)套用高端布局。
+import pkg from '../node_modules/playwright-core/index.js';
+const { chromium } = pkg;
+const b = await chromium.launch({ executablePath: process.env.CHROME });
+const errs = [];
+const t = (n, c) => console.log((c ? 'PASS' : 'FAIL') + '  ' + n);
+
+async function makePage(width, height) {
+  const p = await b.newPage({ viewport: { width, height } });
+  p.on('pageerror', e => errs.push(e.message));
+  p.on('dialog', d => d.dismiss());
+  await p.route('**/config.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: "window.__SUPA_URL__='https://x.supabase.co';window.__SUPA_ANON__='a';" }));
+  await p.route('https://x.supabase.co/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await p.addInitScript(() => localStorage.clear());
+  await p.goto('http://127.0.0.1:5577/?ui=' + width + Date.now(), { waitUntil: 'load' });
+  await p.waitForTimeout(400);
+  return p;
+}
+
+// ============ 手机端 ============
+const m = await makePage(390, 844);
+t('mobile: desktop header hidden', await m.$eval('.desk-header', e => getComputedStyle(e).display === 'none'));
+t('mobile: top bar visible', await m.$eval('.top', e => getComputedStyle(e).display !== 'none'));
+t('mobile: hero hidden', await m.$eval('#p-shelf .desk-hero', e => getComputedStyle(e).display === 'none'));
+t('mobile: m-only titles visible', await m.$eval('#p-shelf .mob-only', e => getComputedStyle(e).display !== 'none'));
+await m.evaluate(() => location.hash = '#city');
+await m.waitForTimeout(250);
+t('mobile: grid 3 columns', await m.$eval('#cityGrid', e => getComputedStyle(e).gridTemplateColumns.split(' ').length === 3));
+t('mobile: only one page visible', (await m.$$eval('.page.on', e => e.length)) === 1);
+await m.close();
+
+// ============ 桌面端 ============
+const d = await makePage(1280, 900);
+t('desktop: header visible', await d.$eval('.desk-header', e => getComputedStyle(e).display !== 'none'));
+t('desktop: mobile top bar hidden', await d.$eval('.top', e => getComputedStyle(e).display === 'none'));
+t('desktop: hero visible', await d.$eval('#p-shelf .desk-hero', e => getComputedStyle(e).display === 'flex'));
+t('desktop: m-only titles hidden', await d.$eval('#p-shelf .mob-only', e => getComputedStyle(e).display === 'none'));
+t('desktop: wrap max-width 1240', await d.$eval('.wrap', e => getComputedStyle(e).maxWidth === '1240px'));
+t('desktop: only one page visible', (await d.$$eval('.page.on', e => e.length)) === 1);
+t('desktop: nav has 3 items', (await d.$$eval('.desk-nav a', e => e.length)) === 3);
+t('desktop: user area present', !!(await d.$('#deskUser')));
+
+// 书城：5列 + 导航高亮
+await d.evaluate(() => location.hash = '#city');
+await d.waitForTimeout(300);
+t('desktop: city grid 5 columns', await d.$eval('#cityGrid', e => getComputedStyle(e).gridTemplateColumns.split(' ').length === 5));
+t('desktop: nav highlights city', await d.$eval('.desk-nav a[data-nav="city"]', e => e.classList.contains('on')));
+t('desktop: city stat filled', await d.$eval('#deskCityCount', e => Number(e.textContent) >= 5));
+
+// 桌面搜索：输入后跳书城并过滤
+await d.fill('#deskSearch', '鲁迅');
+await d.waitForTimeout(300);
+const found = await d.$$eval('#cityGrid .book', e => e.length);
+t('desktop: desk search filters', found >= 1 && found < 5);
+t('desktop: search synced to mobile input', await d.$eval('#searchInput', e => e.value === '鲁迅'));
+
+// 阅读器：沉浸隐藏导航 + 正文居中 + 面板右侧
+await d.fill('#deskSearch', '');
+await d.waitForTimeout(200);
+await d.evaluate(() => location.hash = '#shelf');
+await d.waitForTimeout(200);
+await d.evaluate(() => {
+  var el = document.querySelector('#cityGrid');
+  return el;
+});
+await d.evaluate(() => location.hash = '#city');
+await d.waitForTimeout(200);
+await d.click('#cityGrid [data-add]');
+await d.waitForTimeout(200);
+await d.evaluate(() => location.hash = '#shelf');
+await d.waitForTimeout(200);
+await d.click('#shelf .book a');
+await d.waitForTimeout(300);
+t('desktop: reading hides header', await d.$eval('.desk-header', e => getComputedStyle(e).display === 'none'));
+t('desktop: reader seg centered', await d.$eval('#sheet .ch-seg', e => getComputedStyle(e).maxWidth === '820px'));
+await d.click('#reader .pad');
+await d.waitForTimeout(300);
+t('desktop: panel docks right', await d.$eval('#readPanel', e => parseFloat(getComputedStyle(e).right) === 0 && parseFloat(getComputedStyle(e).width) === 380));
+await d.close();
+
+console.log('errors:', errs.length ? errs : 'none');
+await b.close();
+process.exit(errs.length ? 1 : 0);

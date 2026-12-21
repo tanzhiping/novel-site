@@ -124,15 +124,111 @@ body.reading, body.reading html { overscroll-behavior: none; }
 .cover-picker { margin: 4px 0 10px; }
 .cover-picker-preview { height: 100px; border-radius: 10px; margin-bottom: 8px; display: flex; align-items: flex-end; padding: 8px 10px; color: #fff; font-size: 13px; font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.6); cursor: pointer; overflow: hidden; background-position: center; background-size: cover; }
 .cover-custom { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); flex-wrap: wrap; }
+/* ============ 桌面端高端布局（≥900px） ============ */
+.desk-header { display: none; }
+.desk-hero { display: none; }
+.desk-crumb { display: none; }
+@media (min-width: 900px) {
+  .mob-only { display: none; }
+  .desk-crumb { display: inline-block; color: var(--dim); font-size: 14px; margin-bottom: 16px; }
+  .desk-crumb:hover { color: var(--accent); }
+  :root { --accent: #c0453a; --accent2: #8e2f2a; }
+  body { background: #faf9f6; }
+  body.dark { background: #121116; }
+  .desk-header { display: block; position: sticky; top: 0; z-index: 40; background: rgba(255,255,255,.92); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); box-shadow: 0 1px 12px rgba(0,0,0,.04); }
+  body.dark .desk-header { background: rgba(24,23,29,.92); }
+  .desk-header-inner { max-width: 1240px; margin: 0 auto; height: 66px; padding: 0 28px; display: flex; align-items: center; gap: 32px; }
+  .desk-logo { display: flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 800; letter-spacing: .5px; color: var(--accent2); white-space: nowrap; }
+  .desk-logo-mark { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg,var(--accent),var(--accent2)); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 19px; box-shadow: 0 3px 10px rgba(192,69,58,.3); }
+  .desk-nav { display: flex; gap: 6px; height: 100%; }
+  .desk-nav a { display: flex; align-items: center; padding: 0 16px; font-size: 15px; font-weight: 600; color: #5a5763; border-bottom: 3px solid transparent; transition: .18s; }
+  body.dark .desk-nav a { color: #a8a4b4; }
+  .desk-nav a:hover { color: var(--accent); }
+  .desk-nav a.on { color: var(--accent); border-bottom-color: var(--accent); }
+  .desk-search { flex: 1; display: flex; max-width: 380px; margin-left: auto; }
+  .desk-search input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 22px 0 0 22px; padding: 9px 18px; font-size: 14px; background: #f3f1ec; color: var(--ink); outline: none; }
+  body.dark .desk-search input { background: #211f29; }
+  .desk-search input:focus { border-color: var(--accent); }
+  .desk-search button { border: 0; border-radius: 0 22px 22px 0; padding: 0 20px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .desk-user { font-size: 14px; color: var(--dim); white-space: nowrap; }
+  .desk-user a { color: var(--accent); font-weight: 600; }
+  .desk-user .du-nick { color: var(--ink); font-weight: 600; }
+  .top { display: none; }
+  .wrap { max-width: 1240px; padding: 34px 28px 80px; }
+  h1 { font-size: 30px; margin: 4px 0 6px; font-weight: 800; }
+  h2 { font-size: 22px; }
+  .sub { font-size: 14px; }
+  /* 书架/书城：桌面 hero + 多列网格 */
+  .desk-hero { display: flex; align-items: center; justify-content: space-between; background: linear-gradient(120deg,#c0453a,#8e2f2a); color: #fff; border-radius: 18px; padding: 30px 38px; margin-bottom: 26px; box-shadow: 0 10px 30px rgba(160,55,45,.2); }
+  .desk-hero h1 { color: #fff; margin: 0 0 8px; }
+  .desk-hero p { margin: 0; opacity: .92; font-size: 15px; }
+  .desk-hero .hero-stat { display: flex; gap: 34px; }
+  .desk-hero .hero-stat div { text-align: center; }
+  .desk-hero .hero-stat b { display: block; font-size: 30px; font-weight: 800; }
+  .desk-hero .hero-stat span { font-size: 13px; opacity: .85; }
+  .grid { grid-template-columns: repeat(5, 1fr); gap: 22px; }
+  .book { border-radius: 14px; padding: 0; border: 1px solid var(--line); background: var(--card); overflow: hidden; transition: transform .2s, box-shadow .2s; cursor: pointer; }
+  .book:hover { transform: translateY(-5px); box-shadow: 0 14px 32px rgba(0,0,0,.12); }
+  .book .cover { height: 230px; border-radius: 0; font-size: 20px; padding: 16px; }
+  .book .bt { font-size: 15px; padding: 12px 14px 0; }
+  .book .ba { font-size: 12px; padding: 0 14px; margin-top: 4px; }
+  .book .shelf-act { margin: 10px 14px 14px; width: calc(100% - 28px); }
+  .searchbar { max-width: 620px; margin: 0 0 22px; }
+  .searchbar input { border-radius: 22px; padding: 12px 20px; }
+  /* 书页：两栏 */
+  #p-book .meta { gap: 28px; padding: 26px; border-radius: 16px; box-shadow: 0 4px 18px rgba(0,0,0,.05); }
+  #p-book .meta .cover { width: 200px; height: 280px; font-size: 26px; border-radius: 12px; }
+  #p-book .meta .info h1 { font-size: 28px; }
+  #p-book .ch { border-radius: 14px; margin-top: 22px; }
+  #p-book .ch a { padding: 15px 20px; font-size: 15px; }
+  /* 阅读器：居中宽屏正文 + 右侧功能面板（沉浸：阅读时隐藏顶部导航） */
+  body.reading .desk-header { display: none; }
+  #reader .sheet { padding: 60px 40px 80px; font-size: 20px; transition: padding-right .25s; }
+  #reader .sheet .ch-seg { max-width: 820px; margin: 0 auto; }
+  #reader .sheet .ch-seg h3 { font-size: 18px; }
+  #reader .sheet .ch-seg p { text-align: justify; }
+  #reader.panel-on .sheet { padding-right: 420px; } /* 面板打开时正文左移让位 */
+  .read-panel { left: auto; right: 0; top: 0; bottom: 0; width: 380px; max-height: none; border-radius: 0; transform: translateX(100%); }
+  #reader.panel-on .read-panel { transform: translateX(0); }
+  .panel-mask { background: rgba(0,0,0,.3); }
+  /* 作者后台：两栏（仅当前页显示，避免覆盖 .page{display:none}） */
+  #p-author.on { display: grid; grid-template-columns: 320px 1fr; gap: 26px; align-items: start; }
+  #p-author > h2, #p-author > .sub { grid-column: 1 / -1; }
+  #authBox { grid-column: 1; margin-top: 0; }
+  #authorBooks { grid-column: 2; }
+  /* 底部版本 */
+  .buildver { padding-bottom: 24px; }
+}
 </style>
 </head>
 <body>
+<!-- 桌面端顶部导航（手机端隐藏） -->
+<header class="desk-header">
+  <div class="desk-header-inner">
+    <a class="desk-logo" href="#shelf"><span class="desk-logo-mark">兔</span><span>兔子小说</span></a>
+    <nav class="desk-nav" id="deskNav">
+      <a href="#shelf" data-nav="shelf">书架</a>
+      <a href="#city" data-nav="city">书城</a>
+      <a href="#author" data-nav="author">作者中心</a>
+    </nav>
+    <div class="desk-search">
+      <input id="deskSearch" placeholder="搜索书名 / 作者 / 标签，回车搜索">
+      <button id="deskSearchGo">搜索</button>
+    </div>
+    <div class="desk-user" id="deskUser"></div>
+  </div>
+</header>
+
 <div class="top"><a class="back" id="back" hidden>‹</a><div class="t" id="topTitle"></div><div class="me" id="topRight"></div></div>
 
 <div class="wrap">
   <!-- bookshelf -->
   <section class="page on" id="p-shelf">
-    <h1>书架</h1><p class="sub">你收藏的书，从书城添加</p>
+    <div class="desk-hero">
+      <div><h1>我的书架</h1><p>珍藏的好书，随时接着读下去</p></div>
+      <div class="hero-stat"><div><b id="deskShelfCount">0</b><span>收藏书籍</span></div><div><b id="deskBookTotal">0</b><span>站内藏书</span></div></div>
+    </div>
+    <h1 class="mob-only">书架</h1><p class="sub mob-only">你收藏的书，从书城添加</p>
     <div class="grid" id="shelf"></div>
     <div class="empty-tip" id="shelfEmpty" style="display:none">书架还是空的<br>去书城发现好书，或导入本地小说（只给自己看）</div>
     <button class="newbook" id="shelfImportBtn" style="cursor:pointer">📥 导入本地小说（TXT / EPUB）</button>
@@ -142,7 +238,11 @@ body.reading, body.reading html { overscroll-behavior: none; }
 
   <!-- city -->
   <section class="page" id="p-city">
-    <h1>书城</h1><p class="sub">发现本站所有小说</p>
+    <div class="desk-hero">
+      <div><h1>书城</h1><p>发现本站全部好书，公版经典与原创作品</p></div>
+      <div class="hero-stat"><div><b id="deskCityCount">0</b><span>本书可选</span></div></div>
+    </div>
+    <h1 class="mob-only">书城</h1><p class="sub mob-only">发现本站所有小说</p>
     <div class="searchbar"><input id="searchInput" placeholder="搜索书名 / 作者 / 标签"><button id="searchClear">清除</button></div>
     <div class="grid" id="cityGrid"></div>
     <div class="empty-tip" id="cityEmpty" style="display:none">没有找到匹配的小说</div>
@@ -150,6 +250,7 @@ body.reading, body.reading html { overscroll-behavior: none; }
 
   <!-- book -->
   <section class="page" id="p-book">
+    <a class="desk-crumb" href="#city">‹ 返回书城</a>
     <div class="meta" id="bookMeta"></div>
     <div class="ch" id="toc"></div>
   </section>
@@ -194,12 +295,12 @@ body.reading, body.reading html { overscroll-behavior: none; }
     <div id="editor" class="editor" style="display:none"></div>
   </section>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.0017-5a26fee6</div>
+<div class="buildver" id="buildVer">版本 20261222.0029-76d55c35</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=31635131e7"></script>
+<script src="app.js?v=189bd53630"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
