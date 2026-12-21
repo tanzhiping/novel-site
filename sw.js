@@ -16,13 +16,11 @@ self.addEventListener('install', function(e) {
     // 基础资源
     try { await cache.addAll(PRECACHE); } catch(err) {}
     // 从首页解析出带 ?v= 的资源，一并预缓存（app.js / config.js / novels.js / jszip）
+    // 正则同时匹配绝对路径(/x.js?v=)与相对路径(x.js?v=)，统一补成根路径
     try {
       var res = await fetch('/');
       var html = await res.text();
-      var urls = [];
-      var re = /(?:src|href)="(\/[^"]+\?v=[^"]+)"/g, m;
-      while ((m = re.exec(html))) urls.push(m[1]);
-      await Promise.all(urls.map(function(u){ return cache.add(u).catch(function(){}); }));
+      await Promise.all(collectVersioned(html).map(function(u){ return cache.add(u).catch(function(){}); }));
     } catch(err) {}
     self.skipWaiting();
   })());
@@ -88,12 +86,22 @@ self.addEventListener('fetch', function(e) {
   // 其余交给浏览器默认
 });
 
+// 从 HTML 里提取带 ?v= 的资源 URL（绝对/相对路径都支持，统一补成 / 开头的根路径）
+function collectVersioned(html) {
+  var urls = [];
+  var re = /(?:src|href)="([^"]+\?v=[^"]+)"/g, m;
+  while ((m = re.exec(html))) {
+    var u = m[1];
+    if (u.charAt(0) === '/') urls.push(u);
+    else urls.push('/' + u.replace(/^\.\//, ''));
+  }
+  return urls;
+}
 // 拿到新 HTML 后，把新 hash 资源补进缓存（旧的自然留在缓存里，URL 不同不会冲突）
 async function refreshVersionedAssets(cache, html) {
   try {
-    var urls = [];
-    var re = /(?:src|href)="(\/[^"]+\?v=[^"]+)"/g, m;
-    while ((m = re.exec(html))) urls.push(m[1]);
-    await Promise.all(urls.map(function(u){ return cache.match(u).then(function(hit){ return hit ? null : cache.add(u).catch(function(){}); }); }));
+    await Promise.all(collectVersioned(html).map(function(u){
+      return cache.match(u).then(function(hit){ return hit ? null : cache.add(u).catch(function(){}); });
+    }));
   } catch(err) {}
 }

@@ -46,6 +46,8 @@ const cacheInfo = await p.evaluate(async () => {
 t('SW precached HTML root', cacheInfo.indexOf('/') >= 0);
 t('SW precached icons', cacheInfo.some(function(x){ return x.indexOf('/icons/') === 0; }));
 t('SW precached manifest', cacheInfo.indexOf('/manifest.webmanifest') >= 0);
+t('SW precached versioned app.js', cacheInfo.some(function(x){ return x.indexOf('/app.js') === 0; }));
+t('SW precached versioned novels.js', cacheInfo.some(function(x){ return x.indexOf('/novels.js') >= 0; }));
 
 // 安装卡：注入 beforeinstallprompt 后应显示
 await p.evaluate(() => {
