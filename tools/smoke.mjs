@@ -151,9 +151,12 @@ t('nick input present when logged in', !!(await page.$('#nickInput')));
 
 // ---- 创建书（含自定义简介与标签）----
 t('new book form has summary and tags inputs', !!(await page.$('#newBookSummary')) && !!(await page.$('#newBookTags')));
+t('new book form has cover picker', !!(await page.$('[data-prefix="nbCover"]')) && (await page.$$eval('[data-prefix="nbCover"] .swatch', els => els.length)) === 12);
 await page.fill('#newBookTitle', '我的测试小说');
 await page.fill('#newBookSummary', '这是一本自定义的测试简介。');
 await page.fill('#newBookTags', '玄幻，热血, 升级');
+// 选第 3 个预设封面（COVER_PRESETS[2] = ['#3b2a5e','#7a4b8f']）
+await page.click('[data-prefix="nbCover"] .swatch[data-i="2"]');
 await page.click('#makeBook');
 await page.waitForTimeout(500);
 const created = rows.find((r) => r.title === '我的测试小说');
@@ -161,6 +164,8 @@ t('create issued POST to books', calls.some((c) => c.method === 'POST' && c.url.
 t('new book owner_id is current user', created && created.owner_id === UID);
 t('new book saved custom summary', created && created.summary === '这是一本自定义的测试简介。');
 t('new book parsed tags correctly', created && Array.isArray(created.tags) && created.tags.length === 3 && created.tags[0] === '玄幻');
+const createdCover = typeof created.cover === 'string' ? JSON.parse(created.cover) : created.cover;
+t('new book saved custom cover', createdCover && createdCover[0] === '#3b2a5e' && createdCover[1] === '#7a4b8f');
 t('new book appears in my list', (await page.textContent('#authorBooks')).includes('我的测试小说'));
 
 // ---- 发布章节（故意乱序：第3、第1、第2章）----
@@ -199,8 +204,8 @@ await page.click('[data-edit]');
 await page.waitForTimeout(250);
 t('edit published chapter heading', (await page.textContent('#editor h2')).includes('编辑已发布章节'));
 t('edit published chapter prefilled title', await page.$eval('#chTitle', e => e.value === '第 1 章　一'));
-t('edit published chapter has no save-draft button', !(await page.$('#chSave')));
-t('edit published chapter save button says 保存修改', (await page.textContent('#chPublish')).includes('保存修改'));
+t('edit published chapter has save-draft button', !!(await page.$('#chSave')));
+t('edit published chapter has publish button', (await page.textContent('#chPublish')).includes('发布'));
 await page.fill('#chBody', '第一章正文（已修改）。');
 await page.click('#chPublish');
 await page.waitForTimeout(600);
@@ -209,6 +214,21 @@ const afterChs = typeof afterEdit.chapters === 'string' ? JSON.parse(afterEdit.c
 t('edited chapter content updated', afterChs.some((c) => c.id === firstEditId && c.body === '第一章正文（已修改）。'));
 t('edited chapter count unchanged (no duplicate)', afterChs.length === 3);
 t('edited chapter still published', afterChs.find((c) => c.id === firstEditId).draft === false);
+
+// ---- 保存与发布分离：已发布章先存草稿，线上不变 ----
+await page.click('[data-edit]');
+await page.waitForTimeout(250);
+await page.fill('#chBody', '这是只存草稿不发布的内容。');
+await page.click('#chSave');
+await page.waitForTimeout(400);
+t('save-draft stored locally', await page.evaluate((id) => {
+  var d = JSON.parse(localStorage.getItem('yg-drafts') || '{}');
+  return Object.values(d).some(function(cs){ return cs[id] && cs[id].body === '这是只存草稿不发布的内容。'; });
+}, firstEditId));
+const afterDraft = rows.find((r) => r.id === created.id);
+const dChs = typeof afterDraft.chapters === 'string' ? JSON.parse(afterDraft.chapters) : afterDraft.chapters;
+t('save-draft did NOT change online', dChs.find((c) => c.id === firstEditId).body === '第一章正文（已修改）。');
+t('draft badge shown on chapter', (await page.textContent('#authorChapters')).includes('有未发布修改'));
 
 // ---- 编辑书籍信息（简介/标签/书名/状态）----
 t('edit info button present', !!(await page.$('#aEditInfo')));
@@ -226,6 +246,36 @@ t('edit info PATCHed title', edited && edited.title === '我的测试小说（�
 t('edit info PATCHed summary', edited && edited.summary === '编辑后的新简介。');
 t('edit info PATCHed tags', edited && Array.isArray(edited.tags) && edited.tags.length === 2 && edited.tags[1] === '系统');
 t('edit info PATCHed status', edited && edited.status === '已完结');
+// 编辑信息时改封面（先离开再回到作者后台，触发视图重置）
+await page.evaluate(() => { location.hash = '#shelf'; });
+await page.waitForTimeout(150);
+await page.evaluate(() => { location.hash = '#author'; });
+await page.waitForTimeout(200);
+await page.click('#authorBooks [data-book]');
+await page.waitForTimeout(200);
+await page.click('#aEditInfo');
+await page.waitForTimeout(200);
+t('edit info form has cover picker', !!(await page.$('[data-prefix="biCover"]')));
+await page.click('[data-prefix="biCover"] .swatch[data-i="4"]'); // ['#2c5a4a','#4a8f7a']
+await page.click('#biSave');
+await page.waitForTimeout(500);
+const coverEdited = rows.find((r) => r.id === created.id);
+const ceCover = typeof coverEdited.cover === 'string' ? JSON.parse(coverEdited.cover) : coverEdited.cover;
+t('edit info saved new cover', ceCover && ceCover[0] === '#2c5a4a' && ceCover[1] === '#4a8f7a');
+
+// ---- 删除已发布章节 ----
+await page.waitForTimeout(200);
+const beforeDel = rows.find((r) => r.id === created.id);
+const delChs = typeof beforeDel.chapters === 'string' ? JSON.parse(beforeDel.chapters) : beforeDel.chapters;
+const thirdChId = delChs.find(function(c){ return c.title.indexOf('第 3 章') >= 0; }).id;
+t('published chapters have delete buttons', (await page.$$eval('[data-del]', els => els.length)) === 3);
+await page.evaluate(() => { window.confirm = () => true; });
+await page.click('[data-del="' + thirdChId + '"]');
+await page.waitForTimeout(600);
+const afterDel = rows.find((r) => r.id === created.id);
+const delAfter = typeof afterDel.chapters === 'string' ? JSON.parse(afterDel.chapters) : afterDel.chapters;
+t('deleted chapter removed from repo', !delAfter.some((c) => c.id === thirdChId));
+t('other chapters remain', delAfter.length === 2);
 
 // ---- 发布的书不进书架，只在作者后台显示 ----
 await page.evaluate(() => location.hash = '#shelf');

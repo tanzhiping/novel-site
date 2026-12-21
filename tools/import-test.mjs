@@ -42,12 +42,15 @@ t('TXT preview shown', await p.evaluate(() => getComputedStyle(document.querySel
 t('TXT title from filename', await p.$eval('#impTitle', e => e.value === '测试小说'));
 t('TXT detected 3 chapters', (await p.$$eval('.import-preview .ch-list div', els => els.length)) === 3);
 t('preview says local only', (await p.textContent('#importView')).includes('不会'));
+t('import preview has cover picker', !!(await p.$('[data-prefix="impCover"]')));
 await p.fill('#impSummary', '一本测试小说的简介');
 await p.fill('#impTags', '玄幻, 测试');
+await p.click('[data-prefix="impCover"] .swatch[data-i="1"]'); // ['#5a2c3a','#9a5a72']
 await p.click('#impSaveLocal');
 await p.waitForTimeout(700);
 t('NOT published to Supabase', rows.length === 0);
 t('saved to localbooks', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').length === 1));
+t('local book saved custom cover', await p.evaluate(() => { var b = JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[0]; return b.cover && b.cover[0] === '#5a2c3a' && b.cover[1] === '#9a5a72'; }));
 t('added to shelf with local- id', await p.evaluate(() => { var s = JSON.parse(localStorage.getItem('yg-shelf') || '[]'); return s.length === 1 && s[0].indexOf('local-') === 0; }));
 t('shelf shows the book', (await p.textContent('#shelf')).includes('测试小说'));
 

@@ -24,8 +24,8 @@ novel-site/
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（55 项，mock Supabase API）
-└── tools/import-test.mjs # 导入功能测试（18 项，自包含 TXT/EPUB 样本）
+├── tools/smoke.mjs       # 主无头测试（65 项，mock Supabase API）
+└── tools/import-test.mjs # 导入功能测试（20 项，自包含 TXT/EPUB 样本）
 ```
 
 ## 部署 / 配置（关键）
@@ -65,8 +65,9 @@ novel-site/
 - 阅读器：沉浸纸色、点屏翻页、夜间模式、字号、章节切换、进度条、进度记忆
 - 5 部公版经典全文（Gutenberg 繁转简）
 - Supabase 邮箱注册/登录/登出 + 笔名设置
-- 作者后台：创建书（可填简介+标签）/ 写章存草稿 / 发布 / **编辑已发布章节**（点"改"加载线上内容，保存修改直接覆盖该章，不新增不删除）/ 编辑书籍信息（书名/简介/标签/状态）/ 下架整本，全部服务端校验 owner
+- 作者后台：创建书（可填简介+标签+封面）/ 写章 / **存草稿与发布分离**（编辑器两个按钮：存草稿只留本机、发布上线；已发布章也可先存草稿再发布覆盖）/ **删除章节**（草稿删本机、已发布章 PATCH chapters 移除，列表每项都有"删"）/ 编辑书籍信息（书名/简介/标签/状态/封面）/ 下架整本，全部服务端校验 owner
 - 章节按序排列：`chapterNo(title)` 提取"第N章"（支持中文/阿拉伯数字，如第十二章/第 12 章），`sortChapters()` 排序；作者列表、读者目录、存储数组都按序（无章节号的置后）
+- **自定义封面**：通用选择器 `coverPickerHtml/bindCoverPicker/readCoverPicker`（12 个预设渐变色卡 + 两个自定义颜色），接入创建新书(nbCover)/编辑书籍信息(biCover)/导入本地书(impCover)；封面存 `[色1,色2]` 数组，兼容 `cover()` 渲染。草稿覆盖线上章时列表显示"有未发布修改"徽标，避免重复条目
 - 站名：**兔子**（改名 2026-12）；favicon 为"兔"字
 - **自动版本号**：`tools/version.mjs` 按内容 hash 给资源打 `?v=`（改了才变，破缓存），页面底部显示构建号，不用手动清浏览器缓存
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
@@ -100,7 +101,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：55 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：65 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
-# 期望：18 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
+# 期望：20 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 ```

@@ -14,6 +14,52 @@ if (!Object.values) Object.values = function(o){ var r=[]; for (var k in o) if (
 var $ = function(s) { return document.querySelector(s); };
 var esc = function(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); };
 var cover = function(b) { var c = b.cover || ['#2c4a6e','#4a8f8f']; return 'background:linear-gradient(135deg,' + c[0] + ',' + c[1] + ')'; };
+// 预设封面渐变色卡
+var COVER_PRESETS = [
+  ['#2c4a6e','#4a8f8f'], ['#5a2c3a','#9a5a72'], ['#3b2a5e','#7a4b8f'], ['#4a3b2c','#8a6d4f'],
+  ['#2c5a4a','#4a8f7a'], ['#5a3a1a','#a06f3a'], ['#2c3a5a','#5a72a0'], ['#5a4a6e','#8a6f9f'],
+  ['#1f3a4a','#3a7a8a'], ['#6a2c3a','#b05a72'], ['#3a2c5a','#6a4a9a'], ['#4a5a2c','#7a9a4a']
+];
+// 生成封面选择器 HTML；prefix 用于区分多处实例
+function coverPickerHtml(prefix, current) {
+  var c = Array.isArray(current) && current.length === 2 ? current : COVER_PRESETS[0];
+  var html = '<div class="cover-picker" data-prefix="' + prefix + '">';
+  html += '<div class="cover-picker-preview" id="' + prefix + 'Preview" style="background:linear-gradient(135deg,' + c[0] + ',' + c[1] + ')">封面预览</div>';
+  html += '<div class="cover-swatches">' + COVER_PRESETS.map(function(p, i) {
+    return '<button type="button" class="swatch" data-i="' + i + '" style="background:linear-gradient(135deg,' + p[0] + ',' + p[1] + ')"></button>';
+  }).join('') + '</div>';
+  html += '<div class="cover-custom"><label>自定义 <input type="color" id="' + prefix + 'C1" value="' + c[0] + '"></label>' +
+    '<span>→</span><label><input type="color" id="' + prefix + 'C2" value="' + c[1] + '"></label></div>';
+  html += '</div>';
+  return html;
+}
+// 绑定封面选择器事件（每次渲染表单后调用）
+function bindCoverPicker(prefix) {
+  var root = $('[data-prefix="' + prefix + '"]');
+  if (!root) return;
+  root.querySelectorAll('.swatch').forEach(function(btn) {
+    btn.onclick = function() {
+      var p = COVER_PRESETS[Number(btn.getAttribute('data-i'))];
+      var c1 = $('#' + prefix + 'C1'), c2 = $('#' + prefix + 'C2');
+      if (c1) c1.value = p[0];
+      if (c2) c2.value = p[1];
+      updateCoverPreview(prefix);
+    };
+  });
+  ['C1', 'C2'].forEach(function(k) {
+    var el = $('#' + prefix + k);
+    if (el) el.oninput = function(){ updateCoverPreview(prefix); };
+  });
+}
+function updateCoverPreview(prefix) {
+  var pv = $('#' + prefix + 'Preview');
+  var c1 = $('#' + prefix + 'C1'), c2 = $('#' + prefix + 'C2');
+  if (pv && c1 && c2) pv.style.background = 'linear-gradient(135deg,' + c1.value + ',' + c2.value + ')';
+}
+function readCoverPicker(prefix) {
+  var c1 = $('#' + prefix + 'C1'), c2 = $('#' + prefix + 'C2');
+  return [c1 ? c1.value : COVER_PRESETS[0][0], c2 ? c2.value : COVER_PRESETS[0][1]];
+}
 
 // ---- 配置 ----
 var SUPA_URL = (window.__SUPA_URL__ || '').replace(/\/$/, '');
@@ -367,6 +413,7 @@ function renderAuthorBooks() {
       '<textarea id="newBookSummary" placeholder="简介：用一两句话介绍你的书，吸引读者"></textarea>' +
       '<input id="newBookTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级">' +
       '<div class="hint">标签用中文或英文逗号分隔，最多 6 个</div>' +
+      coverPickerHtml('nbCover', COVER_PRESETS[0]) +
       '<button class="btn" id="makeBook" style="width:100%">创建</button>' +
       '<div class="import-divider">或</div>' +
       '<button class="btn ghost" id="importBtn" style="width:100%">📥 导入 TXT / EPUB 到书架</button>' +
@@ -376,6 +423,7 @@ function renderAuthorBooks() {
   $('#authorBooks').querySelectorAll('[data-book]').forEach(function(btn){ btn.onclick = function(){ openAuthorBook(btn.getAttribute('data-book')); }; });
   var mk = $('#makeBook');
   if (mk) mk.onclick = makeBook;
+  bindCoverPicker('nbCover');
   var imp = $('#importBtn');
   if (imp) imp.onclick = function(){ $('#importFile').click(); };
   var impFile = $('#importFile');
@@ -612,6 +660,7 @@ function showImportPreview() {
     '<input id="impTitle" placeholder="书名" value="' + esc(importDraft.title) + '">' +
     '<textarea id="impSummary" placeholder="简介">' + esc(importDraft.summary) + '</textarea>' +
     '<input id="impTags" placeholder="标签（逗号分隔）" value="' + esc(importDraft.tags.join(',')) + '">' +
+    coverPickerHtml('impCover', importDraft.cover || COVER_PRESETS[7]) +
     '<div class="ch-list">' + importDraft.chapters.map(function(c, i) {
       return '<div>' + (i + 1) + '. ' + esc(c.title) + ' <span class="sub">(' + c.words + ' 字)</span></div>';
     }).join('') + '</div>' +
@@ -622,6 +671,7 @@ function showImportPreview() {
   $('#impSummary').style.height = '80px';
   $('#impCancel').onclick = closeImportPreview;
   $('#impSaveLocal').onclick = saveImportedBook;
+  bindCoverPicker('impCover');
 }
 function closeImportPreview() {
   $('#importView').style.display = 'none';
@@ -639,7 +689,7 @@ function saveImportedBook() {
     id: 'local-' + Date.now(), title: importDraft.title,
     author: importDraft.author || '本机导入', tags: importDraft.tags,
     status: '本地书', summary: importDraft.summary || '（暂无简介）',
-    cover: ['#5a4a6e', '#8a6f9f'], chapters: importDraft.chapters,
+    cover: readCoverPicker('impCover'), chapters: importDraft.chapters,
     local: true
   };
   LOCAL_BOOKS.push(book);
@@ -668,7 +718,7 @@ async function makeBook() {
   var btn = $('#makeBook'); btn.disabled = true; btn.textContent = '创建中…';
   var rec = {
     id: 'b' + Date.now(), title: title, author: displayName(), tags: tags, status: '连载中',
-    summary: summary || '（暂无简介）', cover: ['#2c4a6e','#4a8f8f'], chapters: [], owner_id: myUid(), owner_name: displayName()
+    summary: summary || '（暂无简介）', cover: readCoverPicker('nbCover'), chapters: [], owner_id: myUid(), owner_name: displayName()
   };
   try {
     await supaFetch('/rest/v1/books', { method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(rec) });
@@ -706,6 +756,7 @@ function editBookInfo() {
     '<textarea id="biSummary" placeholder="简介：用一两句话介绍你的书">' + esc(aBook.summary) + '</textarea>' +
     '<input id="biTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级" value="' + esc((aBook.tags || []).join(',')) + '">' +
     '<input id="biStatus" placeholder="状态（如 连载中 / 已完结）" value="' + esc(aBook.status) + '">' +
+    coverPickerHtml('biCover', aBook.cover) +
     '<div class="bar"><button class="btn ghost" id="biCancel">取消</button><button class="btn" id="biSave">保存</button></div>' +
     '<p class="pub-note">标签用中文或英文逗号分隔，最多 6 个。保存后所有人可见。</p>';
   // 简介用 textarea 需要单独高度
@@ -713,6 +764,7 @@ function editBookInfo() {
   if (ta) { ta.style.height = '110px'; }
   $('#biCancel').onclick = function() { $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); };
   $('#biSave').onclick = saveBookInfo;
+  bindCoverPicker('biCover');
 }
 async function saveBookInfo() {
   if (!aBook || aBook.owner_id !== myUid()) return alert('只能编辑自己的书');
@@ -726,7 +778,7 @@ async function saveBookInfo() {
   try {
     await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(aBook.id), {
       method: 'PATCH', auth: true, headers: { 'Prefer': 'return=representation' },
-      body: JSON.stringify({ title: title, summary: summary, tags: tags, status: status, updated_at: new Date().toISOString() })
+      body: JSON.stringify({ title: title, summary: summary, tags: tags, status: status, cover: readCoverPicker('biCover'), updated_at: new Date().toISOString() })
     });
     await sbLoadBooks();
     aBook = bookById(aBook.id); // 刷新内存中的书
@@ -748,9 +800,16 @@ function openAuthorBook(id) {
 }
 function renderAuthorChapters() {
   var ds = obj(drafts[aBook.id]);
+  var onlineIds = {};
+  (aBook.chapters || []).forEach(function(c){ onlineIds[c.id] = true; });
+  // 线上章节：若有对应草稿，标记 hasDraft（草稿内容会覆盖显示，但列表仍是这一章）
   var list = sortChapters(
-    (aBook.chapters || []).map(function(c){ return { id: c.id, title: c.title, words: c.words, mine: true, draft: false }; })
-      .concat(Object.keys(ds).map(function(id){ var d = ds[id]; return { id: id, title: d.title, words: (d.body || '').length, mine: true, draft: true }; }))
+    (aBook.chapters || []).map(function(c){
+      var hasDraft = !!ds[c.id];
+      return { id: c.id, title: hasDraft ? ds[c.id].title : c.title, words: hasDraft ? (ds[c.id].body || '').length : c.words, mine: true, draft: false, hasDraft: hasDraft };
+    })
+    // 独立草稿（id 不在线上章节里）
+    .concat(Object.keys(ds).filter(function(id){ return !onlineIds[id]; }).map(function(id){ var d = ds[id]; return { id: id, title: d.title, words: (d.body || '').length, mine: true, draft: true }; }))
   );
   $('#authorChapters').innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">' +
       '<h2 style="margin:0">' + esc(aBook.title) + '</h2>' +
@@ -759,11 +818,11 @@ function renderAuthorChapters() {
       '<button class="btn ghost danger" style="flex:none;padding:8px 12px" id="aUnpub">下架</button></div></div>' +
     list.map(function(c) {
       return '<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:8px">' +
-        '<div><b>' + esc(c.title) + (c.draft ? '<span class="draft-tag">草稿</span>' : '') + '</b><div class="sub">' + c.words + ' 字</div></div>' +
+        '<div><b>' + esc(c.title) + (c.draft ? '<span class="draft-tag">草稿</span>' : '') + (c.hasDraft ? '<span class="draft-tag">有未发布修改</span>' : '') + '</b><div class="sub">' + c.words + ' 字</div></div>' +
         '<div style="display:flex;gap:6px">' +
           '<button class="btn ghost" style="flex:none;padding:7px 12px" data-edit="' + esc(c.id) + '">改</button>' +
           (!c.draft ? '<button class="btn ghost" style="flex:none;padding:7px 12px" data-read="' + esc(c.id) + '">看</button>' : '') +
-          (c.draft ? '<button class="btn ghost" style="flex:none;padding:7px 12px" data-del="' + esc(c.id) + '">删</button>' : '') +
+          '<button class="btn ghost danger" style="flex:none;padding:7px 12px" data-del="' + esc(c.id) + '" data-draft="' + (c.draft ? '1' : '0') + '">删</button>' +
         '</div></div>';
     }).join('') +
     '<button class="newbook" id="newCh">＋ 写新章节</button>';
@@ -777,7 +836,15 @@ function renderAuthorChapters() {
     b.onclick = function() { openReader(aBook.id, b.getAttribute('data-read')); };
   });
   $('#authorChapters').querySelectorAll('[data-del]').forEach(function(b) {
-    b.onclick = function() { delete drafts[aBook.id][b.getAttribute('data-del')]; store.put('drafts', drafts); renderAuthorChapters(); };
+    b.onclick = function() {
+      var id = b.getAttribute('data-del');
+      if (b.getAttribute('data-draft') === '1') {
+        // 草稿：只删本机
+        delete drafts[aBook.id][id]; store.put('drafts', drafts); renderAuthorChapters();
+      } else {
+        deletePublishedChapter(id);
+      }
+    };
   });
   $('#newCh').onclick = function() { editChapter(null); };
 }
@@ -795,13 +862,11 @@ function editChapter(chId) {
     '<input id="chTitle" placeholder="章节标题（如：第 1 章　开局）" value="' + (existing ? esc(existing.title) : '') + '">' +
     '<textarea id="chBody" placeholder="正文…">' + (existing ? esc(existing.body) : '') + '</textarea>' +
     '<div class="bar"><button class="btn ghost" id="chCancel">放弃</button>' +
-    (editingPublished ? '' : '<button class="btn" id="chSave">存草稿</button>') +
-    '<button class="btn" id="chPublish">' + (editingPublished ? '保存修改' : '发布') + '</button></div>' +
-    '<p class="pub-note">' + (editingPublished
-      ? '这是已发布章节，保存修改会直接更新线上这一章（所有人可见）。'
-      : '发布会提交到线上（所有人可见）；存草稿只留在本机。') + '</p>';
+    '<button class="btn ghost" id="chSave">存草稿</button>' +
+    '<button class="btn" id="chPublish">发布</button></div>' +
+    '<p class="pub-note">「存草稿」只留在本机、不对外；「发布」提交到线上（所有人可见）。已发布章节改完可先存草稿，确认后再发布覆盖。</p>';
   $('#chCancel').onclick = function() { $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); };
-  if (!editingPublished) $('#chSave').onclick = function() { saveChapter(true); };
+  $('#chSave').onclick = function() { saveChapter(true); };
   $('#chPublish').onclick = function() { saveChapter(false); };
 }
 async function saveChapter(draft) {
@@ -832,12 +897,42 @@ async function saveChapter(draft) {
     if (drafts[aBook.id]) { delete drafts[aBook.id][id]; store.put('drafts', drafts); }
     await sbLoadBooks();
     aBook = bookById(aBook.id); // 刷新内存引用，确保列表显示最新内容
-    alert(editingPublished ? '修改已保存，线上章节已更新。' : '已发布上线！所有人现在都能读到这一章。');
+    alert(editingPublished ? '修改已发布，线上章节已更新。' : '已发布上线！所有人现在都能读到这一章。');
     $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); renderShelf(); renderCity();
   } catch(e) {
     btn.disabled = false; btn.textContent = '发布';
     alert('发布失败：' + e.message);
   }
+}
+// 删除已发布章节：本地书改本机数据，线上书 PATCH chapters 移除
+async function deletePublishedChapter(chId) {
+  if (!aBook) return;
+  var ch = (aBook.chapters || []).find(function(c){ return c.id === chId; });
+  if (!ch) return;
+  if (!confirm('确定删除章节《' + ch.title + '》？删除后无法恢复。')) return;
+  var chapters = (aBook.chapters || []).filter(function(c){ return c.id !== chId; });
+  if (aBook.local) {
+    // 本地书
+    var lb = LOCAL_BOOKS.find(function(b){ return b.id === aBook.id; });
+    if (lb) { lb.chapters = chapters; store.put('localbooks', LOCAL_BOOKS); rebuildBooks(); aBook = bookById(aBook.id); }
+    alert('章节已删除。');
+    renderAuthorChapters(); renderShelf();
+    return;
+  }
+  if (!requireLogin() || aBook.owner_id !== myUid()) return alert('只能删除自己书里的章节');
+  try {
+    await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(aBook.id), {
+      method: 'PATCH', auth: true, headers: { 'Prefer': 'return=representation' },
+      body: JSON.stringify({ chapters: chapters, updated_at: new Date().toISOString() })
+    });
+    // 清掉本机可能存在的对应草稿/进度
+    if (drafts[aBook.id]) { delete drafts[aBook.id][chId]; store.put('drafts', drafts); }
+    if (progress[aBook.id] && progress[aBook.id].chId === chId) { delete progress[aBook.id]; store.put('progress', progress); }
+    await sbLoadBooks();
+    aBook = bookById(aBook.id);
+    alert('章节已删除。');
+    renderAuthorChapters(); renderShelf(); renderCity();
+  } catch(e) { alert('删除失败：' + e.message); }
 }
 function openAuthor() {
   go('author');
