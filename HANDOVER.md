@@ -61,6 +61,7 @@ git add -A && git commit -m "改了什么" && git push   # Pages 1-2 分钟生�
 8. 公版文本来自 Gutenberg：先去 `*** START/END OF THE PROJECT GUTENBERG EBOOK ***` 头尾，opencc `t2s` 繁转简（用系统 `/usr/bin/python3`，pyenv 3.11 没装 opencc），按 `第X章/卷/回` 切分，单章截 6000 字控体积
 9. 封神演义 Gutenberg 源回目残缺（跳号），已弃用；老残游记源完整
 10. 测试身份稳定：用 `page.addInitScript` 预设 `yg-uid/yg-nick/yg-token`，mock API 维护内存 books 状态，连续测创建→发布→下架
+11. **线上首屏空书架坑**：用户微信 WebView 会缓存旧 `app.js`，导致截图只见空书架+无"作者"入口（JS 未执行）。修复：① index.html 的 `<script src="app.js?v=20261221b">` 加版本号强制刷新；② 去掉顶层 `await fetch`，改 `boot()` 内 `loadBooks()`（`cache:'no-store'` + 3 次重试 + 失败可见提示）；③ hashchange 在 BOOKS 未加载时直接 return。验证线上要用 `waitUntil:'networkidle'`（`'load'` 太早，module 还没渲染）
 
 ## 可做的下一步（按价值排序）
 
