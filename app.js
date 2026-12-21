@@ -28,6 +28,7 @@ var store = {
 var drafts = store.get('drafts', {});
 var progress = store.get('progress', {});
 var shelfIds = store.get('shelf', []); // 书架收藏的书 id 列表（本机）
+var LOCAL_BOOKS = store.get('localbooks', []); // 本机导入的书（只给自己看，不上服务器、不进书城）
 var session = store.get('session', null);
 var me = function() { return session && session.user ? session.user : null; };
 var myUid = function() { var u = me(); return u ? u.id : null; };
@@ -37,7 +38,7 @@ var displayName = function() { return store.get('nick', '') || (me() ? me().emai
 var PUBLIC_BOOKS = Array.isArray(window.__NOVELS__) ? window.__NOVELS__ : [];
 var USER_BOOKS = [];
 var BOOKS = [];
-function rebuildBooks() { BOOKS = PUBLIC_BOOKS.concat(USER_BOOKS); }
+function rebuildBooks() { BOOKS = PUBLIC_BOOKS.concat(USER_BOOKS, LOCAL_BOOKS); }
 var bookById = function(id) { return BOOKS.find(function(b){ return b.id === id; }); };
 
 // ---- Supabase REST 封装 ----
@@ -154,6 +155,8 @@ function addToShelf(id) {
 function removeFromShelf(id) {
   shelfIds = shelfIds.filter(function(x){ return x !== id; });
   store.put('shelf', shelfIds);
+  var b = bookById(id);
+  if (b && b.local) removeLocalBook(id);
   renderShelf(); renderCity();
 }
 
@@ -162,7 +165,8 @@ var cityQuery = '';
 function openCity() { go('city'); renderCity(); }
 function renderCity() {
   var q = cityQuery.trim().toLowerCase();
-  var list = BOOKS.filter(function(b) {
+  // 书城只展示线上书（公版+用户发布），本机导入的书不在书城出现
+  var list = PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b) {
     if (!q) return true;
     var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
     return hay.indexOf(q) >= 0;
@@ -183,6 +187,13 @@ function bindShelfActions(container) {
 }
 bindShelfActions($('#shelf'));
 bindShelfActions($('#cityGrid'));
+// 书架页的导入入口（给自己看）
+var shelfImpBtn = $('#shelfImportBtn');
+var shelfImpFile = $('#shelfImportFile');
+if (shelfImpBtn && shelfImpFile) {
+  shelfImpBtn.onclick = function(){ shelfImpFile.click(); };
+  shelfImpFile.onchange = handleImportFile;
+}
 // 搜索框：实时过滤
 var searchEl = $('#searchInput');
 if (searchEl) {
@@ -358,8 +369,8 @@ function renderAuthorBooks() {
       '<div class="hint">标签用中文或英文逗号分隔，最多 6 个</div>' +
       '<button class="btn" id="makeBook" style="width:100%">创建</button>' +
       '<div class="import-divider">或</div>' +
-      '<button class="btn ghost" id="importBtn" style="width:100%">📥 导入 TXT / EPUB 文件</button>' +
-      '<div class="hint" style="text-align:center">上传后在浏览器里自动识别章节，可预览修改后再发布</div>' +
+      '<button class="btn ghost" id="importBtn" style="width:100%">📥 导入 TXT / EPUB 到书架</button>' +
+      '<div class="hint" style="text-align:center">在浏览器里自动识别章节，只加入你的书架给自己看，不发布到网站</div>' +
       '<input type="file" id="importFile" accept=".txt,.epub,text/plain,application/epub+zip" style="display:none">' +
       '</div>' : '');
   $('#authorBooks').querySelectorAll('[data-book]').forEach(function(btn){ btn.onclick = function(){ openAuthorBook(btn.getAttribute('data-book')); }; });
@@ -551,7 +562,6 @@ async function handleImportFile(e) {
   var file = e.target.files && e.target.files[0];
   e.target.value = ''; // 允许重复选同一文件
   if (!file) return;
-  if (!requireLogin()) return;
   var name = file.name || '';
   var isEpub = /\.epub$/i.test(name);
   var isTxt = /\.txt$/i.test(name);
@@ -576,7 +586,7 @@ async function handleImportFile(e) {
   } catch(err) {
     alert('解析失败：' + err.message);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '📥 导入 TXT / EPUB 文件'; }
+    if (btn) { btn.disabled = false; btn.textContent = '📥 导入 TXT / EPUB 到书架'; }
   }
 }
 function readFileAsText(file) {
@@ -589,6 +599,7 @@ function readFileAsText(file) {
   });
 }
 function showImportPreview() {
+  go('author'); // 预览面板在作者后台页内，先切过去
   $('#authorBooks').style.display = 'none';
   $('#authorChapters').style.display = 'none';
   $('#editor').style.display = 'none';
@@ -597,7 +608,7 @@ function showImportPreview() {
   var totalWords = importDraft.chapters.reduce(function(s, c){ return s + c.words; }, 0);
   v.innerHTML = '<div class="import-preview">' +
     '<h2>导入预览</h2>' +
-    '<p class="sub">已识别 ' + importDraft.chapters.length + ' 章 · 共 ' + totalWords + ' 字。确认无误后发布上线。</p>' +
+    '<p class="sub">已识别 ' + importDraft.chapters.length + ' 章 · 共 ' + totalWords + ' 字。这本书只加到你的书架，不会发布到网站。</p>' +
     '<input id="impTitle" placeholder="书名" value="' + esc(importDraft.title) + '">' +
     '<textarea id="impSummary" placeholder="简介">' + esc(importDraft.summary) + '</textarea>' +
     '<input id="impTags" placeholder="标签（逗号分隔）" value="' + esc(importDraft.tags.join(',')) + '">' +
@@ -605,41 +616,46 @@ function showImportPreview() {
       return '<div>' + (i + 1) + '. ' + esc(c.title) + ' <span class="sub">(' + c.words + ' 字)</span></div>';
     }).join('') + '</div>' +
     '<div class="bar"><button class="btn ghost" id="impCancel">取消</button>' +
-    '<button class="btn" id="impPublish">确认发布</button></div>' +
-    '<p class="pub-note">发布后所有人可在书城看到这本书。识别不准可在上方修改书名/简介/标签。</p>' +
+    '<button class="btn" id="impSaveLocal">加入我的书架</button></div>' +
+    '<p class="pub-note">导入的书只保存在这台设备、只给你自己看，不会出现在书城，也不会发布到网站。识别不准可在上方修改书名/简介/标签。</p>' +
     '</div>';
   $('#impSummary').style.height = '80px';
   $('#impCancel').onclick = closeImportPreview;
-  $('#impPublish').onclick = publishImportedBook;
+  $('#impSaveLocal').onclick = saveImportedBook;
 }
 function closeImportPreview() {
   $('#importView').style.display = 'none';
   $('#authorBooks').style.display = 'block';
   importDraft = null;
+  go('shelf'); // 导入是给自己看，取消/完成后回到书架
 }
-async function publishImportedBook() {
-  if (!requireLogin()) return;
+function saveImportedBook() {
   importDraft.title = $('#impTitle').value.trim() || '导入的小说';
   importDraft.summary = $('#impSummary').value.trim();
   importDraft.tags = parseTags($('#impTags').value);
   if (!importDraft.tags.length) importDraft.tags = ['原创'];
-  var btn = $('#impPublish'); btn.disabled = true; btn.textContent = '发布中…';
+  // 本地书用 local- 前缀 id，避免与线上书冲突；只存本机，不进 Supabase
   var book = {
-    id: 'b' + Date.now(), title: importDraft.title, author: displayName(), tags: importDraft.tags,
-    status: '连载中', summary: importDraft.summary || '（暂无简介）',
-    cover: ['#2c4a6e', '#4a8f8f'], chapters: importDraft.chapters,
-    owner_id: myUid(), owner_name: displayName()
+    id: 'local-' + Date.now(), title: importDraft.title,
+    author: importDraft.author || '本机导入', tags: importDraft.tags,
+    status: '本地书', summary: importDraft.summary || '（暂无简介）',
+    cover: ['#5a4a6e', '#8a6f9f'], chapters: importDraft.chapters,
+    local: true
   };
-  try {
-    await supaFetch('/rest/v1/books', { method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(book) });
-    await sbLoadBooks();
-    alert('《' + book.title + '》已导入并发布上线！共 ' + book.chapters.length + ' 章。');
-    closeImportPreview();
-    renderAuthorBooks(); renderShelf(); renderCity();
-  } catch(e) {
-    btn.disabled = false; btn.textContent = '确认发布';
-    alert('发布失败：' + e.message);
-  }
+  LOCAL_BOOKS.push(book);
+  store.put('localbooks', LOCAL_BOOKS);
+  if (shelfIds.indexOf(book.id) < 0) shelfIds.push(book.id);
+  store.put('shelf', shelfIds);
+  rebuildBooks();
+  alert('《' + book.title + '》已加入你的书架！共 ' + book.chapters.length + ' 章，只你能看到。');
+  closeImportPreview();
+  renderAuthorBooks(); renderShelf(); renderCity();
+}
+// 从书架移除本地书时，同时从本机书库删除（释放空间）
+function removeLocalBook(id) {
+  LOCAL_BOOKS = LOCAL_BOOKS.filter(function(b){ return b.id !== id; });
+  store.put('localbooks', LOCAL_BOOKS);
+  rebuildBooks();
 }
 
 async function makeBook() {

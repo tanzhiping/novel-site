@@ -34,22 +34,29 @@ await p.click('#btnSignup');
 await p.waitForTimeout(700);
 t('import button present', !!(await p.$('#importBtn')));
 
-// ---- TXT 样本（内存 buffer）----
+// ---- TXT 样本（内存 buffer）→ 加入书架 ----
 const txt = '第一章　开端\n这是第一章的正文内容，讲述故事的开端。\n\n第二章　奇遇\n主角遇到了一位神秘的老者。\n\n第三章　远行\n带着嘱托，主角踏上了远行的道路。';
 await p.setInputFiles('#importFile', { name: '测试小说.txt', mimeType: 'text/plain', buffer: Buffer.from(txt, 'utf8') });
 await p.waitForTimeout(600);
 t('TXT preview shown', await p.evaluate(() => getComputedStyle(document.querySelector('#importView')).display !== 'none'));
 t('TXT title from filename', await p.$eval('#impTitle', e => e.value === '测试小说'));
 t('TXT detected 3 chapters', (await p.$$eval('.import-preview .ch-list div', els => els.length)) === 3);
+t('preview says local only', (await p.textContent('#importView')).includes('不会'));
 await p.fill('#impSummary', '一本测试小说的简介');
 await p.fill('#impTags', '玄幻, 测试');
-await p.click('#impPublish');
+await p.click('#impSaveLocal');
 await p.waitForTimeout(700);
-const book1 = rows.find(r => r.title === '测试小说');
-t('TXT book published with 3 chapters', !!book1 && book1.chapters.length === 3);
-t('TXT summary/tags saved', !!book1 && book1.summary === '一本测试小说的简介' && book1.tags[0] === '玄幻');
+t('NOT published to Supabase', rows.length === 0);
+t('saved to localbooks', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').length === 1));
+t('added to shelf with local- id', await p.evaluate(() => { var s = JSON.parse(localStorage.getItem('yg-shelf') || '[]'); return s.length === 1 && s[0].indexOf('local-') === 0; }));
+t('shelf shows the book', (await p.textContent('#shelf')).includes('测试小说'));
 
-// ---- EPUB 样本（内存生成）----
+// ---- 书城不显示本地书 ----
+await p.evaluate(() => location.hash = '#city');
+await p.waitForTimeout(300);
+t('local book NOT in city', !(await p.textContent('#cityGrid')).includes('测试小说'));
+
+// ---- EPUB 样本（内存生成）→ 加入书架 ----
 await p.evaluate(() => location.hash = '#author');
 await p.waitForTimeout(300);
 const zip = new JSZip();
@@ -64,11 +71,20 @@ await p.waitForTimeout(700);
 t('EPUB preview shown', await p.evaluate(() => getComputedStyle(document.querySelector('#importView')).display !== 'none'));
 t('EPUB title from opf', await p.$eval('#impTitle', e => e.value === 'EPUB测试书'));
 t('EPUB detected 2 chapters', (await p.$$eval('.import-preview .ch-list div', els => els.length)) === 2);
-await p.click('#impPublish');
+await p.click('#impSaveLocal');
 await p.waitForTimeout(700);
-const book2 = rows.find(r => r.title === 'EPUB测试书');
-t('EPUB book published with 2 chapters', !!book2 && book2.chapters.length === 2);
-t('EPUB body extracted', !!book2 && book2.chapters[0].body.includes('EPUB第一章正文'));
+t('EPUB saved locally (2 books total)', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').length === 2));
+t('EPUB still NOT published', rows.length === 0);
+const libs = await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]'));
+t('EPUB body extracted', libs[1].chapters[0].body.includes('EPUB第一章正文'));
+
+// ---- 移出书架时删除本地书 ----
+await p.evaluate(() => location.hash = '#shelf');
+await p.waitForTimeout(300);
+t('shelf shows 2 local books', (await p.$$eval('#shelf .book', els => els.length)) === 2);
+await p.click('#shelf [data-remove]');
+await p.waitForTimeout(300);
+t('removed local book deleted from localbooks', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').length === 1));
 
 console.log('errors:', errs.length ? errs : 'none');
 await b.close();

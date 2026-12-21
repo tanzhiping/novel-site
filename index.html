@@ -107,8 +107,10 @@ h2 { font-size: 17px; margin: 0 0 10px; }
   <section class="page on" id="p-shelf">
     <h1>书架</h1><p class="sub">你收藏的书，从书城添加</p>
     <div class="grid" id="shelf"></div>
-    <div class="empty-tip" id="shelfEmpty" style="display:none">书架还是空的<br>去书城发现好书，点「加入书架」就能在这里读到</div>
-    <a class="newbook" href="#city">＋ 去书城找书</a>
+    <div class="empty-tip" id="shelfEmpty" style="display:none">书架还是空的<br>去书城发现好书，或导入本地小说（只给自己看）</div>
+    <button class="newbook" id="shelfImportBtn" style="cursor:pointer">📥 导入本地小说（TXT / EPUB）</button>
+    <input type="file" id="shelfImportFile" accept=".txt,.epub,text/plain,application/epub+zip" style="display:none">
+    <a class="newbook" href="#city" style="margin-top:10px">＋ 去书城找书</a>
   </section>
 
   <!-- city -->
@@ -152,10 +154,10 @@ h2 { font-size: 17px; margin: 0 0 10px; }
   </section>
 </div>
 
-<script src="vendor/jszip.min.js?v=20261221j"></script>
-<script src="config.js?v=20261221j"></script>
-<script src="data/novels.js?v=20261221j"></script>
-<script src="app.js?v=20261221j"></script>
+<script src="vendor/jszip.min.js?v=20261221k"></script>
+<script src="config.js?v=20261221k"></script>
+<script src="data/novels.js?v=20261221k"></script>
+<script src="app.js?v=20261221k"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

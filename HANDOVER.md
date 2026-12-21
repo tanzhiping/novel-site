@@ -24,7 +24,7 @@ novel-site/
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/smoke.mjs       # 主无头测试（55 项，mock Supabase API）
-└── tools/import-test.mjs # 导入功能测试（11 项，自包含 TXT/EPUB 样本）
+└── tools/import-test.mjs # 导入功能测试（18 项，自包含 TXT/EPUB 样本）
 ```
 
 ## 部署 / 配置（关键）
@@ -42,6 +42,7 @@ novel-site/
   - 章节 `[{id,title,words,draft,body}]`。
 - **草稿**：本机 localStorage `yg-drafts`（不上服务器）。
 - **书架收藏**：localStorage `yg-shelf` = `[书id,...]`。书架只显示这里收藏的书；书城点"加入书架"/"移出书架"维护它。
+- **本地导入书**：localStorage `yg-localbooks` = `[书对象,...]`（id 前缀 `local-`）。只本机可读，不进书城/Supabase；`rebuildBooks()` 把它并入 BOOKS 供 `bookById` 阅读；`renderCity()` 排除它。
 - **会话**：localStorage `yg-session` = `{access_token, user:{id,email}}`。
 - **阅读进度**：localStorage `yg-progress`。
 
@@ -63,7 +64,7 @@ novel-site/
 - 作者后台：创建书（可填简介+标签）/ 写章存草稿 / 发布 / **编辑已发布章节**（点"改"加载线上内容，保存修改直接覆盖该章，不新增不删除）/ 编辑书籍信息（书名/简介/标签/状态）/ 下架整本，全部服务端校验 owner
 - 章节按序排列：`chapterNo(title)` 提取"第N章"（支持中文/阿拉伯数字，如第十二章/第 12 章），`sortChapters()` 排序；作者列表、读者目录、存储数组都按序（无章节号的置后）
 - 站名：**兔子**（改名 2026-12）；favicon 为"兔"字
-- **文件导入**：作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再发布；识别不到章节则整本当一章。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
+- **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
 ## 常见坑（都踩过）
 
@@ -96,5 +97,5 @@ cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
 # 期望：55 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
-# 期望：11 项 PASS，errors: none（TXT/EPUB 导入分章→预览→发布，自包含样本）
+# 期望：18 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 ```
