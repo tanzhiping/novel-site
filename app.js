@@ -2,7 +2,24 @@
 // What is written is kept on the device (drafts) and handed over as a data file when published;
 // the site's books are served from data/novels.json.
 const $ = (s) => document.querySelector(s);
-const BOOKS = await fetch('data/novels.json').then((r) => r.json());
+let BOOKS = [];
+// Load the book library defensively. A bare top-level `await fetch()` proved fragile
+// on the live Pages/CDN path (it could silently not complete on first paint), so we
+// load inside boot() with a cache-buster and a retry, and surface failures visibly.
+async function loadBooks() {
+  let lastErr;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const url = 'data/novels.json' + (i ? '?retry=' + i + '_' + Date.now() : '');
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const data = await r.json();
+      if (Array.isArray(data) && data.length) return data;
+      throw new Error('空书库');
+    } catch (e) { lastErr = e; await new Promise((res) => setTimeout(res, 250 * (i + 1))); }
+  }
+  throw lastErr;
+}
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('yg-' + k)) ?? d; } catch { return d; } },
   put(k, v) { localStorage.setItem('yg-' + k, JSON.stringify(v)); },
@@ -103,6 +120,7 @@ function go(name) {
 }
 $('#back').onclick = () => location.hash = cur === 'reader' ? '#book' : '#shelf';
 addEventListener('hashchange', () => {
+  if (!BOOKS.length) return; // 书库还没加载好，交给 boot() 按当前 hash 渲染
   const h = location.hash;
   if (h === '#author') openAuthor();
   else if (h.startsWith('#book/')) openBook(h.slice(6));
@@ -405,6 +423,16 @@ function openAuthor() {
   renderAuthorBooks();
 }
 
-// boot
-renderShelf();
-go(location.hash.slice(1) || 'shelf');
+// boot —— 等书库加载完再渲染，避免空书架
+async function boot() {
+  try {
+    BOOKS = await loadBooks();
+  } catch (e) {
+    $('#shelf').innerHTML = '<p class="sub" style="padding:20px">书库加载失败：' + esc(e.message || '未知错误') + '。请下拉刷新重试。</p>';
+    console.error('书库加载失败', e);
+    return;
+  }
+  renderShelf();
+  go(location.hash.slice(1) || 'shelf');
+}
+boot();
