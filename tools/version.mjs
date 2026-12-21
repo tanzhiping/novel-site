@@ -29,12 +29,19 @@ for (const a of assets) {
   html = html.replace(re, `$1${hashes[a]}$2`);
 }
 
-// 构建号：时间 + 全部 hash 的短摘要（仅在内容变化时变）
+// 构建号：时间 + 全部 hash 的短摘要
+// 摘要由内容决定；时间戳只在内容变化时更新，文件没改则完全幂等（不产生无意义 diff）。
 const combined = crypto.createHash('sha256').update(Object.values(hashes).join('')).digest('hex').slice(0, 8);
-const now = new Date();
-const pad = (n) => String(n).padStart(2, '0');
-const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.${pad(now.getHours())}${pad(now.getMinutes())}`;
-const build = `${stamp}-${combined}`;
+const existing = html.match(/id="buildVer"[^>]*>版本\s*([\d.]+-[a-f0-9]+)</);
+let stamp;
+if (existing && existing[1].endsWith('-' + combined)) {
+  stamp = existing[1].slice(0, existing[1].lastIndexOf('-') + 1); // 复用旧时间戳
+} else {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.${pad(now.getHours())}${pad(now.getMinutes())}-`;
+}
+const build = `${stamp}${combined}`;
 
 // 写入页面底部版本号（替换占位或插入）
 const verHtml = `<div class="buildver" id="buildVer">版本 ${build}</div>`;
