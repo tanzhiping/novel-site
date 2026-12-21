@@ -24,7 +24,7 @@ novel-site/
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（87 项，mock Supabase API）
+├── tools/smoke.mjs       # 主无头测试（90 项，mock Supabase API）
 └── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
 ```
 
@@ -63,9 +63,11 @@ novel-site/
 - **书架收藏制 + 云同步**：书架只显示用户从书城加入的书（localStorage `yg-shelf`）；书城可加入、书架可移出；**发布的书默认不进书架，只在作者后台显示**。登录用户书架同步到 Supabase `shelf` 表（按 user_id，见 schema.sql 第8节），任意设备登录都是自己的书；本地书 `local-` 前缀不同步、只留本机
 - 书架（封面渐变、进度）、书页（目录、草稿徽标）
 - **书架/书城点书直接进阅读**（`#read/:bookId` → `openContinue()` 按 progress 从上次章节继续，没读过从第一章）
-- **阅读器（番茄式）**：沉浸纸色、进度条、**续读**（从上次段落继续）；**点屏三分区**——上1/3上一段（章首翻上一章）、中间1/3弹出功能卡、下1/3下一段（章尾翻下一章）；**双阅读模式**（默认滑屏连读 `scroll`：滚动+章首下拉回上一章/章末上推下一章；`tap`：点屏翻段，模式存 `yg-readmode`）
-  - 切章用 `switchChapter()` 就地换内容重渲染 + `history.replaceState` 同步地址栏（**不走 hashchange→openReader 整章重建**，长章节不卡）；切章后 500ms 冷却期避免章首/章末误判回弹
-  - 阅读器给 body 加 `reading` class + `.sheet` 设 `overscroll-behavior:contain`；touchmove 在章首下拉/章末上推且越界时 `preventDefault`，阻止浏览器下拉刷新/回弹
+- **阅读器（番茄式）**：沉浸纸色、进度条、**续读**（从上次段落继续）；**点屏三分区**——上1/3上一段（自动 prepend 上一章）、中间1/3弹出功能卡、下1/3下一段（自动 append 下一章）；**双阅读模式**（默认滑屏连读 `scroll`，`tap`：点屏翻段，模式存 `yg-readmode`）
+  - **无限滚动（2026-12 终极去卡顿）**：`#sheet` 是连续容器，以当前章为中心预渲染前后各一章（`.ch-seg[data-ch]`）；滚动接近底部 `insertAdjacentHTML('beforeend',下一章)`、接近顶部 `afterbegin(上一章)` 并把 `scrollTop` 下移新增高度（视觉不跳）。全程**不替换正文 DOM**，跨章零卡顿。滚动用 rAF 节流，按屏幕顶部可见 `p` 的父 `.ch-seg[data-ch]` 更新 `state.ch/para` + `history.replaceState` 同步地址栏 + `markTocCur()` 更新目录高亮（只更新 chrome，不动正文）
+  - `switchChapter()`：目标章已在容器就 `scrollIntoView` 无缝跳过去；否则（主动选章跨多章）以目标章为中心重建一次。`nextPara/prevPara` 点屏翻段到容器边界时也会按需 append/prepend
+  - 阅读器给 body 加 `reading` class + `.sheet` 设 `overscroll-behavior:contain`；touchmove 只在"第一章顶部下拉"时 `preventDefault` 阻止浏览器下拉刷新（章节边界已由连续滚动自然处理，无需手势切章）
+  - ⚠️ 潜在优化：DOM 会随阅读累积已读章节（实测9章全加载）；几百章超长书可加窗口裁剪（保留当前章±4章），当前未做以免引入滚动位置计算复杂度
 - **功能卡**（点屏幕中间弹出，底部面板）：选章目录（当前章高亮）、字号、行距、夜间、模式切换、上下章、返回书架、进度显示；点遮罩/关闭按钮收起
 - 5 部公版经典全文（Gutenberg 繁转简）
 - Supabase 邮箱注册/登录/登出 + 笔名设置
@@ -92,7 +94,7 @@ novel-site/
 12. **JWT 过期（已修 2026-12）**：Supabase access_token 默认 1 小时过期，登录必须用 `setSession()` 连 `refresh_token`+`expires_at` 一起存；`supaFetch()` 请求前 token 临近过期(60s)先 `refreshSession()`，遇 401 自动刷新重试一次，刷新失败清 session 提示重登。refresh 请求 `grant_type=refresh_token` 在 URL query 不在 body（mock 判断别写错）。
 13. **封面重选**：`<input type=file>` 的 onchange 处理完必须 `e.target.value=''`，否则重复选同一文件不触发 change（用户以为"上传没反应"）。
 14. **字号单位**：`style.fontSize` 必须带 `px`（如 `17+'px'`），直接赋数字浏览器忽略、字号调整静默失效。
-15. **滑屏切章卡顿/下拉刷新（已修 2026-12）**：切章别用 `location.hash`（会触发 hashchange→openReader 重建整章 DOM 卡顿），改 `switchChapter()` 就地重渲染 + `history.replaceState`；切章后设 `switchCooldown` 500ms 防止停在章首被误判回弹。移动端下拉刷新：阅读器给 body 加 `reading` class + `.sheet` 用 `overscroll-behavior:contain`，touchmove 在章首/章末越界时 `preventDefault`（`{passive:false}`）。
+15. **滑屏切章卡顿/下拉刷新（终极修 2026-12）**：任何"切章时替换整章 DOM"的方案（location.hash→openReader 重建、或 switchChapter 就地 innerHTML 重建）在长章节都会卡顿。**根治用无限滚动**：相邻章预渲染进同一容器，滚动到边界前 `insertAdjacentHTML` 追加/前置章节，从不替换已有正文；当前章从顶部可见 `p` 的父 `.ch-seg[data-ch]` 判定，滚动用 rAF 节流（否则 scroll 事件里频繁查 DOM 也卡）。移动端下拉刷新：body 加 `reading` class + `.sheet` 用 `overscroll-behavior:contain`，touchmove 只在第一章顶部下拉时 `preventDefault`（`{passive:false}`）。prepend 后必须把 `scrollTop` 下移新增高度，否则视觉跳动。
 
 ## 可做的下一步（按价值排序）
 
@@ -109,7 +111,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：87 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：90 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 ```

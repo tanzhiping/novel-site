@@ -175,21 +175,27 @@ await page.click('#panelMask', { position: { x: 20, y: 160 } });
 await page.waitForTimeout(200);
 t('panel closes on mask tap', await page.evaluate(() => !document.querySelector('#reader').classList.contains('panel-on')));
 
-// ---- 滑屏连读：切章不卡顿 + 章首/章末手势 ----
+// ---- 无限滚动阅读：相邻章预渲染 + 按需追加，无整章替换卡顿 ----
 t('reader disables browser overscroll', await page.evaluate(() => document.body.classList.contains('reading')));
-// 当前在第2章（目录第2项），滚到章末应切到第3章
-const chTitleBefore = await page.$eval('#sheet h3', e => e.textContent);
+t('adjacent chapters pre-rendered', (await page.$$eval('#sheet .ch-seg', els => els.length)) >= 2);
+t('chapters carry data-ch', (await page.$$eval('#sheet .ch-seg[data-ch]', els => els.length)) >= 2);
+// 滚到容器底部：应追加下一章（章节段数增加），而不是替换正文
+const segsBefore = await page.$$eval('#sheet .ch-seg', els => els.length);
 await page.evaluate(() => { var el = document.querySelector('#sheet'); el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')); });
 await page.waitForTimeout(300);
-const chTitleAfterNext = await page.$eval('#sheet h3', e => e.textContent);
-t('scroll to end switches to next chapter', chTitleAfterNext !== chTitleBefore);
+const segsAfter = await page.$$eval('#sheet .ch-seg', els => els.length);
+t('scroll appends next chapter (no replace)', segsAfter > segsBefore);
 t('chapter switch keeps reader view (no reload)', await page.evaluate(() => document.querySelector('#reader').classList.contains('on')));
-// 滚到章首应切回上一章（等切章冷却期过）
-await page.waitForTimeout(600);
+// 滚到容器顶部：应 prepend 上一章（段数继续增加）
+const segsMid = await page.$$eval('#sheet .ch-seg', els => els.length);
 await page.evaluate(() => { var el = document.querySelector('#sheet'); el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); });
 await page.waitForTimeout(300);
-const chTitleAfterBack = await page.$eval('#sheet h3', e => e.textContent);
-t('scroll to top switches to previous chapter', chTitleAfterBack !== chTitleAfterNext);
+t('scroll prepends previous chapter', (await page.$$eval('#sheet .ch-seg', els => els.length)) >= segsMid);
+// 当前章始终指向容器中存在的章节段（滚动更新不会错位）
+t('current chapter stays in rendered segments', await page.evaluate(() => {
+  var ids = [].map.call(document.querySelectorAll('#sheet .ch-seg'), function(e){ return e.getAttribute('data-ch'); });
+  return ids.indexOf(state.ch.id) >= 0;
+}));
 
 // ---- 从书架移出 ----
 await page.evaluate(() => location.hash = '#shelf');

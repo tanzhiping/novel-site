@@ -393,26 +393,43 @@ function openReader(bookId, chId) {
   var b = bookById(bookId);
   var c = b && b.chapters.find(function(x){ return x.id === chId; });
   if (!c) return;
-  var d = drafts[bookId] && drafts[bookId][chId];
-  var ch = d ? { title: d.title, body: d.body } : c;
   state = { book: b, ch: c, para: obj(progress[bookId]).chId === chId ? val(obj(progress[bookId]).para, 0) : 0, readMode: store.get('readmode', 'scroll') };
-  state.paras = ch.body.split('\n');
   if ($('#reader').classList.contains('panel-on')) closePanel();
   renderSheet();
   go('reader');
 }
+// 生成单个章节的 DOM 段（data-ch 用来在滚动时识别当前章）
+function chapterSegHtml(ch) {
+  var draft = drafts[state.book.id] && drafts[state.book.id][ch.id];
+  var c = draft ? { title: draft.title, body: draft.body } : ch;
+  var paras = c.body.split('\n');
+  return '<div class="ch-seg" data-ch="' + esc(ch.id) + '">' +
+    '<h3>' + esc(c.title) + '</h3>' +
+    paras.map(function(p, i){ return '<p data-i="' + i + '">' + (esc(p) || '&nbsp;') + '</p>'; }).join('') +
+    '</div>';
+}
+// 以当前章为中心，预渲染前后各一章到连续滚动容器（滚动时再按需 append/prepend，不做整章替换）
 function renderSheet() {
-  var paras = state.paras, para = state.para;
-  $('#sheet').innerHTML = '<h3>' + esc(state.ch.title) + '</h3>' + paras.map(function(p, i){ return '<p data-i="' + i + '">' + (esc(p) || '&nbsp;') + '</p>'; }).join('');
-  $('#sheet').style.fontSize = val(state.font, 17) + 'px';
   var el = $('#sheet');
+  var chapters = state.book.chapters;
+  var idx = chapters.findIndex(function(c){ return c.id === state.ch.id; });
+  var start = Math.max(0, idx - 1), end = Math.min(chapters.length - 1, idx + 1);
+  var html = '';
+  for (var k = start; k <= end; k++) html += chapterSegHtml(chapters[k]);
+  el.innerHTML = html;
+  el.style.fontSize = val(state.font, 17) + 'px';
+  el.style.lineHeight = val(state.line, 1.9);
   el.scrollTop = 0;
-  var ps = el.querySelectorAll('p');
-  for (var i=0;i<ps.length;i++) ps[i].style.opacity = Number(ps[i].getAttribute('data-i')) <= para ? 1 : .55;
-  // 续读：从上次看到的段落继续（para>0 时滚到该段）
-  if (para > 0 && ps[para]) {
-    ps[para].scrollIntoView({ block: 'start' });
-  }
+  // 续读：定位到当前章的目标段落
+  var seg = el.querySelector('.ch-seg[data-ch="' + state.ch.id + '"]');
+  var target = seg && seg.querySelectorAll('p')[state.para];
+  if (target) target.scrollIntoView({ block: 'start' });
+  else if (seg) seg.scrollIntoView({ block: 'start' });
+  updateReaderChrome();
+  renderToc();
+}
+// 更新进度条/标题/进度文字（滚动时只更新这些，不动正文 DOM）
+function updateReaderChrome() {
   var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; });
   var total = state.book.chapters.length;
   var pct = Math.round((idx + 1) / total * 100);
@@ -420,11 +437,8 @@ function renderSheet() {
   var rt = $('#readerTitle'); if (rt) rt.textContent = state.book.title;
   var rpt = $('#rpBookTitle'); if (rpt) rpt.textContent = state.book.title;
   var rpp = $('#rpProgressText'); if (rpp) rpp.textContent = (idx + 1) + ' / ' + total + ' 章 · ' + pct + '%';
-  // 行距
-  $('#sheet').style.lineHeight = val(state.line, 1.9);
   progress[state.book.id] = { chId: state.ch.id, para: state.para };
   store.put('progress', progress);
-  renderToc();
 }
 var pad = $('#reader .pad');
 if (pad) pad.addEventListener('click', function(e) {
@@ -435,113 +449,149 @@ if (pad) pad.addEventListener('click', function(e) {
   else if (y > 0.65) nextPara();  // 下 1/3：下一段（章尾自动下一章由滚动/nextPara 处理）
   else togglePanel();             // 中间 1/3：弹出功能卡
 });
-// 滑屏连读：滚动更新进度；到章末/章首切章（直接渲染，不走 hashchange 整章重建）
+// 无限滚动：相邻章节已在容器中，滚到边界前按需 append/prepend，全程不替换正文 DOM
 var sheetEl = $('#sheet');
-var scrollTimer = null, atEdge = 0, switchCooldown = 0; // atEdge: 1=章末 -1=章首 0=中间
+var scrollTick = false;
 if (sheetEl) sheetEl.addEventListener('scroll', function() {
-  if (state.readMode !== 'scroll' || !state.book) return;
-  if (Date.now() < switchCooldown) return; // 切章后短暂冷却，避免停在章首/章末被立刻误判回弹
-  var el = sheetEl;
-  // 更新当前段落进度（取屏幕顶部可见的段）
-  var ps = el.querySelectorAll('p');
-  var top = el.getBoundingClientRect().top;
-  var cur = 0;
-  for (var i = 0; i < ps.length; i++) {
-    if (ps[i].getBoundingClientRect().top - top > 8) break;
-    cur = i;
-  }
-  if (cur !== state.para) {
-    state.para = cur;
-    progress[state.book.id] = { chId: state.ch.id, para: cur };
-    store.put('progress', progress);
-  }
-  var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; });
-  var atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
-  var atTop = el.scrollTop <= 2;
-  var edge = atBottom && idx < state.book.chapters.length - 1 ? 1
-           : (atTop && idx > 0 ? -1 : 0);
-  if (edge !== atEdge) {
-    atEdge = edge;
-    clearTimeout(scrollTimer);
-    if (edge) scrollTimer = setTimeout(function(){ switchChapter(edge); }, 160);
-  }
+  if (!state.book) return;
+  if (scrollTick) return; // 用 rAF 节流，避免滚动事件里频繁查 DOM
+  scrollTick = true;
+  (window.requestAnimationFrame || function(f){ setTimeout(f, 16); })(function() {
+    scrollTick = false;
+    if (!state.book) return;
+    var el = sheetEl;
+    var chapters = state.book.chapters;
+    var top = el.getBoundingClientRect().top;
+    // 1) 当前章/段 = 屏幕顶部可见的 p 所属章节
+    var ps = el.querySelectorAll('.ch-seg p');
+    var curSeg = null, curPara = 0;
+    for (var i = 0; i < ps.length; i++) {
+      if (ps[i].getBoundingClientRect().top - top > 8) break;
+      curSeg = ps[i].parentNode; curPara = Number(ps[i].getAttribute('data-i')) || 0;
+    }
+    if (curSeg) {
+      var cid = curSeg.getAttribute('data-ch');
+      if (cid !== state.ch.id || curPara !== state.para) {
+        var c = chapters.find(function(x){ return x.id === cid; });
+        if (c) {
+          state.ch = c; state.para = curPara;
+          updateReaderChrome();
+          syncHash();
+          markTocCur();
+        }
+      }
+    }
+    // 2) 接近底部 → 追加下一章（提前 1.5 屏，滚到时已就绪）
+    var segs = el.querySelectorAll('.ch-seg');
+    if (!segs.length) return;
+    var lastId = segs[segs.length - 1].getAttribute('data-ch');
+    var lastIdx = chapters.findIndex(function(c){ return c.id === lastId; });
+    if (el.scrollTop + el.clientHeight * 2.5 >= el.scrollHeight && lastIdx < chapters.length - 1) {
+      el.insertAdjacentHTML('beforeend', chapterSegHtml(chapters[lastIdx + 1]));
+    }
+    // 3) 接近顶部 → 顶部插入上一章，并把滚动位置下移新增高度（视觉不跳动）
+    var firstId = segs[0].getAttribute('data-ch');
+    var firstIdx = chapters.findIndex(function(c){ return c.id === firstId; });
+    if (el.scrollTop <= el.clientHeight * 1.5 && firstIdx > 0) {
+      var prevH = el.scrollHeight, prevTop = el.scrollTop;
+      el.insertAdjacentHTML('afterbegin', chapterSegHtml(chapters[firstIdx - 1]));
+      el.scrollTop = prevTop + (el.scrollHeight - prevH);
+    }
+  });
 });
-// 触摸：在章首下拉 / 章末上推时阻止浏览器默认(下拉刷新/回弹)，越界距离够则切章
-var touchStartY = 0, touchPull = 0, touchPullDir = 0;
+// 触摸：只在整本书的第一章顶部下拉时拦截默认，防止浏览器下拉刷新；章节边界已由上面的连续滚动自然处理
+var touchStartY = 0;
 if (sheetEl) {
   sheetEl.addEventListener('touchstart', function(e) {
-    touchStartY = e.touches[0].clientY; touchPull = 0; touchPullDir = 0;
+    touchStartY = e.touches[0].clientY;
   }, { passive: true });
   sheetEl.addEventListener('touchmove', function(e) {
-    if (state.readMode !== 'scroll' || !state.book) return;
+    if (!state.book) return;
     var el = sheetEl;
     var dy = e.touches[0].clientY - touchStartY;
-    var atTop = el.scrollTop <= 2;
-    var atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
-    var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; });
-    // 章首继续下拉(dy>0) → 回上一章；章末继续上推(dy<0) → 进下一章
-    if (atTop && dy > 0 && idx > 0) {
-      if (e.cancelable) e.preventDefault(); // 阻止浏览器下拉刷新/回弹
-      touchPull = dy; touchPullDir = -1;
-    } else if (atBottom && dy < 0 && idx < state.book.chapters.length - 1) {
-      if (e.cancelable) e.preventDefault();
-      touchPull = -dy; touchPullDir = 1;
-    } else { touchPull = 0; touchPullDir = 0; }
+    var segs = el.querySelectorAll('.ch-seg');
+    var atFirst = segs.length && segs[0].getAttribute('data-ch') === state.book.chapters[0].id;
+    // 已在第一章且滚到内容顶部仍下拉 → 阻止整页下拉刷新
+    if (atFirst && el.scrollTop <= 2 && dy > 0 && e.cancelable) e.preventDefault();
   }, { passive: false });
-  sheetEl.addEventListener('touchend', function() {
-    if (touchPull > 60 && touchPullDir) switchChapter(touchPullDir);
-    touchPull = 0; touchPullDir = 0;
-  }, { passive: true });
+}
+function syncHash() {
+  try { history.replaceState(null, '', '#reader/' + encodeURIComponent(state.book.id) + '/' + encodeURIComponent(state.ch.id)); } catch(e) {}
+}
+function markTocCur() {
+  var box = $('#rpToc'); if (!box) return;
+  box.querySelectorAll('[data-ch]').forEach(function(a) {
+    a.classList.toggle('cur', a.getAttribute('data-ch') === state.ch.id);
+  });
 }
 function nextPara() {
-  var ps = [].slice.call($('#sheet').querySelectorAll('p'));
+  var el = $('#sheet');
+  var ps = [].slice.call(el.querySelectorAll('.ch-seg p'));
   if (!ps.length) return;
-  var at = ps.findIndex(function(p){ return p.getBoundingClientRect().top > 60; });
-  var next = at + 1 < ps.length ? at + 1 : ps.length - 1;
-  // 已在最后一段再往下 → 下一章
-  if (at >= ps.length - 1 && next >= ps.length - 1 && state.para >= ps.length - 1) { goChapter(1); return; }
-  if (ps[next]) ps[next].scrollIntoView({ block: 'start' });
-  state.para = Math.max(state.para, next);
-  ps.forEach(function(p){ p.style.opacity = Number(p.getAttribute('data-i')) <= state.para ? 1 : .55; });
-  progress[state.book.id] = { chId: state.ch.id, para: state.para };
-  store.put('progress', progress);
+  var at = 0;
+  for (var i = 0; i < ps.length; i++) { if (ps[i].getBoundingClientRect().top > 60) { at = i; break; } at = i; }
+  var next = at + 1 < ps.length ? ps[at + 1] : null;
+  if (!next) {
+    // 容器已到最末段：若还有下一章就追加并滚过去，否则不动
+    var segs = el.querySelectorAll('.ch-seg');
+    var lastIdx = state.book.chapters.findIndex(function(c){ return c.id === segs[segs.length-1].getAttribute('data-ch'); });
+    if (lastIdx < state.book.chapters.length - 1) {
+      el.insertAdjacentHTML('beforeend', chapterSegHtml(state.book.chapters[lastIdx + 1]));
+      next = el.querySelectorAll('.ch-seg p')[ps.length];
+    }
+  }
+  if (next) { next.scrollIntoView({ block: 'start' }); updateFromScroll(); }
 }
 function prevPara() {
-  var ps = [].slice.call($('#sheet').querySelectorAll('p'));
+  var el = $('#sheet');
+  var ps = [].slice.call(el.querySelectorAll('.ch-seg p'));
   if (!ps.length) return;
-  var at = ps.findIndex(function(p){ return p.getBoundingClientRect().top > 60; });
-  if (at <= 0 && state.para <= 0) { goChapter(-1); return; }
-  if (ps[at - 1]) ps[at - 1].scrollIntoView({ block: 'start' });
-  state.para = Math.max(0, at - 1);
-  ps.forEach(function(p){ p.style.opacity = Number(p.getAttribute('data-i')) <= state.para ? 1 : .55; });
-  progress[state.book.id] = { chId: state.ch.id, para: state.para };
-  store.put('progress', progress);
+  var at = 0;
+  for (var i = 0; i < ps.length; i++) { if (ps[i].getBoundingClientRect().top > 60) { at = i; break; } at = i; }
+  var prev = at > 0 ? ps[at - 1] : null;
+  if (!prev) {
+    var segs = el.querySelectorAll('.ch-seg');
+    var firstIdx = state.book.chapters.findIndex(function(c){ return c.id === segs[0].getAttribute('data-ch'); });
+    if (firstIdx > 0) {
+      var oldH = el.scrollHeight, oldT = el.scrollTop;
+      el.insertAdjacentHTML('afterbegin', chapterSegHtml(state.book.chapters[firstIdx - 1]));
+      el.scrollTop = oldT + (el.scrollHeight - oldH);
+      prev = el.querySelectorAll('.ch-seg p')[0];
+    }
+  }
+  if (prev) { prev.scrollIntoView({ block: 'start' }); updateFromScroll(); }
 }
-// 直接切章：不经过 hashchange → openReader 整章重建（那样长章节会卡），而是就地换内容重渲染
+// 从当前滚动位置刷新 state.ch / state.para（供点屏翻页后立即同步）
+function updateFromScroll() {
+  var el = $('#sheet');
+  var top = el.getBoundingClientRect().top;
+  var ps = el.querySelectorAll('.ch-seg p');
+  for (var i = 0; i < ps.length; i++) {
+    var r = ps[i].getBoundingClientRect().top - top;
+    if (r > 8) break;
+    var cid = ps[i].parentNode.getAttribute('data-ch');
+    var c = state.book.chapters.find(function(x){ return x.id === cid; });
+    if (c) { state.ch = c; state.para = Number(ps[i].getAttribute('data-i')) || 0; }
+  }
+  updateReaderChrome(); syncHash(); markTocCur();
+}
+// 切章：目标章已在容器里就滚动过去（无缝）；否则以目标章为中心重建一次（主动选章，偶发）
 function switchChapter(d, chId) {
   if (!state.book) return;
   var chapters = state.book.chapters;
-  var target = chId || null;
-  var idx;
-  if (target) {
-    idx = chapters.findIndex(function(c){ return c.id === target; });
-  } else {
-    idx = chapters.findIndex(function(c){ return c.id === state.ch.id; }) + d;
-  }
+  var idx = chId ? chapters.findIndex(function(c){ return c.id === chId; })
+                 : chapters.findIndex(function(c){ return c.id === state.ch.id; }) + d;
   if (idx < 0 || idx >= chapters.length) return;
-  var nextCh = chapters[idx];
-  var draft = drafts[state.book.id] && drafts[state.book.id][nextCh.id];
-  var ch = draft ? { title: draft.title, body: draft.body } : nextCh;
-  var isBack = target ? false : d < 0;
-  // 切到上一章时定位到末尾（回看），切到下一章从开头读
-  state.ch = nextCh;
-  state.paras = ch.body.split('\n');
-  state.para = isBack ? Math.max(0, state.paras.length - 3) : 0; // 回退时落在末尾几段，接着往下读
-  atEdge = 0; clearTimeout(scrollTimer); switchCooldown = Date.now() + 500;
-  // 同步地址栏（replaceState 不触发 hashchange，避免整章重建）
-  try { history.replaceState(null, '', '#reader/' + encodeURIComponent(state.book.id) + '/' + encodeURIComponent(nextCh.id)); } catch(e) {}
-  renderSheet(); // 内部会按 state.para 滚动定位并存进度
-  if (!isBack) $('#sheet').scrollTop = 0;
+  var target = chapters[idx];
+  var seg = $('#sheet').querySelector('.ch-seg[data-ch="' + target.id + '"]');
+  if (seg) {
+    seg.scrollIntoView({ block: 'start' });
+    updateFromScroll();
+  } else {
+    state.ch = target; state.para = d < 0 ? Math.max(0, (target.body || '').split('\n').length - 3) : 0;
+    renderSheet();
+  }
+  closePanel();
 }
 function goChapter(d) { switchChapter(d); }
 
