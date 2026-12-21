@@ -254,6 +254,7 @@ var pages = { shelf: $('#p-shelf'), city: $('#p-city'), book: $('#p-book'), read
 var cur = 'shelf';
 function go(name) {
   cur = name;
+  document.body.classList.toggle('reading', name === 'reader'); // 阅读器禁用浏览器 overscroll 下拉刷新
   for (var k in pages) pages[k].classList.toggle('on', k === name);
   $('#back').hidden = name === 'shelf' || name === 'city';
   $('#topTitle').textContent = ({ shelf: '兔子', city: '书城', book: '', reader: '', author: '作者后台' })[name];
@@ -434,11 +435,12 @@ if (pad) pad.addEventListener('click', function(e) {
   else if (y > 0.65) nextPara();  // 下 1/3：下一段（章尾自动下一章由滚动/nextPara 处理）
   else togglePanel();             // 中间 1/3：弹出功能卡
 });
-// 滑屏连读：滚动时更新进度；滚到章末自动进入下一章
+// 滑屏连读：滚动更新进度；到章末/章首切章（直接渲染，不走 hashchange 整章重建）
 var sheetEl = $('#sheet');
-var scrollTimer = null, atEnd = false;
+var scrollTimer = null, atEdge = 0, switchCooldown = 0; // atEdge: 1=章末 -1=章首 0=中间
 if (sheetEl) sheetEl.addEventListener('scroll', function() {
   if (state.readMode !== 'scroll' || !state.book) return;
+  if (Date.now() < switchCooldown) return; // 切章后短暂冷却，避免停在章首/章末被立刻误判回弹
   var el = sheetEl;
   // 更新当前段落进度（取屏幕顶部可见的段）
   var ps = el.querySelectorAll('p');
@@ -453,19 +455,44 @@ if (sheetEl) sheetEl.addEventListener('scroll', function() {
     progress[state.book.id] = { chId: state.ch.id, para: cur };
     store.put('progress', progress);
   }
-  // 章末自动下一章
-  var nearEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 40;
-  if (nearEnd) {
-    if (!atEnd) {
-      atEnd = true;
-      var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; });
-      if (idx < state.book.chapters.length - 1) {
-        clearTimeout(scrollTimer);
-        scrollTimer = setTimeout(function(){ atEnd = false; goChapter(1); }, 400);
-      }
-    }
-  } else { atEnd = false; }
+  var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; });
+  var atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+  var atTop = el.scrollTop <= 2;
+  var edge = atBottom && idx < state.book.chapters.length - 1 ? 1
+           : (atTop && idx > 0 ? -1 : 0);
+  if (edge !== atEdge) {
+    atEdge = edge;
+    clearTimeout(scrollTimer);
+    if (edge) scrollTimer = setTimeout(function(){ switchChapter(edge); }, 160);
+  }
 });
+// 触摸：在章首下拉 / 章末上推时阻止浏览器默认(下拉刷新/回弹)，越界距离够则切章
+var touchStartY = 0, touchPull = 0, touchPullDir = 0;
+if (sheetEl) {
+  sheetEl.addEventListener('touchstart', function(e) {
+    touchStartY = e.touches[0].clientY; touchPull = 0; touchPullDir = 0;
+  }, { passive: true });
+  sheetEl.addEventListener('touchmove', function(e) {
+    if (state.readMode !== 'scroll' || !state.book) return;
+    var el = sheetEl;
+    var dy = e.touches[0].clientY - touchStartY;
+    var atTop = el.scrollTop <= 2;
+    var atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+    var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; });
+    // 章首继续下拉(dy>0) → 回上一章；章末继续上推(dy<0) → 进下一章
+    if (atTop && dy > 0 && idx > 0) {
+      if (e.cancelable) e.preventDefault(); // 阻止浏览器下拉刷新/回弹
+      touchPull = dy; touchPullDir = -1;
+    } else if (atBottom && dy < 0 && idx < state.book.chapters.length - 1) {
+      if (e.cancelable) e.preventDefault();
+      touchPull = -dy; touchPullDir = 1;
+    } else { touchPull = 0; touchPullDir = 0; }
+  }, { passive: false });
+  sheetEl.addEventListener('touchend', function() {
+    if (touchPull > 60 && touchPullDir) switchChapter(touchPullDir);
+    touchPull = 0; touchPullDir = 0;
+  }, { passive: true });
+}
 function nextPara() {
   var ps = [].slice.call($('#sheet').querySelectorAll('p'));
   if (!ps.length) return;
@@ -490,13 +517,33 @@ function prevPara() {
   progress[state.book.id] = { chId: state.ch.id, para: state.para };
   store.put('progress', progress);
 }
-function goChapter(d) {
+// 直接切章：不经过 hashchange → openReader 整章重建（那样长章节会卡），而是就地换内容重渲染
+function switchChapter(d, chId) {
   if (!state.book) return;
-  var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; }) + d;
-  if (idx < 0 || idx >= state.book.chapters.length) return;
-  closePanel();
-  location.hash = '#reader/' + state.book.id + '/' + state.book.chapters[idx].id;
+  var chapters = state.book.chapters;
+  var target = chId || null;
+  var idx;
+  if (target) {
+    idx = chapters.findIndex(function(c){ return c.id === target; });
+  } else {
+    idx = chapters.findIndex(function(c){ return c.id === state.ch.id; }) + d;
+  }
+  if (idx < 0 || idx >= chapters.length) return;
+  var nextCh = chapters[idx];
+  var draft = drafts[state.book.id] && drafts[state.book.id][nextCh.id];
+  var ch = draft ? { title: draft.title, body: draft.body } : nextCh;
+  var isBack = target ? false : d < 0;
+  // 切到上一章时定位到末尾（回看），切到下一章从开头读
+  state.ch = nextCh;
+  state.paras = ch.body.split('\n');
+  state.para = isBack ? Math.max(0, state.paras.length - 3) : 0; // 回退时落在末尾几段，接着往下读
+  atEdge = 0; clearTimeout(scrollTimer); switchCooldown = Date.now() + 500;
+  // 同步地址栏（replaceState 不触发 hashchange，避免整章重建）
+  try { history.replaceState(null, '', '#reader/' + encodeURIComponent(state.book.id) + '/' + encodeURIComponent(nextCh.id)); } catch(e) {}
+  renderSheet(); // 内部会按 state.para 滚动定位并存进度
+  if (!isBack) $('#sheet').scrollTop = 0;
 }
+function goChapter(d) { switchChapter(d); }
 
 // ---- 功能卡 ----
 function renderToc() {
@@ -507,7 +554,7 @@ function renderToc() {
     return '<a href="#reader/' + esc(state.book.id) + '/' + esc(c.id) + '" class="' + cur.trim() + '" data-ch="' + esc(c.id) + '">' + (i + 1) + '. ' + esc(c.title) + '</a>';
   }).join('');
   box.querySelectorAll('[data-ch]').forEach(function(a) {
-    a.onclick = function(e) { e.preventDefault(); closePanel(); var id = a.getAttribute('data-ch'); if (id !== state.ch.id) location.hash = '#reader/' + state.book.id + '/' + id; };
+    a.onclick = function(e) { e.preventDefault(); closePanel(); var id = a.getAttribute('data-ch'); if (id !== state.ch.id) switchChapter(0, id); };
   });
 }
 function openPanel() {
