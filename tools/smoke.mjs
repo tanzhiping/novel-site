@@ -77,7 +77,8 @@ await page.goto('http://127.0.0.1:5577/', { waitUntil: 'load' });
 await page.waitForSelector('.book', { timeout: 5000 }).catch(() => {});
 await page.waitForTimeout(300);
 
-// ---- 书架 / 阅读器 ----
+// ---- 站名 / 书架 / 阅读器 ----
+t('site renamed to 兔子', (await page.title()).includes('兔子') && (await page.textContent('#topTitle')) === '兔子');
 t('bookshelf renders 5 public classics', (await page.$$eval('.book', (bs) => bs.length)) === 5);
 const titles = await page.$$eval('.book .bt', (bs) => bs.map((b) => b.textContent));
 t('no demo book remains', !titles.some((x) => x.includes('别人修仙我养鬼')));
@@ -107,13 +108,18 @@ t('login stored session', await page.evaluate(() => { var s = JSON.parse(localSt
 t('author backend shows create button when logged in', !!(await page.$('#makeBook')));
 t('nick input present when logged in', !!(await page.$('#nickInput')));
 
-// ---- 创建书 ----
+// ---- 创建书（含自定义简介与标签）----
+t('new book form has summary and tags inputs', !!(await page.$('#newBookSummary')) && !!(await page.$('#newBookTags')));
 await page.fill('#newBookTitle', '我的测试小说');
+await page.fill('#newBookSummary', '这是一本自定义的测试简介。');
+await page.fill('#newBookTags', '玄幻，热血, 升级');
 await page.click('#makeBook');
 await page.waitForTimeout(500);
 const created = rows.find((r) => r.title === '我的测试小说');
 t('create issued POST to books', calls.some((c) => c.method === 'POST' && c.url.includes('/rest/v1/books')));
 t('new book owner_id is current user', created && created.owner_id === UID);
+t('new book saved custom summary', created && created.summary === '这是一本自定义的测试简介。');
+t('new book parsed tags correctly', created && Array.isArray(created.tags) && created.tags.length === 3 && created.tags[0] === '玄幻');
 t('new book appears in my list', (await page.textContent('#authorBooks')).includes('我的测试小说'));
 
 // ---- 发布章节 ----
@@ -135,12 +141,29 @@ t('published chapter cleared from device', await page.evaluate(() => {
   return Object.values(d).every((cs) => !Object.values(cs).some((c) => c.title.includes('开局')));
 }));
 
+// ---- 编辑书籍信息（简介/标签/书名/状态）----
+t('edit info button present', !!(await page.$('#aEditInfo')));
+await page.click('#aEditInfo');
+await page.waitForTimeout(250);
+t('edit form prefilled with title', await page.$eval('#biTitle', e => e.value === '我的测试小说'));
+await page.fill('#biTitle', '我的测试小说（改名）');
+await page.fill('#biSummary', '编辑后的新简介。');
+await page.fill('#biTags', '都市, 系统');
+await page.fill('#biStatus', '已完结');
+await page.click('#biSave');
+await page.waitForTimeout(600);
+const edited = rows.find((r) => r.id === created.id);
+t('edit info PATCHed title', edited && edited.title === '我的测试小说（改名）');
+t('edit info PATCHed summary', edited && edited.summary === '编辑后的新简介。');
+t('edit info PATCHed tags', edited && Array.isArray(edited.tags) && edited.tags.length === 2 && edited.tags[1] === '系统');
+t('edit info PATCHed status', edited && edited.status === '已完结');
+
 // ---- 下架书 ----
 await page.evaluate(() => { window.confirm = () => true; });
 await page.click('#aUnpub');
 await page.waitForTimeout(600);
 t('unpublish issued DELETE', calls.some((c) => c.method === 'DELETE' && c.url.includes('/rest/v1/books')));
-t('unpublished book removed from repo', !rows.some((r) => r.title === '我的测试小说'));
+t('unpublished book removed from repo', !rows.some((r) => r.id === created.id));
 
 // ---- RLS：公版书不可被改 ----
 t('public books owner_id is null', rows.filter((r) => r.owner_id === null).length === 5);

@@ -1,4 +1,4 @@
--- 养鬼阁 · Supabase 数据库结构
+-- 兔子 · Supabase 数据库结构
 -- 用法：在 Supabase 控制台 → SQL Editor → 粘贴执行本文件。
 -- 设计：所有人可读所有书；登录用户只能增删改 owner_id 等于自己 uid 的书。
 -- 公版书 owner_id 为 NULL，任何人都改不了（auth.uid() 永远不等于 NULL）。

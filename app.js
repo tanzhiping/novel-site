@@ -1,4 +1,4 @@
-// 养鬼阁 — 对标番茄小说的在线小说平台。
+// 兔子 — 对标番茄小说的在线小说平台。
 // 公版书静态随页加载；用户书存 Supabase，注册登录即可写作，RLS 保证只能改自己的书。
 // 纯 ES5 兼容写法：无 ?. / ?? / 顶层 await / type=module。
 
@@ -102,7 +102,7 @@ function go(name) {
   cur = name;
   for (var k in pages) pages[k].classList.toggle('on', k === name);
   $('#back').hidden = name === 'shelf';
-  $('#topTitle').textContent = ({ shelf: '养鬼阁', book: '', reader: '', author: '作者后台' })[name];
+  $('#topTitle').textContent = ({ shelf: '兔子', book: '', reader: '', author: '作者后台' })[name];
   $('#topRight').innerHTML = name === 'shelf' ? '<a href="#author" style="color:var(--accent)">作者</a>' : '';
   window.scrollTo(0, 0);
 }
@@ -289,24 +289,35 @@ function renderAuthorBooks() {
       }).join('')
     : '<p class="sub" style="margin-top:14px">' + (me() ? '你还没有书，在下方创建一本即可开始写作。' : '登录后即可创建和管理自己的书。') + '</p>';
   $('#authorBooks').innerHTML = list +
-    (me() ? '<div style="display:flex;gap:10px;margin-top:14px"><input id="newBookTitle" placeholder="新书书名"><button class="btn" id="makeBook">创建</button></div>' : '');
+    (me() ? '<div class="bookform"><h3>＋ 创建新书</h3>' +
+      '<input id="newBookTitle" placeholder="书名">' +
+      '<textarea id="newBookSummary" placeholder="简介：用一两句话介绍你的书，吸引读者"></textarea>' +
+      '<input id="newBookTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级">' +
+      '<div class="hint">标签用中文或英文逗号分隔，最多 6 个</div>' +
+      '<button class="btn" id="makeBook" style="width:100%">创建</button></div>' : '');
   $('#authorBooks').querySelectorAll('[data-book]').forEach(function(btn){ btn.onclick = function(){ openAuthorBook(btn.getAttribute('data-book')); }; });
   var mk = $('#makeBook');
   if (mk) mk.onclick = makeBook;
 }
+// 解析标签字符串为数组
+function parseTags(str) {
+  return String(str || '').split(/[,，]/).map(function(s){ return s.trim(); }).filter(Boolean).slice(0, 6);
+}
 async function makeBook() {
   if (!requireLogin()) return;
   var title = $('#newBookTitle').value.trim();
-  if (!title) return;
+  if (!title) return alert('请填书名');
+  var summary = $('#newBookSummary').value.trim();
+  var tags = parseTags($('#newBookTags').value);
+  if (!tags.length) tags = ['原创'];
   var btn = $('#makeBook'); btn.disabled = true; btn.textContent = '创建中…';
   var rec = {
-    id: 'b' + Date.now(), title: title, author: displayName(), tags: ['原创'], status: '连载中',
-    summary: '（简介待补）', cover: ['#2c4a6e','#4a8f8f'], chapters: [], owner_id: myUid(), owner_name: displayName()
+    id: 'b' + Date.now(), title: title, author: displayName(), tags: tags, status: '连载中',
+    summary: summary || '（暂无简介）', cover: ['#2c4a6e','#4a8f8f'], chapters: [], owner_id: myUid(), owner_name: displayName()
   };
   try {
     await supaFetch('/rest/v1/books', { method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(rec) });
     await sbLoadBooks();
-    $('#newBookTitle').value = '';
     alert('新书已创建！现在可以为它写章节了。');
     renderAuthorBooks(); renderShelf();
   } catch(e) {
@@ -330,6 +341,49 @@ async function unpublishBook() {
     renderAuthorBooks(); renderShelf();
   } catch(e) { alert('下架失败：' + e.message); }
 }
+// 编辑书籍信息：书名/简介/标签/状态
+function editBookInfo() {
+  if (!aBook || aBook.owner_id !== myUid()) return alert('只能编辑自己的书');
+  $('#authorChapters').style.display = 'none';
+  $('#editor').style.display = 'block';
+  $('#editor').innerHTML = '<h2>编辑书籍信息</h2>' +
+    '<input id="biTitle" placeholder="书名" value="' + esc(aBook.title) + '">' +
+    '<textarea id="biSummary" placeholder="简介：用一两句话介绍你的书">' + esc(aBook.summary) + '</textarea>' +
+    '<input id="biTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级" value="' + esc((aBook.tags || []).join(',')) + '">' +
+    '<input id="biStatus" placeholder="状态（如 连载中 / 已完结）" value="' + esc(aBook.status) + '">' +
+    '<div class="bar"><button class="btn ghost" id="biCancel">取消</button><button class="btn" id="biSave">保存</button></div>' +
+    '<p class="pub-note">标签用中文或英文逗号分隔，最多 6 个。保存后所有人可见。</p>';
+  // 简介用 textarea 需要单独高度
+  var ta = $('#biSummary');
+  if (ta) { ta.style.height = '110px'; }
+  $('#biCancel').onclick = function() { $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); };
+  $('#biSave').onclick = saveBookInfo;
+}
+async function saveBookInfo() {
+  if (!aBook || aBook.owner_id !== myUid()) return alert('只能编辑自己的书');
+  var title = $('#biTitle').value.trim();
+  if (!title) return alert('书名不能为空');
+  var summary = $('#biSummary').value.trim();
+  var tags = parseTags($('#biTags').value);
+  if (!tags.length) tags = ['原创'];
+  var status = $('#biStatus').value.trim() || '连载中';
+  var btn = $('#biSave'); btn.disabled = true; btn.textContent = '保存中…';
+  try {
+    await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(aBook.id), {
+      method: 'PATCH', auth: true, headers: { 'Prefer': 'return=representation' },
+      body: JSON.stringify({ title: title, summary: summary, tags: tags, status: status, updated_at: new Date().toISOString() })
+    });
+    await sbLoadBooks();
+    aBook = bookById(aBook.id); // 刷新内存中的书
+    alert('书籍信息已保存。');
+    $('#editor').style.display = 'none';
+    $('#authorChapters').style.display = 'block';
+    renderAuthorChapters(); renderAuthorBooks(); renderShelf();
+  } catch(e) {
+    btn.disabled = false; btn.textContent = '保存';
+    alert('保存失败：' + e.message);
+  }
+}
 function openAuthorBook(id) {
   aBook = bookById(id);
   if (!aBook || aBook.owner_id !== myUid()) return alert('只能管理自己的书');
@@ -344,6 +398,7 @@ function renderAuthorChapters() {
   $('#authorChapters').innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">' +
       '<h2 style="margin:0">' + esc(aBook.title) + '</h2>' +
       '<div style="display:flex;gap:6px"><button class="btn ghost" style="flex:none;padding:8px 12px" id="aBack">返回</button>' +
+      '<button class="btn ghost" style="flex:none;padding:8px 12px" id="aEditInfo">编辑信息</button>' +
       '<button class="btn ghost danger" style="flex:none;padding:8px 12px" id="aUnpub">下架</button></div></div>' +
     list.map(function(c) {
       return '<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:8px">' +
@@ -353,6 +408,7 @@ function renderAuthorChapters() {
     }).join('') +
     '<button class="newbook" id="newCh">＋ 写新章节</button>';
   $('#aBack').onclick = function() { $('#authorBooks').style.display = 'block'; $('#authorChapters').style.display = 'none'; };
+  $('#aEditInfo').onclick = editBookInfo;
   $('#aUnpub').onclick = unpublishBook;
   $('#authorChapters').querySelectorAll('[data-edit]').forEach(function(b) {
     b.onclick = function() {

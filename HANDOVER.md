@@ -1,4 +1,4 @@
-# 养鬼阁 · 交接文档
+# 兔子 · 交接文档
 
 ## 这是什么
 
@@ -22,7 +22,7 @@ novel-site/
 ├── data/novels.js        # 公版书同步加载版（window.__NOVELS__）
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
-└── tools/smoke.mjs       # 无头测试（22 项，mock Supabase API）
+└── tools/smoke.mjs       # 无头测试（32 项，mock Supabase API）
 ```
 
 ## 部署 / 配置（关键）
@@ -55,7 +55,8 @@ novel-site/
 - 阅读器：沉浸纸色、点屏翻页、夜间模式、字号、章节切换、进度条、进度记忆
 - 5 部公版经典全文（Gutenberg 繁转简）
 - Supabase 邮箱注册/登录/登出 + 笔名设置
-- 作者后台：创建书 / 写章存草稿 / 发布 / 下架整本，全部服务端校验 owner
+- 作者后台：创建书（可填简介+标签）/ 写章存草稿 / 发布 / 编辑书籍信息（书名/简介/标签/状态）/ 下架整本，全部服务端校验 owner
+- 站名：**兔子**（改名 2026-12）；favicon 为"兔"字
 
 ## 常见坑（都踩过）
 
@@ -71,7 +72,7 @@ novel-site/
 ## 可做的下一步（按价值排序）
 
 1. 填入真实 Supabase 配置并执行 SQL（当前是占位符，用户书功能未启用）——最高优先级
-2. 新书元数据编辑：简介固定"（简介待补）"、Tags 固定"原创"，应可编辑
+2. ~~新书元数据编辑~~ **已完成**：新建书可填简介+标签（逗号分隔，最多6个）；已有书在章节列表点"编辑信息"可改书名/简介/标签/状态，PATCH 校验 owner
 3. 写作工具增强：字数统计实时、章节排序、草稿导出整本
 4. 读者侧：书签/批注、最近阅读、字号/行距记忆
 5. 首页改成发现页（分类、榜单感）
@@ -83,5 +84,5 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：22 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：32 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 ```
