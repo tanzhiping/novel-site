@@ -122,24 +122,52 @@ t('new book saved custom summary', created && created.summary === '这是一本�
 t('new book parsed tags correctly', created && Array.isArray(created.tags) && created.tags.length === 3 && created.tags[0] === '玄幻');
 t('new book appears in my list', (await page.textContent('#authorBooks')).includes('我的测试小说'));
 
-// ---- 发布章节 ----
+// ---- 发布章节（故意乱序：第3、第1、第2章）----
 await page.click('#authorBooks [data-book]');
 await page.waitForTimeout(250);
 t('unpublish button present for own book', !!(await page.$('#aUnpub')));
-await page.click('#newCh');
-await page.waitForTimeout(200);
-await page.fill('#chTitle', '第 1 章　开局');
-await page.fill('#chBody', '这是我写的第一章正文。');
-await page.click('#chPublish');
-await page.waitForTimeout(600);
+async function publishChapter(title, body) {
+  await page.click('#newCh');
+  await page.waitForTimeout(200);
+  await page.fill('#chTitle', title);
+  await page.fill('#chBody', body);
+  await page.click('#chPublish');
+  await page.waitForTimeout(600);
+}
+await publishChapter('第 3 章　三', '第三章正文。');
+await publishChapter('第 1 章　一', '第一章正文。');
+await publishChapter('第 2 章　二', '第二章正文。');
 t('publish issued PATCH to books', calls.some((c) => c.method === 'PATCH' && c.url.includes('id=eq.')));
 const published = rows.find((r) => r.title === '我的测试小说');
 const chapters = published ? (typeof published.chapters === 'string' ? JSON.parse(published.chapters) : published.chapters) : [];
-t('chapter merged into my book', chapters.some((c) => c.title.includes('开局') && c.draft === false));
+t('all 3 chapters merged', chapters.length === 3);
+t('chapters stored in order 1,2,3', chapters.map((c) => c.title).join('|') === '第 1 章　一|第 2 章　二|第 3 章　三');
 t('published chapter cleared from device', await page.evaluate(() => {
   const d = JSON.parse(localStorage.getItem('yg-drafts') || '{}');
-  return Object.values(d).every((cs) => !Object.values(cs).some((c) => c.title.includes('开局')));
+  return Object.values(d).every((cs) => !Object.values(cs).some((c) => c.title.includes('第一章')));
 }));
+
+// ---- 已发布章节可再次编辑 ----
+// 章节列表里已发布章节应有两个按钮：改、看
+const editBtns = await page.$$eval('[data-edit]', els => els.length);
+const readBtns = await page.$$eval('[data-read]', els => els.length);
+t('published chapters have edit+read buttons', editBtns === 3 && readBtns === 3);
+// 点第 1 章的"改"（第一个 data-edit 对应按序的第 1 章）
+const firstEditId = await page.$eval('[data-edit]', el => el.getAttribute('data-edit'));
+await page.click('[data-edit]');
+await page.waitForTimeout(250);
+t('edit published chapter heading', (await page.textContent('#editor h2')).includes('编辑已发布章节'));
+t('edit published chapter prefilled title', await page.$eval('#chTitle', e => e.value === '第 1 章　一'));
+t('edit published chapter has no save-draft button', !(await page.$('#chSave')));
+t('edit published chapter save button says 保存修改', (await page.textContent('#chPublish')).includes('保存修改'));
+await page.fill('#chBody', '第一章正文（已修改）。');
+await page.click('#chPublish');
+await page.waitForTimeout(600);
+const afterEdit = rows.find((r) => r.id === created.id);
+const afterChs = typeof afterEdit.chapters === 'string' ? JSON.parse(afterEdit.chapters) : afterEdit.chapters;
+t('edited chapter content updated', afterChs.some((c) => c.id === firstEditId && c.body === '第一章正文（已修改）。'));
+t('edited chapter count unchanged (no duplicate)', afterChs.length === 3);
+t('edited chapter still published', afterChs.find((c) => c.id === firstEditId).draft === false);
 
 // ---- 编辑书籍信息（简介/标签/书名/状态）----
 t('edit info button present', !!(await page.$('#aEditInfo')));
