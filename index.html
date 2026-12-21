@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>养鬼阁 · 小说平台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23b5543c'/%3E%3Ctext x='16' y='23' font-size='17' text-anchor='middle' fill='%23fff' font-family='serif'%3E鬼%3C/text%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f6f4ef; --card: #fff; --ink: #2b2b33; --dim: #8a8794;
+  --accent: #b5543c; --accent-ink: #fff; --line: #e8e4da; --nav: #f6f4ef;
+  --reader-bg: #f7f3e9; --reader-ink: #33322e;
+}
+body.dark { --bg: #17161c; --card: #211f29; --ink: #d6d3e0; --dim: #8d8a99; --line: #32303d; --nav: #17161c; --reader-bg: #141319; --reader-ink: #cfccd6; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; font-family: -apple-system, "PingFang SC", "Noto Sans SC", sans-serif; background: var(--bg); color: var(--ink); transition: background .25s; }
+a { color: inherit; text-decoration: none; }
+.wrap { max-width: 640px; margin: 0 auto; padding: 16px 16px 90px; }
+.page { display: none; }
+.page.on { display: block; }
+h1 { font-size: 22px; margin: 8px 0 4px; }
+h2 { font-size: 17px; margin: 0 0 10px; }
+.sub { color: var(--dim); font-size: 13px; }
+.top { display: flex; align-items: center; gap: 10px; padding: 14px 16px; position: sticky; top: 0; background: var(--bg); z-index: 5; border-bottom: 1px solid var(--line); }
+.top .back { font-size: 20px; color: var(--dim); padding: 4px 8px; }
+.top .t { font-weight: 600; font-size: 16px; flex: 1; }
+.top .me { font-size: 13px; color: var(--dim); }
+/* bookshelf */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.book { background: var(--card); border-radius: 12px; padding: 12px; border: 1px solid var(--line); }
+.cover { height: 130px; border-radius: 8px; margin-bottom: 8px; display: flex; align-items: flex-end; padding: 10px; color: #fff; font-weight: 700; font-size: 15px; text-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.book .bt { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.book .ba { font-size: 11px; color: var(--dim); margin-top: 3px; }
+.book .bp { font-size: 11px; color: var(--accent); margin-top: 4px; }
+/* book page */
+.meta { display: flex; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.meta .cover { width: 92px; height: 124px; flex: none; font-size: 13px; }
+.meta .info { flex: 1; }
+.meta .info h1 { font-size: 19px; margin: 0 0 6px; }
+.tags span { display: inline-block; font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 20px; padding: 1px 8px; margin: 0 4px 4px 0; }
+.ch { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 12px; overflow: hidden; }
+.ch a { display: flex; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.ch a:last-child { border: 0; }
+.ch a .badge { font-size: 10px; color: #fff; background: var(--accent); border-radius: 4px; padding: 1px 5px; margin-left: 8px; }
+.ch a .badge.draft { background: var(--dim); }
+/* reader */
+#reader { padding: 0; }
+#reader .pad { position: fixed; inset: 0; background: var(--reader-bg); color: var(--reader-ink); overflow: hidden; }
+#reader .sheet { position: absolute; inset: 0; overflow-y: auto; padding: 44px 22px 40px; font-size: 17px; line-height: 1.9; letter-spacing: .02em; white-space: pre-wrap; }
+#reader .sheet h3 { font-size: 15px; color: var(--dim); text-align: center; margin: 0 0 22px; letter-spacing: .1em; }
+#reader .ribbon { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--reader-bg); border-top: 1px solid var(--line); }
+#reader .ribbon button { flex: 1; background: none; border: 1px solid var(--line); color: var(--reader-ink); border-radius: 8px; padding: 9px 0; font-size: 13px; }
+#reader .ribbon button:disabled { opacity: .35; }
+#reader .progress { position: fixed; top: 0; left: 0; height: 2px; background: var(--accent); z-index: 9; }
+#reader .tools { position: fixed; top: 10px; right: 12px; display: flex; gap: 14px; font-size: 18px; color: var(--dim); z-index: 9; }
+/* author */
+.newbook { display: block; width: 100%; background: var(--card); border: 1px dashed var(--dim); color: var(--dim); border-radius: 12px; padding: 22px; text-align: center; font-size: 14px; margin-top: 12px; }
+.editor textarea { width: 100%; height: 46vh; border: 1px solid var(--line); border-radius: 10px; padding: 12px; font-size: 15px; line-height: 1.8; background: var(--card); color: var(--ink); resize: none; }
+.editor input { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 15px; background: var(--card); color: var(--ink); margin-bottom: 10px; }
+.editor .bar { display: flex; gap: 10px; margin-top: 12px; }
+.btn { background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 11px 0; flex: 1; font-size: 14px; }
+.btn.ghost { background: none; border: 1px solid var(--line); color: var(--ink); }
+.btn[disabled] { opacity: .4; }
+.draft-tag { font-size: 10px; color: #fff; background: var(--dim); border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
+.pub-note { font-size: 12px; color: var(--dim); margin-top: 10px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="top"><a class="back" id="back" hidden>‹</a><div class="t" id="topTitle"></div><div class="me" id="topRight"></div></div>
+
+<div class="wrap">
+  <!-- bookshelf -->
+  <section class="page on" id="p-shelf">
+    <h1>书架</h1><p class="sub">读你的书，写你的书</p>
+    <div class="grid" id="shelf"></div>
+    <a class="newbook" href="#author">＋ 新建一本书</a>
+  </section>
+
+  <!-- book -->
+  <section class="page" id="p-book">
+    <div class="meta" id="bookMeta"></div>
+    <div class="ch" id="toc"></div>
+  </section>
+
+  <!-- reader -->
+  <section class="page" id="reader">
+    <div class="progress" id="prog"></div>
+    <div class="tools">
+      <span id="fontDown">A－</span><span id="fontUp">A＋</span><span id="nightBtn">🌙</span>
+    </div>
+    <div class="pad">
+      <div class="sheet" id="sheet"></div>
+      <div class="ribbon">
+        <button id="prevCh">上一章</button>
+        <button id="tocBtn">目录</button>
+        <button id="nextCh">下一章</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- author -->
+  <section class="page" id="p-author">
+    <h2>作者后台</h2><p class="sub">在手机写章节，存稿下来；发布后把生成的数据文件发我，站点更新即上线</p>
+    <div id="authorBooks"></div>
+    <div id="authorChapters" style="display:none;margin-top:16px"></div>
+    <div id="editor" class="editor" style="display:none"></div>
+  </section>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
