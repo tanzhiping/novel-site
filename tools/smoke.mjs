@@ -124,25 +124,44 @@ await page.evaluate(() => location.hash = '#shelf');
 await page.waitForTimeout(300);
 t('bookshelf shows added book', (await page.$$eval('#shelf .book', (bs) => bs.length)) === 1);
 
-// ---- 从书架进书页阅读 ----
+// ---- 从书架点书直接进入阅读 ----
 await page.click('#shelf .book a');
-await page.waitForTimeout(250);
-t('book page shows chapters', (await page.$$eval('#toc a', (a) => a.length)) >= 4);
-await page.click('#toc a');
 await page.waitForTimeout(350);
+t('shelf book opens reader directly', await page.evaluate(() => document.querySelector('#reader').classList.contains('on') && location.hash.indexOf('#read/') === 0));
 t('reader shows simplified text', (await page.textContent('#sheet')).includes('我要给阿'));
+t('reader title shown', (await page.textContent('#readerTitle')).length > 0);
 t('scroll mode default', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode') || '"scroll"') === 'scroll'));
-t('mode button present', !!(await page.$('#modeBtn')));
-// 切到点屏模式再切回，验证状态持久化
-await page.click('#modeBtn');
-await page.waitForTimeout(150);
-t('mode toggled to tap', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode')) === 'tap'));
-await page.click('#modeBtn');
-await page.waitForTimeout(150);
-t('mode toggled back to scroll', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode')) === 'scroll'));
-await page.click('#nightBtn');
-t('night mode toggles', await page.evaluate(() => document.body.classList.contains('dark')));
-await page.click('#nightBtn');
+
+// ---- 点屏幕中间弹出功能卡 ----
+await page.click('#reader .pad'); // 默认点中心 = 中间 1/3
+await page.waitForTimeout(300);
+t('panel opens on center tap', await page.evaluate(() => document.querySelector('#reader').classList.contains('panel-on')));
+t('panel toc has chapters', (await page.$$eval('#rpToc a', (a) => a.length)) >= 4);
+t('panel shows progress', (await page.textContent('#rpProgressText')).includes('/'));
+// 字号 / 行距 / 夜间 / 模式
+const fontBefore = await page.$eval('#sheet', e => e.style.fontSize);
+await page.click('#rpFontUp');
+await page.waitForTimeout(100);
+t('panel font up changes size', (await page.$eval('#sheet', e => e.style.fontSize)) !== fontBefore);
+await page.click('#rpNight');
+t('panel night toggles', await page.evaluate(() => document.body.classList.contains('dark')));
+await page.click('#rpNight');
+await page.click('#rpMode');
+await page.waitForTimeout(100);
+t('panel mode toggles to tap', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode')) === 'tap'));
+await page.click('#rpMode');
+await page.waitForTimeout(100);
+// 选章：点目录第 2 章
+await page.click('#rpToc a:nth-child(2)');
+await page.waitForTimeout(350);
+t('panel chapter select navigates', await page.evaluate(() => location.hash.indexOf('#reader/') === 0));
+t('panel closed after chapter select', await page.evaluate(() => !document.querySelector('#reader').classList.contains('panel-on')));
+// 关闭功能卡：点中间再点一次
+await page.click('#reader .pad');
+await page.waitForTimeout(200);
+await page.click('#panelMask', { position: { x: 20, y: 160 } });
+await page.waitForTimeout(200);
+t('panel closes on mask tap', await page.evaluate(() => !document.querySelector('#reader').classList.contains('panel-on')));
 
 // ---- 从书架移出 ----
 await page.evaluate(() => location.hash = '#shelf');

@@ -24,7 +24,7 @@ novel-site/
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（72 项，mock Supabase API）
+├── tools/smoke.mjs       # 主无头测试（77 项，mock Supabase API）
 └── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
 ```
 
@@ -62,7 +62,9 @@ novel-site/
 - **书城**（`#city`）：展示全部小说（公版+用户发布），搜索按书名/作者/标签/简介实时过滤
 - **书架收藏制 + 云同步**：书架只显示用户从书城加入的书（localStorage `yg-shelf`）；书城可加入、书架可移出；**发布的书默认不进书架，只在作者后台显示**。登录用户书架同步到 Supabase `shelf` 表（按 user_id，见 schema.sql 第8节），任意设备登录都是自己的书；本地书 `local-` 前缀不同步、只留本机
 - 书架（封面渐变、进度）、书页（目录、草稿徽标）
-- 阅读器：沉浸纸色、夜间模式、字号、章节切换、进度条、**续读**（打开书从上次段落继续）、**双阅读模式**（默认滑屏连读 `scroll`：上下滑动、滚到章尾自动下一章；点屏翻页 `tap`：点右半屏下一段/左半屏上一段，顶部 📜/👆 按钮切换，模式存 `yg-readmode`）
+- **书架/书城点书直接进阅读**（`#read/:bookId` → `openContinue()` 按 progress 从上次章节继续，没读过从第一章）
+- **阅读器（番茄式）**：沉浸纸色、进度条、**续读**（从上次段落继续）；**点屏三分区**——上1/3上一段（章首翻上一章）、中间1/3弹出功能卡、下1/3下一段（章尾翻下一章）；**双阅读模式**（默认滑屏连读 `scroll`：滚动+章尾自动下一章；`tap`：点屏翻段，模式存 `yg-readmode`）
+- **功能卡**（点屏幕中间弹出，底部面板）：选章目录（当前章高亮）、字号、行距、夜间、模式切换、上下章、返回书架、进度显示；点遮罩/关闭按钮收起
 - 5 部公版经典全文（Gutenberg 繁转简）
 - Supabase 邮箱注册/登录/登出 + 笔名设置
 - 作者后台：创建书（可填简介+标签+封面）/ 写章 / **存草稿与发布分离**（编辑器两个按钮：存草稿只留本机、发布上线；已发布章也可先存草稿再发布覆盖）/ **删除章节**（草稿删本机、已发布章 PATCH chapters 移除，列表每项都有"删"）/ 编辑书籍信息（书名/简介/标签/状态/封面）/ 下架整本，全部服务端校验 owner
@@ -101,7 +103,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：72 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：77 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 ```
