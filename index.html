@@ -375,6 +375,23 @@ setTimeout(function(){
     if (s) s.innerHTML = '<p style="color:#c0392b;padding:16px;line-height:1.7">脚本未能加载。<br>请确认浏览器为较新版本（Chrome 80+），或换系统浏览器打开；<br>也可下拉强制刷新。</p>';
   }
 }, 2500);
+// 自动版本检测：发现缓存的旧页面就自动刷新到新版（避免"上线了却看不到新功能"）
+(function(){
+  try {
+    var cur = (document.getElementById('buildVer') || {}).textContent || '';
+    if (!cur || sessionStorage.getItem('tz-autoreloaded') === cur) return;
+    setTimeout(function(){
+      fetch(location.origin + '/?_cv=' + Date.now(), { cache: 'no-store' }).then(function(r){ return r.text(); }).then(function(html){
+        var m = html.match(/版本\s*([0-9.]+-[a-f0-9]+)/);
+        var latest = m ? m[1] : null;
+        if (latest && latest !== cur.replace(/版本\s*/, '').trim()) {
+          sessionStorage.setItem('tz-autoreloaded', latest); // 只自动刷新一次，防止循环
+          location.replace(location.origin + location.pathname + '?_refresh=' + Date.now() + (location.hash || ''));
+        }
+      }).catch(function(){});
+    }, 1500);
+  } catch(e) {}
+})();
 </script>
 </body>
 </html>
