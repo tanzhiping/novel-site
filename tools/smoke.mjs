@@ -10,21 +10,27 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + 
 page.on('dialog', (d) => d.dismiss());
 const t = (name, cond) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`);
 
-// mock GitHub Contents API with an in-memory books state
+// mock GitHub Contents API with an in-memory books state.
+// commitBooks writes TWO files (novels.json + novels.js); only the json PUT records a commit.
 const DATA_API = 'https://api.github.com/repos/tanzhiping/novel-site/contents/data/novels.json';
+const DATA_JS_API = 'https://api.github.com/repos/tanzhiping/novel-site/contents/data/novels.js';
 let books = JSON.parse(fs.readFileSync(new URL('../data/novels.json', import.meta.url), 'utf8'));
 const commits = [];
 const b64 = (o) => Buffer.from(JSON.stringify(o, null, 2) + '\n', 'utf8').toString('base64');
-await page.route(DATA_API, async (route) => {
+const mockApi = (isJson) => async (route) => {
   if (route.request().method() === 'GET') {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sha: 'sha-' + commits.length, content: b64(books) }) });
   } else if (route.request().method() === 'PUT') {
     const body = JSON.parse(route.request().postData());
-    commits.push(body);
-    books = JSON.parse(Buffer.from(body.content, 'base64').toString('utf8'));
+    if (isJson) {
+      commits.push(body);
+      books = JSON.parse(Buffer.from(body.content, 'base64').toString('utf8'));
+    }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ commit: { sha: 'new-sha' } }) });
   }
-});
+};
+await page.route(DATA_API, mockApi(true));
+await page.route(DATA_JS_API, mockApi(false));
 
 // stable identity + token in localStorage before app boots
 await page.addInitScript(() => {

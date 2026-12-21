@@ -19,7 +19,7 @@ novel-site/
 
 ## 核心数据格式
 
-- **书库**：`data/novels.json` = 书数组。每本书：`{id, title, author, tags[], status, summary, cover: [色1, 色2], owner, ownerName, chapters[]}`，章节 `{id, title, words, draft, body}`。
+- **书库（两份，必须同步）**：`data/novels.json`（规范数据）+ `data/novels.js`（`window.__NOVELS__ = [...]`，页面同步加载用，规避微信 WebView fetch 卡死）。每本书：`{id, title, author, tags[], status, summary, cover: [色1, 色2], owner, ownerName, chapters[]}`，章节 `{id, title, words, draft, body}`。改书库务必两份都更新。
   - `owner`：书主的用户 id。公版书为 `'public'`（所有人可读、普通用户不可改）；用户创建的新书 owner=该用户的 `yg-uid`。
 - **身份（本地匿名，演示级）**：`yg-uid` = 浏览器随机 id（`u-xxxx`），`yg-nick` = 笔名。**纯前端、可被有心人伪造**——真正隔离须服务端。
 - **草稿**：作者后台写的内容存浏览器 localStorage（key `yg-drafts`），不上服务器。
@@ -61,7 +61,11 @@ git add -A && git commit -m "改了什么" && git push   # Pages 1-2 分钟生�
 8. 公版文本来自 Gutenberg：先去 `*** START/END OF THE PROJECT GUTENBERG EBOOK ***` 头尾，opencc `t2s` 繁转简（用系统 `/usr/bin/python3`，pyenv 3.11 没装 opencc），按 `第X章/卷/回` 切分，单章截 6000 字控体积
 9. 封神演义 Gutenberg 源回目残缺（跳号），已弃用；老残游记源完整
 10. 测试身份稳定：用 `page.addInitScript` 预设 `yg-uid/yg-nick/yg-token`，mock API 维护内存 books 状态，连续测创建→发布→下架
-11. **线上首屏空书架坑**：用户微信 WebView 会缓存旧 `app.js`，导致截图只见空书架+无"作者"入口（JS 未执行）。修复：① index.html 的 `<script src="app.js?v=20261221b">` 加版本号强制刷新；② 去掉顶层 `await fetch`，改 `boot()` 内 `loadBooks()`（`cache:'no-store'` + 3 次重试 + 失败可见提示）；③ hashchange 在 BOOKS 未加载时直接 return。验证线上要用 `waitUntil:'networkidle'`（`'load'` 太早，module 还没渲染）
+11. **线上首屏空书架坑（最终解法）**：微信 WebView 里运行时 `fetch('data/novels.json')` 可能永久 pending，导致空书架且无报错。试过顶层 await→boot 重试→script 版本号都只是缓解。最终解法：**书库改为随页面同步加载的 `data/novels.js`（`window.__NOVELS = [...]`），index.html 在 app.js 前用普通 `<script src>` 引入**，app.js 启动直接读 `window.__NOVELS`，零运行时 fetch。
+    - **数据有两份必须同步**：`data/novels.json`（规范数据）与 `data/novels.js`（页面加载用）。`commitBooks()` 会用 Contents API 依次 PUT 两个文件（各取各的 sha）。新增/修改书库时务必两份都更新，否则线上书架不刷新。
+    - 生成 novels.js：`node -e "const b=require('./data/novels.json');require('fs').writeFileSync('data/novels.js','window.__NOVELS__ = '+JSON.stringify(b,null,2)+';')"`
+    - script 都带版本号 `?v=20261221c` 强制微信刷新缓存。
+    - 验证：`waitUntil:'load'` 即可看到 5 本（同步加载，无需等 networkidle）。
 
 ## 可做的下一步（按价值排序）
 

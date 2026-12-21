@@ -2,24 +2,9 @@
 // What is written is kept on the device (drafts) and handed over as a data file when published;
 // the site's books are served from data/novels.json.
 const $ = (s) => document.querySelector(s);
-let BOOKS = [];
-// Load the book library defensively. A bare top-level `await fetch()` proved fragile
-// on the live Pages/CDN path (it could silently not complete on first paint), so we
-// load inside boot() with a cache-buster and a retry, and surface failures visibly.
-async function loadBooks() {
-  let lastErr;
-  for (let i = 0; i < 3; i++) {
-    try {
-      const url = 'data/novels.json' + (i ? '?retry=' + i + '_' + Date.now() : '');
-      const r = await fetch(url, { cache: 'no-store' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const data = await r.json();
-      if (Array.isArray(data) && data.length) return data;
-      throw new Error('空书库');
-    } catch (e) { lastErr = e; await new Promise((res) => setTimeout(res, 250 * (i + 1))); }
-  }
-  throw lastErr;
-}
+// 书库随页面同步加载（data/novels.js 设 window.__NOVELS__），不依赖运行时 fetch——
+// 微信 WebView 里 fetch 可能永久 pending 导致空书架。发布流程会同时更新 novels.js 与 novels.json。
+let BOOKS = Array.isArray(window.__NOVELS__) ? window.__NOVELS__ : [];
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('yg-' + k)) ?? d; } catch { return d; } },
   put(k, v) { localStorage.setItem('yg-' + k, JSON.stringify(v)); },
@@ -64,17 +49,15 @@ function mergePatch(books, published) {
   return out;
 }
 
-// Commit a full books array to the repo via the Contents API. Throws on error.
-async function commitBooks(books, message, patchForFallback) {
-  const tok = token();
-  if (!tok) throw Object.assign(new Error('未配置 token'), { code: 'no-token', patch: patchForFallback });
-  const headers = { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'yangguige/1.0' };
-  const cur = await fetch(DATA_API, { headers }).then((r) => {
-    if (!r.ok) throw new Error('读取线上书库失败 (HTTP ' + r.status + ')');
+// 书库有两份：data/novels.json（规范数据）与 data/novels.js（页面同步加载用）。
+// 每次提交都要同时更新，否则线上书架不刷新。
+const DATA_JS_API = `https://api.github.com/repos/${REPO}/contents/data/novels.js`;
+async function putFile(api, content, message, headers, patchForFallback) {
+  const cur = await fetch(api, { headers }).then((r) => {
+    if (!r.ok) throw Object.assign(new Error('读取线上文件失败 (HTTP ' + r.status + ')'), { patch: patchForFallback });
     return r.json();
   });
-  const content = btoa(unescape(encodeURIComponent(JSON.stringify(books, null, 2) + '\n')));
-  const res = await fetch(DATA_API, {
+  const res = await fetch(api, {
     method: 'PUT',
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, content, sha: cur.sha, branch: 'main' }),
@@ -83,6 +66,16 @@ async function commitBooks(books, message, patchForFallback) {
     const info = await res.json().catch(() => ({}));
     throw Object.assign(new Error('提交失败 (HTTP ' + res.status + ')' + (info.message ? '：' + info.message : '')), { patch: patchForFallback });
   }
+}
+// Commit a full books array to the repo via the Contents API. Throws on error.
+async function commitBooks(books, message, patchForFallback) {
+  const tok = token();
+  if (!tok) throw Object.assign(new Error('未配置 token'), { code: 'no-token', patch: patchForFallback });
+  const headers = { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'yangguige/1.0' };
+  const jsonContent = btoa(unescape(encodeURIComponent(JSON.stringify(books, null, 2) + '\n')));
+  const jsContent = btoa(unescape(encodeURIComponent('// 书库数据：随页面同步加载，避免微信 WebView 运行时 fetch 卡死。发布流程会同时更新本文件与 novels.json。\nwindow.__NOVELS__ = ' + JSON.stringify(books, null, 2) + ';\n')));
+  await putFile(DATA_API, jsonContent, message, headers, patchForFallback);
+  await putFile(DATA_JS_API, jsContent, message, headers, patchForFallback);
   BOOKS.splice(0, BOOKS.length, ...books); // keep in-memory books in sync
   return true;
 }
@@ -423,13 +416,10 @@ function openAuthor() {
   renderAuthorBooks();
 }
 
-// boot —— 等书库加载完再渲染，避免空书架
-async function boot() {
-  try {
-    BOOKS = await loadBooks();
-  } catch (e) {
-    $('#shelf').innerHTML = '<p class="sub" style="padding:20px">书库加载失败：' + esc(e.message || '未知错误') + '。请下拉刷新重试。</p>';
-    console.error('书库加载失败', e);
+// boot —— 书库已随页面同步加载，直接渲染
+function boot() {
+  if (!BOOKS.length) {
+    $('#shelf').innerHTML = '<p class="sub" style="padding:20px">书库加载失败，请下拉刷新重试。</p>';
     return;
   }
   renderShelf();
