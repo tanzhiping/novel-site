@@ -39,8 +39,11 @@ function isStaticAsset(url) {
   return url.origin === self.location.origin && /[?&]v=/.test(url.search);
 }
 function isPrecacheStatic(url) {
-  // 图标 / manifest 也按 cache-first
-  return url.origin === self.location.origin && (/^\/icons\//.test(url.pathname) || url.pathname === '/manifest.webmanifest');
+  // manifest 按 cache-first
+  return url.origin === self.location.origin && url.pathname === '/manifest.webmanifest';
+}
+function isIcon(url) {
+  return url.origin === self.location.origin && /^\/icons\//.test(url.pathname);
 }
 
 self.addEventListener('fetch', function(e) {
@@ -70,7 +73,20 @@ self.addEventListener('fetch', function(e) {
     return;
   }
 
-  // 带 hash 静态资源 / 图标 / manifest：cache-first
+  // 图标：stale-while-revalidate（先给缓存秒开，后台更新，图标换了能刷新）
+  if (isIcon(url)) {
+    e.respondWith((async function() {
+      var cache = await caches.open(CACHE);
+      var cached = await cache.match(req);
+      var net = fetch(req).then(function(res){
+        if (res && res.ok) cache.put(req, res.clone());
+        return res;
+      }).catch(function(){ return cached; });
+      return cached || net;
+    })());
+    return;
+  }
+  // 带 hash 静态资源 / manifest：cache-first
   if (isStaticAsset(url) || isPrecacheStatic(url)) {
     e.respondWith((async function() {
       var cached = await caches.match(req);
