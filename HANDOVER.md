@@ -15,14 +15,14 @@
 
 ```
 novel-site/
-├── index.html            # 全部 UI（书架/书页/阅读器/作者后台，原生 CSS 暗色模式）
+├── index.html            # 全部 UI（书架/书城/书页/阅读器/作者后台，原生 CSS 暗色模式）
 ├── app.js                # 全部逻辑（ES5 兼容写法；Supabase Auth + REST；hash 路由）
 ├── config.js             # Supabase 配置：URL + anon key（占位符，需填真实值才能启用用户书）
 ├── data/novels.json      # 公版书规范数据（生成 novels.js 用）
 ├── data/novels.js        # 公版书同步加载版（window.__NOVELS__）
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
-└── tools/smoke.mjs       # 无头测试（41 项，mock Supabase API）
+└── tools/smoke.mjs       # 无头测试（55 项，mock Supabase API）
 ```
 
 ## 部署 / 配置（关键）
@@ -39,6 +39,7 @@ novel-site/
   - `owner_id` = 作者 uid（auth.users.id）；公版书为 NULL（RLS 下无人能改）。
   - 章节 `[{id,title,words,draft,body}]`。
 - **草稿**：本机 localStorage `yg-drafts`（不上服务器）。
+- **书架收藏**：localStorage `yg-shelf` = `[书id,...]`。书架只显示这里收藏的书；书城点"加入书架"/"移出书架"维护它。
 - **会话**：localStorage `yg-session` = `{access_token, user:{id,email}}`。
 - **阅读进度**：localStorage `yg-progress`。
 
@@ -51,7 +52,9 @@ novel-site/
 
 ## 已实现
 
-- 书架（封面渐变、进度、"我的"徽标）、书页（目录、草稿徽标）
+- **书城**（`#city`）：展示全部小说（公版+用户发布），搜索按书名/作者/标签/简介实时过滤
+- **书架收藏制**：书架只显示用户从书城加入的书（localStorage `yg-shelf`）；书城可加入、书架可移出；**发布的书默认不进书架，只在作者后台显示**
+- 书架（封面渐变、进度）、书页（目录、草稿徽标）
 - 阅读器：沉浸纸色、点屏翻页、夜间模式、字号、章节切换、进度条、进度记忆
 - 5 部公版经典全文（Gutenberg 繁转简）
 - Supabase 邮箱注册/登录/登出 + 笔名设置
@@ -67,7 +70,9 @@ novel-site/
 4. hash 深链接（#reader/...）要在 hashchange 显式路由。
 5. 浏览器测试要 `--viewport` + `hasTouch`；playwright-core 是 CJS：`import pkg from ...; const {chromium}=pkg`。
 6. Supabase REST：GET/PATCH/DELETE 走 `/rest/v1/books`（`id=eq.<id>`），写要带 `apikey` + `Bearer <access_token>`，加 `Prefer: return=representation` 拿返回体。
-7. 公版书同时在静态 novels.js 和 Supabase seed 里 → 前端 `sbLoadBooks()` 必须过滤 `owner_id` 为空的，否则书架重复显示 10 本。
+7. 公版书同时在静态 novels.js 和 Supabase seed 里 → 前端 `sbLoadBooks()` 必须过滤 `owner_id` 为空的，否则书城重复显示。
+9. 书卡按钮（加入/移出书架）在 `<a class="book">` 内部，用事件委托 + `e.preventDefault()` 阻止触发跳转；`bookCard(b, mode)` mode='shelf'/'city' 区分按钮文案。
+10. 从书页/书城返回 `#author` 时 openAuthor 必须重置 `#authorBooks` 显示、`#authorChapters`/`#editor` 隐藏，否则停在章节列表视图。
 8. 生成 novels.js：`node -e "const b=require('./data/novels.json');require('fs').writeFileSync('data/novels.js','window.__NOVELS__ = '+JSON.stringify(b,null,2)+';')"`。
 
 ## 可做的下一步（按价值排序）
@@ -85,5 +90,5 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：41 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：55 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 ```

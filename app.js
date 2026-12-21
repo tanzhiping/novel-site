@@ -27,6 +27,7 @@ var store = {
 };
 var drafts = store.get('drafts', {});
 var progress = store.get('progress', {});
+var shelfIds = store.get('shelf', []); // 书架收藏的书 id 列表（本机）
 var session = store.get('session', null);
 var me = function() { return session && session.user ? session.user : null; };
 var myUid = function() { var u = me(); return u ? u.id : null; };
@@ -96,14 +97,18 @@ function requireLogin() {
 }
 
 // ---- 导航 ----
-var pages = { shelf: $('#p-shelf'), book: $('#p-book'), reader: $('#reader'), author: $('#p-author') };
+var pages = { shelf: $('#p-shelf'), city: $('#p-city'), book: $('#p-book'), reader: $('#reader'), author: $('#p-author') };
 var cur = 'shelf';
 function go(name) {
   cur = name;
   for (var k in pages) pages[k].classList.toggle('on', k === name);
-  $('#back').hidden = name === 'shelf';
-  $('#topTitle').textContent = ({ shelf: '兔子', book: '', reader: '', author: '作者后台' })[name];
-  $('#topRight').innerHTML = name === 'shelf' ? '<a href="#author" style="color:var(--accent)">作者</a>' : '';
+  $('#back').hidden = name === 'shelf' || name === 'city';
+  $('#topTitle').textContent = ({ shelf: '兔子', city: '书城', book: '', reader: '', author: '作者后台' })[name];
+  var tabs = '<div class="navtabs">' +
+    '<a href="#shelf" class="' + (name === 'shelf' ? 'on' : '') + '">书架</a>' +
+    '<a href="#city" class="' + (name === 'city' ? 'on' : '') + '">书城</a>' +
+    '<a href="#author" class="' + (name === 'author' ? 'on' : '') + '">作者</a></div>';
+  $('#topRight').innerHTML = (name === 'shelf' || name === 'city' || name === 'author') ? tabs : '';
   window.scrollTo(0, 0);
 }
 $('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : '#shelf'; };
@@ -111,25 +116,82 @@ addEventListener('hashchange', function() {
   if (!BOOKS.length) return;
   var h = location.hash;
   if (h === '#author') openAuthor();
+  else if (h === '#city') openCity();
   else if (h.indexOf('#book/') === 0) openBook(h.slice(6));
   else if (h.indexOf('#reader/') === 0) { var p = h.split('/'); openReader(p[1], p[2]); }
   else go(h.slice(1) || 'shelf');
 });
 
-// ---- 书架 ----
-function renderShelf() {
-  $('#shelf').innerHTML = BOOKS.map(function(b) {
-    var p = progress[b.id];
-    var done = (b.chapters || []).filter(function(c){ return c.draft === false; }).length;
-    var pct = p ? Math.round(((b.chapters || []).findIndex(function(c){ return c.id === p.chId; }) + 1) / (b.chapters || []).length * 100) : 0;
-    var mine = b.owner_id && b.owner_id === myUid();
-    return '<a class="book" href="#book/' + esc(b.id) + '">' +
-      '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
-      '<div class="bt">' + esc(b.title) + (mine ? '<span class="badge mine">我的</span>' : '') + '</div>' +
-      '<div class="ba">' + esc(b.author) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
-    '</a>';
-  }).join('');
+// ---- 书卡公共渲染 ----
+function bookCard(b, mode) {
+  var p = progress[b.id];
+  var done = (b.chapters || []).filter(function(c){ return c.draft === false; }).length;
+  var pct = p ? Math.round(((b.chapters || []).findIndex(function(c){ return c.id === p.chId; }) + 1) / (b.chapters || []).length * 100) : 0;
+  var inShelf = shelfIds.indexOf(b.id) >= 0;
+  var act = mode === 'shelf'
+    ? '<button class="shelf-act" data-remove="' + esc(b.id) + '">移出书架</button>'
+    : (inShelf
+        ? '<button class="shelf-act added" data-remove="' + esc(b.id) + '">✓ 已在书架</button>'
+        : '<button class="shelf-act" data-add="' + esc(b.id) + '">＋ 加入书架</button>');
+  return '<div class="book"><a href="#book/' + esc(b.id) + '">' +
+    '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
+    '<div class="bt">' + esc(b.title) + '</div>' +
+    '<div class="ba">' + esc(b.author) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
+    '</a>' + act + '</div>';
 }
+
+// ---- 书架（我的收藏）----
+function renderShelf() {
+  var list = shelfIds.map(bookById).filter(function(b){ return !!b; });
+  $('#shelf').innerHTML = list.map(function(b){ return bookCard(b, 'shelf'); }).join('');
+  $('#shelfEmpty').style.display = list.length ? 'none' : 'block';
+  $('#shelf').style.display = list.length ? 'grid' : 'none';
+}
+function addToShelf(id) {
+  if (shelfIds.indexOf(id) < 0) { shelfIds.push(id); store.put('shelf', shelfIds); }
+  renderShelf(); renderCity();
+}
+function removeFromShelf(id) {
+  shelfIds = shelfIds.filter(function(x){ return x !== id; });
+  store.put('shelf', shelfIds);
+  renderShelf(); renderCity();
+}
+
+// ---- 书城（全部小说 + 搜索）----
+var cityQuery = '';
+function openCity() { go('city'); renderCity(); }
+function renderCity() {
+  var q = cityQuery.trim().toLowerCase();
+  var list = BOOKS.filter(function(b) {
+    if (!q) return true;
+    var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
+    return hay.indexOf(q) >= 0;
+  });
+  $('#cityGrid').innerHTML = list.map(function(b){ return bookCard(b, 'city'); }).join('');
+  $('#cityEmpty').style.display = list.length ? 'none' : 'block';
+  $('#cityGrid').style.display = list.length ? 'grid' : 'none';
+}
+// 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
+function bindShelfActions(container) {
+  if (!container) return;
+  container.addEventListener('click', function(e) {
+    var add = e.target.closest('[data-add]');
+    var rm = e.target.closest('[data-remove]');
+    if (add) { e.preventDefault(); addToShelf(add.getAttribute('data-add')); }
+    else if (rm) { e.preventDefault(); removeFromShelf(rm.getAttribute('data-remove')); }
+  });
+}
+bindShelfActions($('#shelf'));
+bindShelfActions($('#cityGrid'));
+// 搜索框：实时过滤
+var searchEl = $('#searchInput');
+if (searchEl) {
+  searchEl.addEventListener('input', function() { cityQuery = searchEl.value; renderCity(); });
+}
+var searchClear = $('#searchClear');
+if (searchClear) searchClear.onclick = function() {
+  cityQuery = ''; if (searchEl) searchEl.value = ''; renderCity();
+};
 function openBook(id) {
   var b = bookById(id);
   if (!b) return go('shelf');
@@ -246,7 +308,7 @@ async function doLogin() {
   try {
     await sbLogin(email, pass);
     await sbLoadBooks();
-    renderAuthUI(); renderAuthorBooks(); renderShelf();
+    renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
     alert('登录成功');
   } catch(e) { alert('登录失败：' + e.message); }
 }
@@ -260,7 +322,7 @@ async function doSignup() {
       session = { access_token: d.access_token, user: d.user };
       store.put('session', session);
       await sbLoadBooks();
-      renderAuthUI(); renderAuthorBooks(); renderShelf();
+      renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
       alert('注册成功，已自动登录');
     } else {
       alert('注册成功！请查收验证邮件后登录（若邮箱验证已开启）');
@@ -270,7 +332,7 @@ async function doSignup() {
 async function doLogout() {
   await sbLogout();
   USER_BOOKS = []; rebuildBooks();
-  renderAuthUI(); renderAuthorBooks(); renderShelf();
+  renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
   alert('已退出');
 }
 function myBooks() {
@@ -348,7 +410,7 @@ async function makeBook() {
     await supaFetch('/rest/v1/books', { method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(rec) });
     await sbLoadBooks();
     alert('新书已创建！现在可以为它写章节了。');
-    renderAuthorBooks(); renderShelf();
+    renderAuthorBooks(); renderShelf(); renderCity();
   } catch(e) {
     btn.disabled = false; btn.textContent = '创建';
     alert('创建失败：' + e.message);
@@ -367,7 +429,7 @@ async function unpublishBook() {
     alert('《' + aBook.title + '》已下架。');
     $('#authorChapters').style.display = 'none';
     $('#authorBooks').style.display = 'block';
-    renderAuthorBooks(); renderShelf();
+    renderAuthorBooks(); renderShelf(); renderCity();
   } catch(e) { alert('下架失败：' + e.message); }
 }
 // 编辑书籍信息：书名/简介/标签/状态
@@ -407,7 +469,7 @@ async function saveBookInfo() {
     alert('书籍信息已保存。');
     $('#editor').style.display = 'none';
     $('#authorChapters').style.display = 'block';
-    renderAuthorChapters(); renderAuthorBooks(); renderShelf();
+    renderAuthorChapters(); renderAuthorBooks(); renderShelf(); renderCity();
   } catch(e) {
     btn.disabled = false; btn.textContent = '保存';
     alert('保存失败：' + e.message);
@@ -507,7 +569,7 @@ async function saveChapter(draft) {
     await sbLoadBooks();
     aBook = bookById(aBook.id); // 刷新内存引用，确保列表显示最新内容
     alert(editingPublished ? '修改已保存，线上章节已更新。' : '已发布上线！所有人现在都能读到这一章。');
-    $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); renderShelf();
+    $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); renderShelf(); renderCity();
   } catch(e) {
     btn.disabled = false; btn.textContent = '发布';
     alert('发布失败：' + e.message);
@@ -515,6 +577,10 @@ async function saveChapter(draft) {
 }
 function openAuthor() {
   go('author');
+  // 重置作者后台视图：始终先回到书列表（之前可能停在章节列表/编辑器）
+  $('#authorBooks').style.display = 'block';
+  $('#authorChapters').style.display = 'none';
+  $('#editor').style.display = 'none';
   renderAuthUI();
   renderAuthorBooks();
 }
@@ -528,9 +594,15 @@ function boot() {
   }
   rebuildBooks();
   renderShelf();
+  renderCity();
   if (SUPA_READY) {
-    sbLoadBooks().then(function(){ renderShelf(); if (cur === 'author') renderAuthorBooks(); }).catch(function(e){ console.error('加载用户书失败', e); });
+    sbLoadBooks().then(function(){
+      renderShelf(); renderCity();
+      if (cur === 'author') renderAuthorBooks();
+    }).catch(function(e){ console.error('加载用户书失败', e); });
   }
-  go(location.hash.slice(1) || 'shelf');
+  var initial = location.hash.slice(1) || 'shelf';
+  go(initial);
+  if (initial === 'city') renderCity();
 }
 boot();

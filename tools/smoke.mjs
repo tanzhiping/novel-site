@@ -77,12 +77,45 @@ await page.goto('http://127.0.0.1:5577/', { waitUntil: 'load' });
 await page.waitForSelector('.book', { timeout: 5000 }).catch(() => {});
 await page.waitForTimeout(300);
 
-// ---- 站名 / 书架 / 阅读器 ----
+// ---- 站名 / 书架初始为空 ----
 t('site renamed to 兔子', (await page.title()).includes('兔子') && (await page.textContent('#topTitle')) === '兔子');
-t('bookshelf renders 5 public classics', (await page.$$eval('.book', (bs) => bs.length)) === 5);
-const titles = await page.$$eval('.book .bt', (bs) => bs.map((b) => b.textContent));
-t('no demo book remains', !titles.some((x) => x.includes('别人修仙我养鬼')));
-await page.click('.book');
+t('bookshelf empty initially', (await page.$$eval('#shelf .book', (bs) => bs.length)) === 0);
+t('shelf empty tip shown', await page.evaluate(() => getComputedStyle(document.querySelector('#shelfEmpty')).display !== 'none'));
+
+// ---- 书城：全部小说 + 搜索 ----
+await page.evaluate(() => location.hash = '#city');
+await page.waitForTimeout(350);
+t('city shows 5 public books', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
+const cityTitles = await page.$$eval('#cityGrid .bt', (bs) => bs.map((b) => b.textContent));
+t('no demo book remains', !cityTitles.some((x) => x.includes('别人修仙我养鬼')));
+// 搜索：按书名
+await page.fill('#searchInput', '阿Q');
+await page.waitForTimeout(250);
+t('search by title filters', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 1);
+// 搜索：按作者
+await page.fill('#searchInput', '鲁迅');
+await page.waitForTimeout(250);
+t('search by author filters', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 1);
+// 搜索：无结果
+await page.fill('#searchInput', '不存在的书xyz');
+await page.waitForTimeout(250);
+t('search no-result tip', await page.evaluate(() => getComputedStyle(document.querySelector('#cityEmpty')).display !== 'none'));
+// 清除搜索
+await page.click('#searchClear');
+await page.waitForTimeout(250);
+t('clear search restores list', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
+
+// ---- 从书城加入书架 ----
+await page.click('#cityGrid [data-add]');
+await page.waitForTimeout(250);
+t('add to shelf stored in localStorage', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-shelf') || '[]').length === 1));
+t('city button changes to added', (await page.textContent('#cityGrid .shelf-act')).includes('已在书架'));
+await page.evaluate(() => location.hash = '#shelf');
+await page.waitForTimeout(300);
+t('bookshelf shows added book', (await page.$$eval('#shelf .book', (bs) => bs.length)) === 1);
+
+// ---- 从书架进书页阅读 ----
+await page.click('#shelf .book a');
 await page.waitForTimeout(250);
 t('book page shows chapters', (await page.$$eval('#toc a', (a) => a.length)) >= 4);
 await page.click('#toc a');
@@ -91,6 +124,14 @@ t('reader shows simplified text', (await page.textContent('#sheet')).includes('�
 await page.click('#nightBtn');
 t('night mode toggles', await page.evaluate(() => document.body.classList.contains('dark')));
 await page.click('#nightBtn');
+
+// ---- 从书架移出 ----
+await page.evaluate(() => location.hash = '#shelf');
+await page.waitForTimeout(300);
+await page.click('#shelf [data-remove]');
+await page.waitForTimeout(250);
+t('remove from shelf cleared localStorage', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-shelf') || '[]').length === 0));
+t('bookshelf empty after removal', (await page.$$eval('#shelf .book', (bs) => bs.length)) === 0);
 
 // ---- 作者后台：未登录 ----
 await page.evaluate(() => location.hash = '#author');
@@ -186,7 +227,20 @@ t('edit info PATCHed summary', edited && edited.summary === '编辑后的新简�
 t('edit info PATCHed tags', edited && Array.isArray(edited.tags) && edited.tags.length === 2 && edited.tags[1] === '系统');
 t('edit info PATCHed status', edited && edited.status === '已完结');
 
+// ---- 发布的书不进书架，只在作者后台显示 ----
+await page.evaluate(() => location.hash = '#shelf');
+await page.waitForTimeout(300);
+t('published book not in shelf', !(await page.textContent('#shelf')).includes('我的测试小说'));
+t('published book not in shelfIds', await page.evaluate((id) => JSON.parse(localStorage.getItem('yg-shelf') || '[]').indexOf(id) < 0, created.id));
+await page.evaluate(() => location.hash = '#city');
+await page.waitForTimeout(300);
+t('published book visible in city', (await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+
 // ---- 下架书 ----
+await page.evaluate(() => location.hash = '#author');
+await page.waitForTimeout(250);
+await page.click('#authorBooks [data-book]');
+await page.waitForTimeout(250);
 await page.evaluate(() => { window.confirm = () => true; });
 await page.click('#aUnpub');
 await page.waitForTimeout(600);

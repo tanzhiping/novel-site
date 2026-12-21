@@ -32,6 +32,16 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .book .bt { font-size: 14px; font-weight: 600; line-height: 1.3; }
 .book .ba { font-size: 11px; color: var(--dim); margin-top: 3px; }
 .book .bp { font-size: 11px; color: var(--accent); margin-top: 4px; }
+/* city / search */
+.searchbar { display: flex; gap: 8px; margin: 12px 0 4px; }
+.searchbar input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; font-size: 14px; background: var(--card); color: var(--ink); }
+.searchbar button { flex: none; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--dim); font-size: 13px; }
+.book .shelf-act { display: block; width: 100%; margin-top: 8px; padding: 7px 0; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); }
+.book .shelf-act.added { color: var(--dim); }
+.navtabs { display: flex; gap: 16px; font-size: 14px; }
+.navtabs a { color: var(--dim); }
+.navtabs a.on { color: var(--accent); font-weight: 600; }
+.empty-tip { color: var(--dim); font-size: 13px; padding: 24px 4px; text-align: center; line-height: 1.8; }
 /* book page */
 .meta { display: flex; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
 .meta .cover { width: 92px; height: 124px; flex: none; font-size: 13px; }
@@ -89,9 +99,18 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 <div class="wrap">
   <!-- bookshelf -->
   <section class="page on" id="p-shelf">
-    <h1>书架</h1><p class="sub">读你的书，写你的书</p>
+    <h1>书架</h1><p class="sub">你收藏的书，从书城添加</p>
     <div class="grid" id="shelf"></div>
-    <a class="newbook" href="#author">＋ 新建一本书</a>
+    <div class="empty-tip" id="shelfEmpty" style="display:none">书架还是空的<br>去书城发现好书，点「加入书架」就能在这里读到</div>
+    <a class="newbook" href="#city">＋ 去书城找书</a>
+  </section>
+
+  <!-- city -->
+  <section class="page" id="p-city">
+    <h1>书城</h1><p class="sub">发现本站所有小说</p>
+    <div class="searchbar"><input id="searchInput" placeholder="搜索书名 / 作者 / 标签"><button id="searchClear">清除</button></div>
+    <div class="grid" id="cityGrid"></div>
+    <div class="empty-tip" id="cityEmpty" style="display:none">没有找到匹配的小说</div>
   </section>
 
   <!-- book -->
@@ -126,9 +145,9 @@ h2 { font-size: 17px; margin: 0 0 10px; }
   </section>
 </div>
 
-<script src="config.js?v=20261221h"></script>
-<script src="data/novels.js?v=20261221h"></script>
-<script src="app.js?v=20261221h"></script>
+<script src="config.js?v=20261221i"></script>
+<script src="data/novels.js?v=20261221i"></script>
+<script src="app.js?v=20261221i"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
