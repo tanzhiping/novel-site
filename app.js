@@ -1,12 +1,21 @@
 // 养鬼阁 — a novel platform: read on the phone, write chapters in the browser.
 // What is written is kept on the device (drafts) and handed over as a data file when published;
 // the site's books are served from data/novels.json.
+// ES5-friendly helpers (avoid ?. / ?? so older android browsers can parse this file)
+function val(v, d) { return v === null || v === undefined ? d : v; }
+function obj(o) { return o || {}; }
+// 轻量 polyfill：兼容较老安卓浏览器的 Array/Object 方法
+if (!Array.prototype.find) Array.prototype.find = function(fn){ for (var i=0;i<this.length;i++) if (fn(this[i],i,this)) return this[i]; return undefined; };
+if (!Array.prototype.findIndex) Array.prototype.findIndex = function(fn){ for (var i=0;i<this.length;i++) if (fn(this[i],i,this)) return i; return -1; };
+if (!Array.prototype.flatMap) Array.prototype.flatMap = function(fn){ var r=[]; for (var i=0;i<this.length;i++){ var v=fn(this[i],i,this); r=r.concat(v); } return r; };
+if (!Object.entries) Object.entries = function(o){ var r=[]; for (var k in o) if (o.hasOwnProperty(k)) r.push([k,o[k]]); return r; };
+if (!Object.values) Object.values = function(o){ var r=[]; for (var k in o) if (o.hasOwnProperty(k)) r.push(o[k]); return r; };
 const $ = (s) => document.querySelector(s);
 // 书库随页面同步加载（data/novels.js 设 window.__NOVELS__），不依赖运行时 fetch——
 // 微信 WebView 里 fetch 可能永久 pending 导致空书架。发布流程会同时更新 novels.js 与 novels.json。
 let BOOKS = Array.isArray(window.__NOVELS__) ? window.__NOVELS__ : [];
 const store = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem('yg-' + k)) ?? d; } catch { return d; } },
+  get(k, d) { try { return val(JSON.parse(localStorage.getItem('yg-' + k)), d); } catch(e) { return d; } },
   put(k, v) { localStorage.setItem('yg-' + k, JSON.stringify(v)); },
 };
 const drafts = store.get('drafts', {}); // { bookId: { chId: {title, body, draft} } }
@@ -148,7 +157,7 @@ function openBook(id) {
       <div class="tags">${b.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
     </div>`;
   $('#toc').innerHTML = b.chapters.map((c) => {
-    const d = drafts[b.id]?.[c.id];
+    const d = obj(drafts[b.id])[c.id];
     const isDraft = d ? d.draft : c.draft;
     return `<a href="#reader/${b.id}/${c.id}"><span>${esc(c.title)}${isDraft ? '<span class="badge draft">草稿</span>' : ''}</span><span class="sub">${c.words} 字</span></a>`;
   }).join('');
@@ -159,11 +168,11 @@ function openBook(id) {
 let state = { book: null, ch: null, para: 0 };
 function openReader(bookId, chId) {
   const b = bookById(bookId);
-  const c = b?.chapters.find((x) => x.id === chId);
+  const c = b && b.chapters.find((x) => x.id === chId);
   if (!c) return;
-  const d = drafts[bookId]?.[chId];
+  const d = obj(drafts[bookId])[chId];
   const ch = d ? { title: d.title, body: d.body } : c;
-  state = { book: b, ch: c, para: progress[bookId]?.chId === chId ? (progress[bookId]?.para ?? 0) : 0 };
+  state = { book: b, ch: c, para: obj(progress[bookId]).chId === chId ? val(obj(progress[bookId]).para, 0) : 0 };
   const paras = ch.body.split('\n');
   state.paras = paras;
   renderSheet();
@@ -172,7 +181,7 @@ function openReader(bookId, chId) {
 function renderSheet() {
   const { book, ch, paras, para } = state;
   $('#sheet').innerHTML = `<h3>${esc(ch.title)}</h3>` + paras.map((p, i) => `<p data-i="${i}">${esc(p) || '&nbsp;'}</p>`).join('');
-  $('#sheet').style.fontSize = state.font ?? 17;
+  $('#sheet').style.fontSize = val(state.font, 17);
   const el = $('#sheet');
   el.scrollTop = 0;
   // mark the read paragraph
@@ -187,7 +196,7 @@ function renderSheet() {
   store.put('progress', progress);
 }
 // tap zones: right half of the screen goes on, left half back (a phone held one-handed)
-$('#reader .pad')?.addEventListener('click', (e) => {
+$('#reader .pad') && $('#reader .pad').addEventListener('click', (e) => {
   if (e.target.closest('.ribbon') || e.target.closest('.tools')) return;
   const r = e.currentTarget.getBoundingClientRect();
   if (e.clientX - r.left > r.width / 2) nextPara(); else prevPara();
@@ -197,7 +206,7 @@ function nextPara() {
   const ps = [...sheet.querySelectorAll('p')];
   const at = ps.findIndex((p) => p.getBoundingClientRect().top > 60);
   const next = at + 1 < ps.length ? at + 1 : ps.length - 1;
-  ps[next]?.scrollIntoView({ block: 'start' });
+  if (ps[next]) ps[next].scrollIntoView({ block: 'start' });
   state.para = Math.max(state.para, next);
   ps.forEach((p) => p.style.opacity = Number(p.dataset.i) <= state.para ? 1 : .55);
   progress[state.book.id] = { chId: state.ch.id, para: state.para };
@@ -208,7 +217,7 @@ function prevPara() {
   const ps = [...sheet.querySelectorAll('p')];
   const at = ps.findIndex((p) => p.getBoundingClientRect().top > 60);
   if (at <= 0) { goChapter(-1); return; }
-  ps[at - 1]?.scrollIntoView({ block: 'start' });
+  if (ps[at - 1]) ps[at - 1].scrollIntoView({ block: 'start' });
   state.para = Math.max(0, at - 1);
   ps.forEach((p) => p.style.opacity = Number(p.dataset.i) <= state.para ? 1 : .55);
   progress[state.book.id] = { chId: state.ch.id, para: state.para };
@@ -222,8 +231,8 @@ function goChapter(d) {
 $('#prevCh').onclick = () => goChapter(-1);
 $('#nextCh').onclick = () => goChapter(1);
 $('#tocBtn').onclick = () => location.hash = `#book/${state.book.id}`;
-$('#fontDown').onclick = () => { state.font = Math.max(14, (state.font ?? 17) - 1); $('#sheet').style.fontSize = state.font; };
-$('#fontUp').onclick = () => { state.font = Math.min(24, (state.font ?? 17) + 1); $('#sheet').style.fontSize = state.font; };
+$('#fontDown').onclick = () => { state.font = Math.max(14, (val(state.font, 17)) - 1); $('#sheet').style.fontSize = state.font; };
+$('#fontUp').onclick = () => { state.font = Math.min(24, (val(state.font, 17)) + 1); $('#sheet').style.fontSize = state.font; };
 $('#nightBtn').onclick = () => { document.body.classList.toggle('dark'); $('#nightBtn').textContent = document.body.classList.contains('dark') ? '☀️' : '🌙'; };
 
 // ---- author ----
@@ -233,7 +242,7 @@ function renderAuthorBooks() {
   $('#authorBooks').innerHTML = `<div class="idcard">身份：<b>${esc(nick())}</b> <span class="sub">（本机 · ${esc(userId())}）</span></div>` +
     (mine.length
       ? mine.map((b) => {
-          const ds = Object.keys(drafts[b.id] ?? {}).length;
+          const ds = Object.keys(obj(drafts[b.id])).length;
           return `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px">
             <div><b>${esc(b.title)}</b><div class="sub">共 ${b.chapters.length} 章 · ${ds} 篇草稿</div></div>
             <button class="btn ghost" style="flex:none;padding:8px 16px" data-book="${b.id}">管理章节</button>
@@ -300,7 +309,7 @@ function openAuthorBook(id) {
   renderAuthorChapters();
 }
 function renderAuthorChapters() {
-  const ds = drafts[aBook.id] ?? {};
+  const ds = obj(drafts[aBook.id]);
   // 整本书都是本人的，线上章节也可编辑（编辑后重新发布覆盖）
   const list = [...aBook.chapters.map((c) => ({ ...c, mine: true })), ...Object.entries(ds).map(([id, d]) => ({ id, title: d.title, words: d.body.length, mine: true, draft: true }))];
   $('#authorChapters').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">
@@ -322,14 +331,14 @@ function renderAuthorChapters() {
   $('#aUnpub').onclick = unpublishBook;
   $('#authorChapters').querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => {
     const item = list.find((c) => c.id === b.dataset.edit);
-    if (item?.mine) editChapter(b.dataset.edit); else openReader(aBook.id, b.dataset.edit);
+    if (item && item.mine) editChapter(b.dataset.edit); else openReader(aBook.id, b.dataset.edit);
   });
   $('#authorChapters').querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { delete drafts[aBook.id][b.dataset.del]; store.put('drafts', drafts); renderAuthorChapters(); });
   $('#newCh').onclick = () => editChapter(null);
 }
 function editChapter(chId) {
   editingId = chId;
-  const existing = chId ? drafts[aBook.id]?.[chId] : null;
+  const existing = chId ? obj(drafts[aBook.id])[chId] : null;
   $('#authorChapters').style.display = 'none';
   $('#editor').style.display = 'block';
   $('#editor').innerHTML = `
@@ -351,8 +360,8 @@ function saveChapter(draft) {
   const title = $('#chTitle').value.trim();
   const body = $('#chBody').value;
   if (!title || !body.trim()) return alert('标题和正文都要有');
-  drafts[aBook.id] = drafts[aBook.id] ?? {};
-  const id = editingId ?? ('ch' + Date.now());
+  drafts[aBook.id] = obj(drafts[aBook.id]);
+  const id = val(editingId, 'ch' + Date.now());
   drafts[aBook.id][id] = { title, body, draft };
   store.put('drafts', drafts);
   // publish: try auto-publish first, fall back to downloading the patch
@@ -418,6 +427,7 @@ function openAuthor() {
 
 // boot —— 书库已随页面同步加载，直接渲染
 function boot() {
+  window.__APP_OK__ = true; // 自检标记：脚本已成功执行
   if (!BOOKS.length) {
     $('#shelf').innerHTML = '<p class="sub" style="padding:20px">书库加载失败，请下拉刷新重试。</p>';
     return;

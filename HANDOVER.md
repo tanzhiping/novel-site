@@ -66,6 +66,7 @@ git add -A && git commit -m "改了什么" && git push   # Pages 1-2 分钟生�
     - 生成 novels.js：`node -e "const b=require('./data/novels.json');require('fs').writeFileSync('data/novels.js','window.__NOVELS__ = '+JSON.stringify(b,null,2)+';')"`
     - script 都带版本号 `?v=20261221c` 强制微信刷新缓存。
     - 验证：`waitUntil:'load'` 即可看到 5 本（同步加载，无需等 networkidle）。
+12. **老安卓浏览器整脚本不执行坑（真正根因，2026-12）**：用户安卓浏览器打开只见空书架+"新建一本书"（静态 HTML），但没有书、没有"作者"入口——说明 `app.js` 从没执行。原因是浏览器不支持 `?.`/`??`（Chrome 80+）和 `type="module"`（Chrome 61+），解析脚本直接失败。修复：① 全部 `?.`→`&&` 判断、`??`→`val()` 辅助函数、`catch{}`→`catch(e)`；② `<script type="module">` 改普通 `<script>`（app.js 已无顶层 await，可作普通脚本）；③ 加 Array/Object polyfill；④ index.html 内联自检：2.5 秒后若 `window.__APP_OK__` 未设置则显示"脚本未能加载"红字提示。以后改 app.js 务必保持无 `?.`/`??`/顶层 await。
 
 ## 可做的下一步（按价值排序）
 

@@ -124,7 +124,16 @@ h2 { font-size: 17px; margin: 0 0 10px; }
   </section>
 </div>
 
-<script src="data/novels.js?v=20261221c"></script>
-<script type="module" src="app.js?v=20261221c"></script>
+<script src="data/novels.js?v=20261221d"></script>
+<script src="app.js?v=20261221d"></script>
+<script>
+// 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
+setTimeout(function(){
+  if (!window.__APP_OK__) {
+    var s = document.getElementById('shelf');
+    if (s) s.innerHTML = '<p style="color:#c0392b;padding:16px;line-height:1.7">脚本未能加载。<br>请确认浏览器为较新版本（Chrome 80+），或换系统浏览器打开；<br>也可下拉强制刷新。</p>';
+  }
+}, 2500);
+</script>
 </body>
 </html>
