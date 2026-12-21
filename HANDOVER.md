@@ -24,7 +24,7 @@ novel-site/
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（77 项，mock Supabase API）
+├── tools/smoke.mjs       # 主无头测试（83 项，mock Supabase API）
 └── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
 ```
 
@@ -87,6 +87,9 @@ novel-site/
 9. 书卡按钮（加入/移出书架）在 `<a class="book">` 内部，用事件委托 + `e.preventDefault()` 阻止触发跳转；`bookCard(b, mode)` mode='shelf'/'city' 区分按钮文案。
 10. 从书页/书城返回 `#author` 时 openAuthor 必须重置 `#authorBooks` 显示、`#authorChapters`/`#editor`/`#importView` 隐藏，否则停在旧视图。
 11. 文件导入：TXT 章节标题正则 `chapterHeading()` 要求独占行且长度≤40，避免误判正文；EPUB 用 JSZip 读 `META-INF/container.xml`→OPF→spine 顺序，路径相对 OPF 目录（decodeURIComponent）；`setInputFiles` 支持内存 buffer 便于自包含测试。
+12. **JWT 过期（已修 2026-12）**：Supabase access_token 默认 1 小时过期，登录必须用 `setSession()` 连 `refresh_token`+`expires_at` 一起存；`supaFetch()` 请求前 token 临近过期(60s)先 `refreshSession()`，遇 401 自动刷新重试一次，刷新失败清 session 提示重登。refresh 请求 `grant_type=refresh_token` 在 URL query 不在 body（mock 判断别写错）。
+13. **封面重选**：`<input type=file>` 的 onchange 处理完必须 `e.target.value=''`，否则重复选同一文件不触发 change（用户以为"上传没反应"）。
+14. **字号单位**：`style.fontSize` 必须带 `px`（如 `17+'px'`），直接赋数字浏览器忽略、字号调整静默失效。
 
 ## 可做的下一步（按价值排序）
 
@@ -103,7 +106,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：77 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：83 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 ```

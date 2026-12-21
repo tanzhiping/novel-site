@@ -46,6 +46,7 @@ function bindCoverPicker(prefix) {
   };
   if (file) file.onchange = function(e) {
     var f = e.target.files && e.target.files[0];
+    e.target.value = ''; // 选完即清空，允许重复选择同一文件（否则第二次点无反应）
     if (!f) return;
     compressImage(f, function(dataUrl) {
       var data = $('#' + prefix + 'Data'); if (data) data.value = dataUrl;
@@ -113,10 +114,62 @@ function supaHeaders(withAuth) {
   if (withAuth && session && session.access_token) h['Authorization'] = 'Bearer ' + session.access_token;
   return h;
 }
+// 保存会话：连同 refresh_token 与过期时间一起存，供过期后续期
+function setSession(d) {
+  session = {
+    access_token: d.access_token,
+    refresh_token: d.refresh_token || null,
+    expires_at: d.expires_in ? Date.now() + d.expires_in * 1000 : null,
+    user: d.user
+  };
+  store.put('session', session);
+}
+// 用 refresh_token 换新 access_token（并发去重）
+var refreshing = null;
+async function refreshSession() {
+  if (!session || !session.refresh_token) return false;
+  if (refreshing) return refreshing;
+  refreshing = (async function() {
+    try {
+      var d = await supaFetch('/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST', auth: false,
+        body: JSON.stringify({ refresh_token: session.refresh_token })
+      });
+      if (d && d.access_token) {
+        setSession({
+          access_token: d.access_token,
+          refresh_token: d.refresh_token || session.refresh_token,
+          expires_in: d.expires_in,
+          user: d.user || session.user
+        });
+        return true;
+      }
+      return false;
+    } catch(e) { console.error('刷新登录状态失败', e); return false; }
+    finally { refreshing = null; }
+  })();
+  return refreshing;
+}
 async function supaFetch(path, opts) {
   opts = opts || {};
-  opts.headers = Object.assign(supaHeaders(opts.auth !== false), opts.headers || {});
+  var withAuth = opts.auth !== false;
+  // 请求前：token 临近过期（60 秒内）先续期，避免用到期 token
+  if (withAuth && session && session.expires_at && Date.now() >= session.expires_at - 60000) {
+    await refreshSession();
+  }
+  opts.headers = Object.assign(supaHeaders(withAuth), opts.headers || {});
   var r = await fetch(SUPA_URL + path, opts);
+  // 401 且带鉴权：token 可能已过期，刷新后重试一次
+  if (r.status === 401 && withAuth) {
+    var ok = await refreshSession();
+    if (ok) {
+      opts.headers = Object.assign(supaHeaders(true), opts.headers || {});
+      r = await fetch(SUPA_URL + path, opts);
+    } else {
+      session = null; store.del('session');
+      throw Object.assign(new Error('登录已过期，请重新登录'), { status: 401, authExpired: true });
+    }
+  }
   var text = await r.text();
   var data = null;
   try { data = text ? JSON.parse(text) : null; } catch(e) { data = text; }
@@ -183,8 +236,7 @@ async function sbSignup(email, password) {
 }
 async function sbLogin(email, password) {
   var d = await supaFetch('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: JSON.stringify({ email: email, password: password }) });
-  session = { access_token: d.access_token, user: d.user };
-  store.put('session', session);
+  setSession(d);
   return d;
 }
 async function sbLogout() {
@@ -351,7 +403,7 @@ function openReader(bookId, chId) {
 function renderSheet() {
   var paras = state.paras, para = state.para;
   $('#sheet').innerHTML = '<h3>' + esc(state.ch.title) + '</h3>' + paras.map(function(p, i){ return '<p data-i="' + i + '">' + (esc(p) || '&nbsp;') + '</p>'; }).join('');
-  $('#sheet').style.fontSize = val(state.font, 17);
+  $('#sheet').style.fontSize = val(state.font, 17) + 'px';
   var el = $('#sheet');
   el.scrollTop = 0;
   var ps = el.querySelectorAll('p');
@@ -477,12 +529,12 @@ $('#rpMode').onclick = function() {
   $('#rpMode').textContent = '阅读模式：' + (state.readMode === 'scroll' ? '滑屏连读' : '点屏翻页');
 };
 $('#rpNight').onclick = function() { document.body.classList.toggle('dark'); };
-$('#rpFontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font; };
-$('#rpFontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font; };
+$('#rpFontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font + 'px'; };
+$('#rpFontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; };
 $('#rpLineDown').onclick = function() { state.line = Math.max(1.4, +(val(state.line, 1.9) - 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; };
 $('#rpLineUp').onclick = function() { state.line = Math.min(2.6, +(val(state.line, 1.9) + 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; };
-$('#fontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font; };
-$('#fontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font; };
+$('#fontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font + 'px'; };
+$('#fontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; };
 $('#nightBtn').onclick = function() { document.body.classList.toggle('dark'); };
 
 // ---- 作者后台 ----
@@ -527,8 +579,7 @@ async function doSignup() {
   try {
     var d = await sbSignup(email, pass);
     if (d && d.access_token) {
-      session = { access_token: d.access_token, user: d.user };
-      store.put('session', session);
+      setSession(d);
       await sbLoadBooks();
       await sbLoadShelf();
       renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();

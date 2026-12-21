@@ -6,7 +6,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' && !/401/.test(m.text())) errors.push('console: ' + m.text()); });
 page.on('dialog', (d) => d.dismiss());
 const t = (name, cond) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`);
 
@@ -23,6 +23,8 @@ let rows = JSON.parse(fs.readFileSync(new URL('../data/novels.json', import.meta
 }));
 const calls = [];
 let shelfRows = []; // 模拟云书架
+let forceExpired = false; // 测试用：让下一次带鉴权请求返回 401 JWT expired
+let refreshCalls = 0; // 统计刷新令牌请求次数
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -38,11 +40,20 @@ await page.route(SUPA + '/**', async (route) => {
   calls.push({ method, url: url.replace(SUPA, '') });
   const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(obj) });
 
+  if (url.includes('/auth/v1/token') && url.includes('grant_type=refresh_token')) {
+    refreshCalls++;
+    return json(200, { access_token: TOKEN, refresh_token: 'jwt-refresh-token', expires_in: 3600, user: { id: UID, email: 'author@test.com' } });
+  }
   if (url.includes('/auth/v1/signup')) {
-    return json(200, { access_token: TOKEN, user: { id: UID, email: 'author@test.com' } });
+    return json(200, { access_token: TOKEN, refresh_token: 'jwt-refresh-token', expires_in: 3600, user: { id: UID, email: 'author@test.com' } });
   }
   if (url.includes('/auth/v1/token')) {
-    return json(200, { access_token: TOKEN, user: { id: UID, email: 'author@test.com' } });
+    return json(200, { access_token: TOKEN, refresh_token: 'jwt-refresh-token', expires_in: 3600, user: { id: UID, email: 'author@test.com' } });
+  }
+  // 测试用：带鉴权的写请求可强制返回 401（模拟 JWT 过期），刷新后应重试成功
+  if (forceExpired && url.includes('/rest/v1/books') && method === 'POST') {
+    forceExpired = false;
+    return json(401, { message: 'JWT expired' });
   }
   if (url.includes('/auth/v1/logout')) return json(204, {});
   if (url.includes('/rest/v1/books')) {
@@ -142,7 +153,8 @@ t('panel shows progress', (await page.textContent('#rpProgressText')).includes('
 const fontBefore = await page.$eval('#sheet', e => e.style.fontSize);
 await page.click('#rpFontUp');
 await page.waitForTimeout(100);
-t('panel font up changes size', (await page.$eval('#sheet', e => e.style.fontSize)) !== fontBefore);
+const fontAfter = await page.$eval('#sheet', e => e.style.fontSize);
+t('panel font up changes size', fontAfter !== fontBefore);
 await page.click('#rpNight');
 t('panel night toggles', await page.evaluate(() => document.body.classList.contains('dark')));
 await page.click('#rpNight');
@@ -184,6 +196,10 @@ await page.fill('#authPass', 'secret123');
 await page.click('#btnLogin');
 await page.waitForTimeout(600);
 t('login stored session', await page.evaluate(() => { var s = JSON.parse(localStorage.getItem('yg-session')); return s && s.access_token === 'jwt-test-token'; }));
+t('login stored refresh_token + expiry', await page.evaluate(() => {
+  var s = JSON.parse(localStorage.getItem('yg-session'));
+  return s && s.refresh_token === 'jwt-refresh-token' && typeof s.expires_at === 'number' && s.expires_at > Date.now();
+}));
 t('author backend shows create button when logged in', !!(await page.$('#makeBook')));
 t('nick input present when logged in', !!(await page.$('#nickInput')));
 
@@ -207,6 +223,10 @@ await page.fill('#newBookTags', '玄幻，热血, 升级');
 await page.setInputFiles('#nbCoverFile', { name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64') });
 await page.waitForTimeout(300);
 t('cover image compressed to data URL', await page.$eval('#nbCoverData', e => e.value.indexOf('data:image/jpeg') === 0));
+// 重选同一文件应仍触发（修复 file input value 未清空导致第二次无反应）
+await page.setInputFiles('#nbCoverFile', { name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64') });
+await page.waitForTimeout(300);
+t('reselect same cover file still works', await page.$eval('#nbCoverData', e => e.value.indexOf('data:image/jpeg') === 0));
 await page.click('#makeBook');
 await page.waitForTimeout(500);
 const created = rows.find((r) => r.title === '我的测试小说');
@@ -345,6 +365,21 @@ await page.click('#aUnpub');
 await page.waitForTimeout(600);
 t('unpublish issued DELETE', calls.some((c) => c.method === 'DELETE' && c.url.includes('/rest/v1/books')));
 t('unpublished book removed from repo', !rows.some((r) => r.id === created.id));
+
+// ---- JWT 过期：401 后自动刷新令牌并重试成功 ----
+await page.evaluate(() => location.hash = '#author');
+await page.waitForTimeout(250);
+const refreshBefore = refreshCalls;
+forceExpired = true; // 让下一次 POST /books 先返回 401 JWT expired
+await page.fill('#newBookTitle', '过期刷新测试书');
+await page.click('#makeBook');
+await page.waitForTimeout(700);
+t('expired JWT triggered token refresh', refreshCalls > refreshBefore);
+t('create retried and succeeded after refresh', rows.some((r) => r.title === '过期刷新测试书'));
+t('session refreshed with new token', await page.evaluate(() => {
+  var s = JSON.parse(localStorage.getItem('yg-session'));
+  return s && s.refresh_token === 'jwt-refresh-token' && s.expires_at > Date.now();
+}));
 
 // ---- RLS：公版书不可被改 ----
 t('public books owner_id is null', rows.filter((r) => r.owner_id === null).length === 5);
