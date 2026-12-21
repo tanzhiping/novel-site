@@ -24,14 +24,14 @@ novel-site/
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（65 项，mock Supabase API）
-└── tools/import-test.mjs # 导入功能测试（20 项，自包含 TXT/EPUB 样本）
+├── tools/smoke.mjs       # 主无头测试（72 项，mock Supabase API）
+└── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
 ```
 
 ## 部署 / 配置（关键）
 
 1. **建 Supabase 项目**（免费）：https://supabase.com → New project。
-2. **执行 SQL**：SQL Editor 里先跑 `supabase/schema.sql`，再跑 `supabase/seed.sql`。
+2. **执行 SQL**：SQL Editor 里先跑 `supabase/schema.sql`（含 books 表 + shelf 书架表 + RLS），再跑 `supabase/seed.sql`。**若之前已建过 books 表，重跑 schema.sql 是幂等的**（`create table if not exists` + `drop policy if exists`），会补建 shelf 表，不影响已有数据。
 3. **填配置**：把 `config.js` 两行改成项目 URL 和 anon key（Project Settings → API 里拿）。anon key 是公开的，放前端安全由 RLS 保证。
 4. **邮箱验证**：默认开启，测试时可到 Authentication → Providers → Email 关掉 "Confirm email"，否则注册后要先验证邮件。
 5. **打版本号（每次改完前端必做）**：`node tools/version.mjs`。它按各资源内容 hash 自动更新 index.html 里的 `?v=`，并把构建号写进页面底部。文件改了 hash 就变（强制浏览器拉新），没改就不变（继续用缓存）——**不用再手动改版本号、用户也不用清缓存**。
@@ -60,14 +60,14 @@ novel-site/
 ## 已实现
 
 - **书城**（`#city`）：展示全部小说（公版+用户发布），搜索按书名/作者/标签/简介实时过滤
-- **书架收藏制**：书架只显示用户从书城加入的书（localStorage `yg-shelf`）；书城可加入、书架可移出；**发布的书默认不进书架，只在作者后台显示**
+- **书架收藏制 + 云同步**：书架只显示用户从书城加入的书（localStorage `yg-shelf`）；书城可加入、书架可移出；**发布的书默认不进书架，只在作者后台显示**。登录用户书架同步到 Supabase `shelf` 表（按 user_id，见 schema.sql 第8节），任意设备登录都是自己的书；本地书 `local-` 前缀不同步、只留本机
 - 书架（封面渐变、进度）、书页（目录、草稿徽标）
-- 阅读器：沉浸纸色、点屏翻页、夜间模式、字号、章节切换、进度条、进度记忆
+- 阅读器：沉浸纸色、夜间模式、字号、章节切换、进度条、**续读**（打开书从上次段落继续）、**双阅读模式**（默认滑屏连读 `scroll`：上下滑动、滚到章尾自动下一章；点屏翻页 `tap`：点右半屏下一段/左半屏上一段，顶部 📜/👆 按钮切换，模式存 `yg-readmode`）
 - 5 部公版经典全文（Gutenberg 繁转简）
 - Supabase 邮箱注册/登录/登出 + 笔名设置
 - 作者后台：创建书（可填简介+标签+封面）/ 写章 / **存草稿与发布分离**（编辑器两个按钮：存草稿只留本机、发布上线；已发布章也可先存草稿再发布覆盖）/ **删除章节**（草稿删本机、已发布章 PATCH chapters 移除，列表每项都有"删"）/ 编辑书籍信息（书名/简介/标签/状态/封面）/ 下架整本，全部服务端校验 owner
 - 章节按序排列：`chapterNo(title)` 提取"第N章"（支持中文/阿拉伯数字，如第十二章/第 12 章），`sortChapters()` 排序；作者列表、读者目录、存储数组都按序（无章节号的置后）
-- **自定义封面**：通用选择器 `coverPickerHtml/bindCoverPicker/readCoverPicker`（12 个预设渐变色卡 + 两个自定义颜色），接入创建新书(nbCover)/编辑书籍信息(biCover)/导入本地书(impCover)；封面存 `[色1,色2]` 数组，兼容 `cover()` 渲染。草稿覆盖线上章时列表显示"有未发布修改"徽标，避免重复条目
+- **自定义封面（本地图片）**：通用选择器 `coverPickerHtml/bindCoverPicker/compressImage`（上传本地图片→canvas 压缩成 300×420 JPEG data URL），接入创建新书(nbCover)/编辑书籍信息(biCover)/导入本地书(impCover)；封面存 data URL 字符串，兼容旧渐变数组（`cover()`/`parseCover()` 双兼容）。作者后台已取消上传入口（导入只在书架页，给自己看）。草稿覆盖线上章时列表显示"有未发布修改"徽标
 - 站名：**兔子**（改名 2026-12）；favicon 为"兔"字
 - **自动版本号**：`tools/version.mjs` 按内容 hash 给资源打 `?v=`（改了才变，破缓存），页面底部显示构建号，不用手动清浏览器缓存
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
@@ -101,7 +101,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：65 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：72 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
-# 期望：20 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
+# 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 ```

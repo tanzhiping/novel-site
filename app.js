@@ -13,52 +13,72 @@ if (!Object.values) Object.values = function(o){ var r=[]; for (var k in o) if (
 
 var $ = function(s) { return document.querySelector(s); };
 var esc = function(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); };
-var cover = function(b) { var c = b.cover || ['#2c4a6e','#4a8f8f']; return 'background:linear-gradient(135deg,' + c[0] + ',' + c[1] + ')'; };
-// 预设封面渐变色卡
-var COVER_PRESETS = [
-  ['#2c4a6e','#4a8f8f'], ['#5a2c3a','#9a5a72'], ['#3b2a5e','#7a4b8f'], ['#4a3b2c','#8a6d4f'],
-  ['#2c5a4a','#4a8f7a'], ['#5a3a1a','#a06f3a'], ['#2c3a5a','#5a72a0'], ['#5a4a6e','#8a6f9f'],
-  ['#1f3a4a','#3a7a8a'], ['#6a2c3a','#b05a72'], ['#3a2c5a','#6a4a9a'], ['#4a5a2c','#7a9a4a']
-];
-// 生成封面选择器 HTML；prefix 用于区分多处实例
+// 封面：字符串=data URL 本地图片；数组=旧渐变色（兼容）
+var cover = function(b) {
+  var c = b.cover;
+  if (typeof c === 'string' && c.indexOf('data:image') === 0) return 'background-image:url("' + c + '");background-size:cover;background-position:center';
+  var g = Array.isArray(c) && c.length === 2 ? c : ['#2c4a6e','#4a8f8f'];
+  return 'background:linear-gradient(135deg,' + g[0] + ',' + g[1] + ')';
+};
+// 封面选择器：上传本地图片 → canvas 压缩为 data URL；无图片则用默认渐变色
+var DEFAULT_COVER = ['#2c4a6e', '#4a8f8f'];
 function coverPickerHtml(prefix, current) {
-  var c = Array.isArray(current) && current.length === 2 ? current : COVER_PRESETS[0];
-  var html = '<div class="cover-picker" data-prefix="' + prefix + '">';
-  html += '<div class="cover-picker-preview" id="' + prefix + 'Preview" style="background:linear-gradient(135deg,' + c[0] + ',' + c[1] + ')">封面预览</div>';
-  html += '<div class="cover-swatches">' + COVER_PRESETS.map(function(p, i) {
-    return '<button type="button" class="swatch" data-i="' + i + '" style="background:linear-gradient(135deg,' + p[0] + ',' + p[1] + ')"></button>';
-  }).join('') + '</div>';
-  html += '<div class="cover-custom"><label>自定义 <input type="color" id="' + prefix + 'C1" value="' + c[0] + '"></label>' +
-    '<span>→</span><label><input type="color" id="' + prefix + 'C2" value="' + c[1] + '"></label></div>';
-  html += '</div>';
-  return html;
+  var isImg = typeof current === 'string' && current.indexOf('data:image') === 0;
+  var style = isImg ? 'background-image:url("' + current + '");background-size:cover;background-position:center'
+                    : 'background:linear-gradient(135deg,' + (Array.isArray(current) ? current[0] : DEFAULT_COVER[0]) + ',' + (Array.isArray(current) ? current[1] : DEFAULT_COVER[1]) + ')';
+  return '<div class="cover-picker" data-prefix="' + prefix + '">' +
+    '<div class="cover-picker-preview" id="' + prefix + 'Preview" style="' + style + '">点击上传封面图片</div>' +
+    '<input type="file" id="' + prefix + 'File" accept="image/*" style="display:none">' +
+    '<input type="hidden" id="' + prefix + 'Data" value="' + (isImg ? esc(current) : '') + '">' +
+    '<div class="cover-custom"><button type="button" class="btn ghost" id="' + prefix + 'Pick" style="flex:none;padding:7px 14px">选择图片</button>' +
+    '<button type="button" class="btn ghost" id="' + prefix + 'Clear" style="flex:none;padding:7px 14px">用默认封面</button>' +
+    '<span class="sub">建议竖版图，自动压缩</span></div>' +
+    '</div>';
 }
-// 绑定封面选择器事件（每次渲染表单后调用）
 function bindCoverPicker(prefix) {
-  var root = $('[data-prefix="' + prefix + '"]');
-  if (!root) return;
-  root.querySelectorAll('.swatch').forEach(function(btn) {
-    btn.onclick = function() {
-      var p = COVER_PRESETS[Number(btn.getAttribute('data-i'))];
-      var c1 = $('#' + prefix + 'C1'), c2 = $('#' + prefix + 'C2');
-      if (c1) c1.value = p[0];
-      if (c2) c2.value = p[1];
-      updateCoverPreview(prefix);
-    };
-  });
-  ['C1', 'C2'].forEach(function(k) {
-    var el = $('#' + prefix + k);
-    if (el) el.oninput = function(){ updateCoverPreview(prefix); };
-  });
-}
-function updateCoverPreview(prefix) {
+  var pick = $('#' + prefix + 'Pick'), file = $('#' + prefix + 'File'), clear = $('#' + prefix + 'Clear');
   var pv = $('#' + prefix + 'Preview');
-  var c1 = $('#' + prefix + 'C1'), c2 = $('#' + prefix + 'C2');
-  if (pv && c1 && c2) pv.style.background = 'linear-gradient(135deg,' + c1.value + ',' + c2.value + ')';
+  if (pv) pv.onclick = function(){ if (file) file.click(); };
+  if (pick) pick.onclick = function(){ if (file) file.click(); };
+  if (clear) clear.onclick = function() {
+    var data = $('#' + prefix + 'Data'); if (data) data.value = '';
+    if (pv) pv.style.cssText = 'background:linear-gradient(135deg,' + DEFAULT_COVER[0] + ',' + DEFAULT_COVER[1] + ')';
+  };
+  if (file) file.onchange = function(e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    compressImage(f, function(dataUrl) {
+      var data = $('#' + prefix + 'Data'); if (data) data.value = dataUrl;
+      if (pv) pv.style.cssText = 'background-image:url("' + dataUrl + '");background-size:cover;background-position:center';
+    });
+  };
+}
+// 把图片压缩成固定尺寸 data URL（JPEG，控制体积）
+function compressImage(file, cb) {
+  var reader = new FileReader();
+  reader.onload = function() {
+    var img = new Image();
+    img.onload = function() {
+      var maxW = 300, maxH = 420;
+      var w = img.width, h = img.height;
+      var scale = Math.min(maxW / w, maxH / h, 1);
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.round(w * scale);
+      canvas.height = Math.round(h * scale);
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#2c4a6e'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      cb(canvas.toDataURL('image/jpeg', 0.75));
+    };
+    img.onerror = function(){ alert('图片读取失败'); };
+    img.src = reader.result;
+  };
+  reader.onerror = function(){ alert('图片读取失败'); };
+  reader.readAsDataURL(file);
 }
 function readCoverPicker(prefix) {
-  var c1 = $('#' + prefix + 'C1'), c2 = $('#' + prefix + 'C2');
-  return [c1 ? c1.value : COVER_PRESETS[0][0], c2 ? c2.value : COVER_PRESETS[0][1]];
+  var data = $('#' + prefix + 'Data');
+  return data && data.value ? data.value : DEFAULT_COVER.slice();
 }
 
 // ---- 配置 ----
@@ -115,15 +135,49 @@ async function sbLoadBooks() {
     return {
       id: b.id, title: b.title, author: b.author, tags: b.tags || [], status: b.status,
       summary: b.summary,
-      cover: typeof b.cover === 'string' ? JSON.parse(b.cover) : (b.cover || ['#2c4a6e','#4a8f8f']),
+      cover: parseCover(b.cover),
       chapters: sortChapters(typeof b.chapters === 'string' ? JSON.parse(b.chapters) : (b.chapters || [])),
       owner_id: b.owner_id, owner_name: b.owner_name || ''
     };
   });
   rebuildBooks();
 }
+// 解析封面字段：data URL / JSON 字符串 / 数组
+function parseCover(c) {
+  if (typeof c === 'string') {
+    if (c.indexOf('data:image') === 0) return c;
+    try { return JSON.parse(c); } catch(e) { return DEFAULT_COVER.slice(); }
+  }
+  return c || DEFAULT_COVER.slice();
+}
+// 只把线上书 id 同步到云端（本地书 local- 留本机）
+function cloudShelfIds() { return shelfIds.filter(function(id){ return id.indexOf('local-') !== 0; }); }
 
 // ---- 认证 ----
+async function sbLoadShelf() {
+  if (!SUPA_READY || !myUid()) return;
+  try {
+    var rows = await supaFetch('/rest/v1/shelf?user_id=eq.' + encodeURIComponent(myUid()), { auth: true });
+    var cloud = rows && rows[0] ? (rows[0].book_ids || []) : [];
+    // 合并云端书架到本机（去重；保留本地书）
+    cloud.forEach(function(id){ if (shelfIds.indexOf(id) < 0) shelfIds.push(id); });
+    store.put('shelf', shelfIds);
+    // 若云端为空但本机有线上书，首次登录把本机线上书推上去
+    if (!cloud.length && cloudShelfIds().length) await sbSaveShelf();
+  } catch(e) { console.error('加载云书架失败', e); }
+}
+async function sbSaveShelf() {
+  if (!SUPA_READY || !myUid()) return;
+  var ids = cloudShelfIds();
+  try {
+    await supaFetch('/rest/v1/shelf', {
+      method: 'POST', auth: true,
+      headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ user_id: myUid(), book_ids: ids, updated_at: new Date().toISOString() })
+    });
+  } catch(e) { console.error('保存云书架失败', e); }
+}
+
 async function sbSignup(email, password) {
   return supaFetch('/auth/v1/signup', { method: 'POST', auth: false, body: JSON.stringify({ email: email, password: password }) });
 }
@@ -195,12 +249,13 @@ function renderShelf() {
   $('#shelf').style.display = list.length ? 'grid' : 'none';
 }
 function addToShelf(id) {
-  if (shelfIds.indexOf(id) < 0) { shelfIds.push(id); store.put('shelf', shelfIds); }
+  if (shelfIds.indexOf(id) < 0) { shelfIds.push(id); store.put('shelf', shelfIds); sbSaveShelf(); }
   renderShelf(); renderCity();
 }
 function removeFromShelf(id) {
   shelfIds = shelfIds.filter(function(x){ return x !== id; });
   store.put('shelf', shelfIds);
+  sbSaveShelf();
   var b = bookById(id);
   if (b && b.local) removeLocalBook(id);
   renderShelf(); renderCity();
@@ -270,14 +325,14 @@ function openBook(id) {
 }
 
 // ---- 阅读器 ----
-var state = { book: null, ch: null, para: 0 };
+var state = { book: null, ch: null, para: 0, readMode: store.get('readmode', 'scroll') };
 function openReader(bookId, chId) {
   var b = bookById(bookId);
   var c = b && b.chapters.find(function(x){ return x.id === chId; });
   if (!c) return;
   var d = drafts[bookId] && drafts[bookId][chId];
   var ch = d ? { title: d.title, body: d.body } : c;
-  state = { book: b, ch: c, para: obj(progress[bookId]).chId === chId ? val(obj(progress[bookId]).para, 0) : 0 };
+  state = { book: b, ch: c, para: obj(progress[bookId]).chId === chId ? val(obj(progress[bookId]).para, 0) : 0, readMode: store.get('readmode', 'scroll') };
   state.paras = ch.body.split('\n');
   renderSheet();
   go('reader');
@@ -290,19 +345,69 @@ function renderSheet() {
   el.scrollTop = 0;
   var ps = el.querySelectorAll('p');
   for (var i=0;i<ps.length;i++) ps[i].style.opacity = Number(ps[i].getAttribute('data-i')) <= para ? 1 : .55;
+  // 续读：从上次看到的段落继续（para>0 时滚到该段）
+  if (para > 0 && ps[para]) {
+    ps[para].scrollIntoView({ block: 'start' });
+  }
   var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; });
   $('#prog').style.width = Math.round((idx + 1) / state.book.chapters.length * 100) + '%';
   $('#prevCh').disabled = idx <= 0;
   $('#nextCh').disabled = idx >= state.book.chapters.length - 1;
+  // 模式按钮 + 底部工具条显隐
+  var mb = $('#modeBtn');
+  if (mb) mb.textContent = state.readMode === 'scroll' ? '📜' : '👆';
+  var ribbon = $('#reader .ribbon');
+  if (ribbon) ribbon.style.display = state.readMode === 'scroll' ? 'none' : 'flex';
   progress[state.book.id] = { chId: state.ch.id, para: state.para };
   store.put('progress', progress);
 }
 var pad = $('#reader .pad');
 if (pad) pad.addEventListener('click', function(e) {
+  if (state.readMode !== 'tap') return; // 滑屏模式不点屏翻页
   if (e.target.closest('.ribbon') || e.target.closest('.tools')) return;
   var r = e.currentTarget.getBoundingClientRect();
   if (e.clientX - r.left > r.width / 2) nextPara(); else prevPara();
 });
+// 滑屏连读：滚动时更新进度；滚到章末自动进入下一章
+var sheetEl = $('#sheet');
+var scrollTimer = null, atEnd = false;
+if (sheetEl) sheetEl.addEventListener('scroll', function() {
+  if (state.readMode !== 'scroll' || !state.book) return;
+  var el = sheetEl;
+  // 更新当前段落进度（取屏幕顶部可见的段）
+  var ps = el.querySelectorAll('p');
+  var top = el.getBoundingClientRect().top;
+  var cur = 0;
+  for (var i = 0; i < ps.length; i++) {
+    if (ps[i].getBoundingClientRect().top - top > 8) break;
+    cur = i;
+  }
+  if (cur !== state.para) {
+    state.para = cur;
+    progress[state.book.id] = { chId: state.ch.id, para: cur };
+    store.put('progress', progress);
+  }
+  // 章末自动下一章
+  var nearEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 40;
+  if (nearEnd) {
+    if (!atEnd) {
+      atEnd = true;
+      var idx = state.book.chapters.findIndex(function(c){ return c.id === state.ch.id; });
+      if (idx < state.book.chapters.length - 1) {
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(function(){ atEnd = false; goChapter(1); }, 400);
+      }
+    }
+  } else { atEnd = false; }
+});
+// 模式切换
+var modeBtn = $('#modeBtn');
+if (modeBtn) modeBtn.onclick = function() {
+  state.readMode = state.readMode === 'scroll' ? 'tap' : 'scroll';
+  store.put('readmode', state.readMode);
+  renderSheet();
+  alert(state.readMode === 'scroll' ? '滑屏连读：上下滑动阅读，读到章尾自动进入下一章' : '点屏翻页：点右半屏下一段、左半屏上一段');
+};
 function nextPara() {
   var ps = [].slice.call($('#sheet').querySelectorAll('p'));
   var at = ps.findIndex(function(p){ return p.getBoundingClientRect().top > 60; });
@@ -365,6 +470,7 @@ async function doLogin() {
   try {
     await sbLogin(email, pass);
     await sbLoadBooks();
+    await sbLoadShelf();
     renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
     alert('登录成功');
   } catch(e) { alert('登录失败：' + e.message); }
@@ -379,6 +485,7 @@ async function doSignup() {
       session = { access_token: d.access_token, user: d.user };
       store.put('session', session);
       await sbLoadBooks();
+      await sbLoadShelf();
       renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
       alert('注册成功，已自动登录');
     } else {
@@ -413,21 +520,13 @@ function renderAuthorBooks() {
       '<textarea id="newBookSummary" placeholder="简介：用一两句话介绍你的书，吸引读者"></textarea>' +
       '<input id="newBookTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级">' +
       '<div class="hint">标签用中文或英文逗号分隔，最多 6 个</div>' +
-      coverPickerHtml('nbCover', COVER_PRESETS[0]) +
+      coverPickerHtml('nbCover', DEFAULT_COVER) +
       '<button class="btn" id="makeBook" style="width:100%">创建</button>' +
-      '<div class="import-divider">或</div>' +
-      '<button class="btn ghost" id="importBtn" style="width:100%">📥 导入 TXT / EPUB 到书架</button>' +
-      '<div class="hint" style="text-align:center">在浏览器里自动识别章节，只加入你的书架给自己看，不发布到网站</div>' +
-      '<input type="file" id="importFile" accept=".txt,.epub,text/plain,application/epub+zip" style="display:none">' +
       '</div>' : '');
   $('#authorBooks').querySelectorAll('[data-book]').forEach(function(btn){ btn.onclick = function(){ openAuthorBook(btn.getAttribute('data-book')); }; });
   var mk = $('#makeBook');
   if (mk) mk.onclick = makeBook;
   bindCoverPicker('nbCover');
-  var imp = $('#importBtn');
-  if (imp) imp.onclick = function(){ $('#importFile').click(); };
-  var impFile = $('#importFile');
-  if (impFile) impFile.onchange = handleImportFile;
 }
 // 解析标签字符串为数组
 function parseTags(str) {
@@ -660,7 +759,7 @@ function showImportPreview() {
     '<input id="impTitle" placeholder="书名" value="' + esc(importDraft.title) + '">' +
     '<textarea id="impSummary" placeholder="简介">' + esc(importDraft.summary) + '</textarea>' +
     '<input id="impTags" placeholder="标签（逗号分隔）" value="' + esc(importDraft.tags.join(',')) + '">' +
-    coverPickerHtml('impCover', importDraft.cover || COVER_PRESETS[7]) +
+    coverPickerHtml('impCover', importDraft.cover || DEFAULT_COVER) +
     '<div class="ch-list">' + importDraft.chapters.map(function(c, i) {
       return '<div>' + (i + 1) + '. ' + esc(c.title) + ' <span class="sub">(' + c.words + ' 字)</span></div>';
     }).join('') + '</div>' +
@@ -956,7 +1055,7 @@ function boot() {
   renderShelf();
   renderCity();
   if (SUPA_READY) {
-    sbLoadBooks().then(function(){
+    sbLoadBooks().then(function(){ return sbLoadShelf(); }).then(function(){
       renderShelf(); renderCity();
       if (cur === 'author') renderAuthorBooks();
     }).catch(function(e){ console.error('加载用户书失败', e); });

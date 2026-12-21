@@ -22,6 +22,7 @@ let rows = JSON.parse(fs.readFileSync(new URL('../data/novels.json', import.meta
   owner_id: null, owner_name: '公版经典'
 }));
 const calls = [];
+let shelfRows = []; // 模拟云书架
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -65,6 +66,15 @@ await page.route(SUPA + '/**', async (route) => {
       const id = decodeURIComponent(url.split('id=eq.')[1].split('&')[0]);
       rows = rows.filter((r) => !(r.id === id && r.owner_id === UID));
       return json(204, {});
+    }
+  }
+  if (url.includes('/rest/v1/shelf')) {
+    if (method === 'GET') return json(200, shelfRows);
+    if (method === 'POST') {
+      const rec = Object.assign({}, body);
+      shelfRows = shelfRows.filter((r) => r.user_id !== rec.user_id);
+      shelfRows.push(rec);
+      return json(201, []);
     }
   }
   return json(404, { message: 'unmocked' });
@@ -121,6 +131,15 @@ t('book page shows chapters', (await page.$$eval('#toc a', (a) => a.length)) >= 
 await page.click('#toc a');
 await page.waitForTimeout(350);
 t('reader shows simplified text', (await page.textContent('#sheet')).includes('我要给阿'));
+t('scroll mode default', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode') || '"scroll"') === 'scroll'));
+t('mode button present', !!(await page.$('#modeBtn')));
+// 切到点屏模式再切回，验证状态持久化
+await page.click('#modeBtn');
+await page.waitForTimeout(150);
+t('mode toggled to tap', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode')) === 'tap'));
+await page.click('#modeBtn');
+await page.waitForTimeout(150);
+t('mode toggled back to scroll', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode')) === 'scroll'));
 await page.click('#nightBtn');
 t('night mode toggles', await page.evaluate(() => document.body.classList.contains('dark')));
 await page.click('#nightBtn');
@@ -149,14 +168,26 @@ t('login stored session', await page.evaluate(() => { var s = JSON.parse(localSt
 t('author backend shows create button when logged in', !!(await page.$('#makeBook')));
 t('nick input present when logged in', !!(await page.$('#nickInput')));
 
+// ---- 书架云同步：登录后加书同步到云端 ----
+await page.evaluate(() => location.hash = '#city');
+await page.waitForTimeout(300);
+await page.click('#cityGrid [data-add]');
+await page.waitForTimeout(400);
+t('shelf synced to cloud after login', shelfRows.length === 1 && shelfRows[0].user_id === UID && shelfRows[0].book_ids.length === 1);
+t('local ids excluded from cloud', shelfRows[0].book_ids.every((id) => id.indexOf('local-') !== 0));
+
 // ---- 创建书（含自定义简介与标签）----
+await page.evaluate(() => location.hash = '#author');
+await page.waitForTimeout(300);
 t('new book form has summary and tags inputs', !!(await page.$('#newBookSummary')) && !!(await page.$('#newBookTags')));
-t('new book form has cover picker', !!(await page.$('[data-prefix="nbCover"]')) && (await page.$$eval('[data-prefix="nbCover"] .swatch', els => els.length)) === 12);
+t('new book form has cover picker', !!(await page.$('[data-prefix="nbCover"]')) && !!(await page.$('#nbCoverFile')));
 await page.fill('#newBookTitle', '我的测试小说');
 await page.fill('#newBookSummary', '这是一本自定义的测试简介。');
 await page.fill('#newBookTags', '玄幻，热血, 升级');
-// 选第 3 个预设封面（COVER_PRESETS[2] = ['#3b2a5e','#7a4b8f']）
-await page.click('[data-prefix="nbCover"] .swatch[data-i="2"]');
+// 上传本地图片作封面（1x1 PNG）
+await page.setInputFiles('#nbCoverFile', { name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64') });
+await page.waitForTimeout(300);
+t('cover image compressed to data URL', await page.$eval('#nbCoverData', e => e.value.indexOf('data:image/jpeg') === 0));
 await page.click('#makeBook');
 await page.waitForTimeout(500);
 const created = rows.find((r) => r.title === '我的测试小说');
@@ -164,8 +195,7 @@ t('create issued POST to books', calls.some((c) => c.method === 'POST' && c.url.
 t('new book owner_id is current user', created && created.owner_id === UID);
 t('new book saved custom summary', created && created.summary === '这是一本自定义的测试简介。');
 t('new book parsed tags correctly', created && Array.isArray(created.tags) && created.tags.length === 3 && created.tags[0] === '玄幻');
-const createdCover = typeof created.cover === 'string' ? JSON.parse(created.cover) : created.cover;
-t('new book saved custom cover', createdCover && createdCover[0] === '#3b2a5e' && createdCover[1] === '#7a4b8f');
+t('new book saved custom cover', typeof created.cover === 'string' && created.cover.indexOf('data:image/jpeg') === 0);
 t('new book appears in my list', (await page.textContent('#authorBooks')).includes('我的测试小说'));
 
 // ---- 发布章节（故意乱序：第3、第1、第2章）----
@@ -256,12 +286,12 @@ await page.waitForTimeout(200);
 await page.click('#aEditInfo');
 await page.waitForTimeout(200);
 t('edit info form has cover picker', !!(await page.$('[data-prefix="biCover"]')));
-await page.click('[data-prefix="biCover"] .swatch[data-i="4"]'); // ['#2c5a4a','#4a8f7a']
+await page.setInputFiles('#biCoverFile', { name: 'cover2.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64') });
+await page.waitForTimeout(300);
 await page.click('#biSave');
 await page.waitForTimeout(500);
 const coverEdited = rows.find((r) => r.id === created.id);
-const ceCover = typeof coverEdited.cover === 'string' ? JSON.parse(coverEdited.cover) : coverEdited.cover;
-t('edit info saved new cover', ceCover && ceCover[0] === '#2c5a4a' && ceCover[1] === '#4a8f7a');
+t('edit info saved new cover', typeof coverEdited.cover === 'string' && coverEdited.cover.indexOf('data:image/jpeg') === 0);
 
 // ---- 删除已发布章节 ----
 await page.waitForTimeout(200);

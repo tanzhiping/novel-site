@@ -52,4 +52,19 @@ grant usage on schema public to anon, authenticated;
 grant select on public.books to anon, authenticated;
 grant insert, update, delete on public.books to authenticated;
 
+-- 8) 书架云同步表：每个用户一行，存他加入书架的线上书 id（本地书 local- 不同步）
+create table if not exists public.shelf (
+  user_id   uuid primary key references auth.users(id) on delete cascade,
+  book_ids  text[] not null default '{}',
+  updated_at timestamptz not null default now()
+);
+alter table public.shelf enable row level security;
+drop policy if exists "users read own shelf" on public.shelf;
+create policy "users read own shelf" on public.shelf for select using (auth.uid() = user_id);
+drop policy if exists "users insert own shelf" on public.shelf;
+create policy "users insert own shelf" on public.shelf for insert with check (auth.uid() = user_id);
+drop policy if exists "users update own shelf" on public.shelf;
+create policy "users update own shelf" on public.shelf for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update on public.shelf to authenticated;
+
 -- 完成后执行 seed.sql 导入公版书。

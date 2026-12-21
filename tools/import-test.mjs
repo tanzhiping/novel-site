@@ -26,17 +26,16 @@ await p.route(SUPA + '/**', r => {
 await p.addInitScript(() => localStorage.clear());
 await p.goto('http://127.0.0.1:5577/?imp=' + Date.now(), { waitUntil: 'load' });
 await p.waitForTimeout(400);
-await p.evaluate(() => location.hash = '#author');
+await p.evaluate(() => location.hash = '#shelf');
 await p.waitForTimeout(300);
-await p.fill('#authEmail', 'a@b.com');
-await p.fill('#authPass', 'pass123');
-await p.click('#btnSignup');
-await p.waitForTimeout(700);
-t('import button present', !!(await p.$('#importBtn')));
+t('import button present on shelf', !!(await p.$('#shelfImportBtn')));
+t('no import button in author backend', await p.evaluate(() => { location.hash = '#author'; return true; }).then(async () => { await p.waitForTimeout(200); return !(await p.$('#importBtn')); }));
+await p.evaluate(() => location.hash = '#shelf');
+await p.waitForTimeout(200);
 
 // ---- TXT 样本（内存 buffer）→ 加入书架 ----
 const txt = '第一章　开端\n这是第一章的正文内容，讲述故事的开端。\n\n第二章　奇遇\n主角遇到了一位神秘的老者。\n\n第三章　远行\n带着嘱托，主角踏上了远行的道路。';
-await p.setInputFiles('#importFile', { name: '测试小说.txt', mimeType: 'text/plain', buffer: Buffer.from(txt, 'utf8') });
+await p.setInputFiles('#shelfImportFile', { name: '测试小说.txt', mimeType: 'text/plain', buffer: Buffer.from(txt, 'utf8') });
 await p.waitForTimeout(600);
 t('TXT preview shown', await p.evaluate(() => getComputedStyle(document.querySelector('#importView')).display !== 'none'));
 t('TXT title from filename', await p.$eval('#impTitle', e => e.value === '测试小说'));
@@ -45,12 +44,13 @@ t('preview says local only', (await p.textContent('#importView')).includes('不�
 t('import preview has cover picker', !!(await p.$('[data-prefix="impCover"]')));
 await p.fill('#impSummary', '一本测试小说的简介');
 await p.fill('#impTags', '玄幻, 测试');
-await p.click('[data-prefix="impCover"] .swatch[data-i="1"]'); // ['#5a2c3a','#9a5a72']
+await p.setInputFiles('#impCoverFile', { name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64') });
+await p.waitForTimeout(300);
 await p.click('#impSaveLocal');
 await p.waitForTimeout(700);
 t('NOT published to Supabase', rows.length === 0);
 t('saved to localbooks', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').length === 1));
-t('local book saved custom cover', await p.evaluate(() => { var b = JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[0]; return b.cover && b.cover[0] === '#5a2c3a' && b.cover[1] === '#9a5a72'; }));
+t('local book saved custom cover', await p.evaluate(() => { var b = JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[0]; return typeof b.cover === 'string' && b.cover.indexOf('data:image/jpeg') === 0; }));
 t('added to shelf with local- id', await p.evaluate(() => { var s = JSON.parse(localStorage.getItem('yg-shelf') || '[]'); return s.length === 1 && s[0].indexOf('local-') === 0; }));
 t('shelf shows the book', (await p.textContent('#shelf')).includes('测试小说'));
 
@@ -60,7 +60,7 @@ await p.waitForTimeout(300);
 t('local book NOT in city', !(await p.textContent('#cityGrid')).includes('测试小说'));
 
 // ---- EPUB 样本（内存生成）→ 加入书架 ----
-await p.evaluate(() => location.hash = '#author');
+await p.evaluate(() => location.hash = '#shelf');
 await p.waitForTimeout(300);
 const zip = new JSZip();
 zip.file('mimetype', 'application/epub+zip');
@@ -69,7 +69,7 @@ zip.file('OEBPS/content.opf', '<?xml version="1.0"?><package xmlns="http://www.i
 zip.file('OEBPS/ch1.xhtml', '<html><body><h1>第一回 相遇</h1><p>EPUB第一章正文。</p></body></html>');
 zip.file('OEBPS/ch2.xhtml', '<html><body><h1>第二回 告别</h1><p>EPUB第二章正文。</p></body></html>');
 const epubBuf = await zip.generateAsync({ type: 'nodebuffer' });
-await p.setInputFiles('#importFile', { name: '测试.epub', mimeType: 'application/epub+zip', buffer: epubBuf });
+await p.setInputFiles('#shelfImportFile', { name: '测试.epub', mimeType: 'application/epub+zip', buffer: epubBuf });
 await p.waitForTimeout(700);
 t('EPUB preview shown', await p.evaluate(() => getComputedStyle(document.querySelector('#importView')).display !== 'none'));
 t('EPUB title from opf', await p.$eval('#impTitle', e => e.value === 'EPUB测试书'));

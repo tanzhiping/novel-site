@@ -100,12 +100,8 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .buildver { text-align: center; color: var(--dim); font-size: 11px; padding: 4px 0 20px; opacity: .6; }
 /* cover picker */
 .cover-picker { margin: 4px 0 10px; }
-.cover-picker-preview { height: 84px; border-radius: 10px; margin-bottom: 8px; display: flex; align-items: flex-end; padding: 8px 10px; color: #fff; font-size: 13px; font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.4); }
-.cover-swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 8px; }
-.cover-swatches .swatch { height: 30px; border-radius: 6px; border: 2px solid transparent; }
-.cover-custom { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
-.cover-custom label { display: flex; align-items: center; gap: 4px; }
-.cover-custom input[type=color] { width: 34px; height: 28px; border: 1px solid var(--line); border-radius: 6px; padding: 0; background: none; }
+.cover-picker-preview { height: 100px; border-radius: 10px; margin-bottom: 8px; display: flex; align-items: flex-end; padding: 8px 10px; color: #fff; font-size: 13px; font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.6); cursor: pointer; overflow: hidden; background-position: center; background-size: cover; }
+.cover-custom { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -140,7 +136,7 @@ h2 { font-size: 17px; margin: 0 0 10px; }
   <section class="page" id="reader">
     <div class="progress" id="prog"></div>
     <div class="tools">
-      <span id="fontDown">A－</span><span id="fontUp">A＋</span><span id="nightBtn">🌙</span>
+      <span id="modeBtn" title="切换阅读模式">📜</span><span id="fontDown">A－</span><span id="fontUp">A＋</span><span id="nightBtn">🌙</span>
     </div>
     <div class="pad">
       <div class="sheet" id="sheet"></div>
@@ -162,12 +158,12 @@ h2 { font-size: 17px; margin: 0 0 10px; }
     <div id="editor" class="editor" style="display:none"></div>
   </section>
 </div>
-<div class="buildver" id="buildVer">版本 20261221.2241-63062d32</div>
+<div class="buildver" id="buildVer">版本 20261221.2302-928ac261</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=a5902cfd77"></script>
+<script src="app.js?v=ad08343ede"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
