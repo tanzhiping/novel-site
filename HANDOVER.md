@@ -27,7 +27,7 @@ novel-site/
 ├── manifest.webmanifest  # PWA 清单（standalone 安装、图标、主题色）
 ├── sw.js                 # Service Worker（HTML network-first + 带hash静态资源 cache-first + API 不缓存）
 ├── icons/                # PWA 图标（192/512/maskable/apple-touch，"兔"字渐变）
-├── tools/smoke.mjs       # 主无头测试（90 项，mock Supabase API，手机视口）
+├── tools/smoke.mjs       # 主无头测试（91 项，mock Supabase API，手机视口）
 ├── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
 ├── tools/desk-test.mjs   # 响应式双 UI 测试（22 项，手机+桌面视口切换）
 └── tools/pwa-test.mjs    # PWA 测试（13 项，manifest/SW注册/预缓存/安装卡）
@@ -102,6 +102,7 @@ novel-site/
 13. **封面重选**：`<input type=file>` 的 onchange 处理完必须 `e.target.value=''`，否则重复选同一文件不触发 change（用户以为"上传没反应"）。
 14. **字号单位**：`style.fontSize` 必须带 `px`（如 `17+'px'`），直接赋数字浏览器忽略、字号调整静默失效。
 15. **滑屏切章卡顿/下拉刷新（终极修 2026-12）**：任何"切章时替换整章 DOM"的方案（location.hash→openReader 重建、或 switchChapter 就地 innerHTML 重建）在长章节都会卡顿。**根治用无限滚动**：相邻章预渲染进同一容器，滚动到边界前 `insertAdjacentHTML` 追加/前置章节，从不替换已有正文；当前章从顶部可见 `p` 的父 `.ch-seg[data-ch]` 判定，滚动用 rAF 节流（否则 scroll 事件里频繁查 DOM 也卡）。移动端下拉刷新：body 加 `reading` class + `.sheet` 用 `overscroll-behavior:contain`，touchmove 只在第一章顶部下拉时 `preventDefault`（`{passive:false}`）。prepend 后必须把 `scrollTop` 下移新增高度，否则视觉跳动。
+16. **自定义封面在书城不显示（已修 2026-12）**：`cover()`/`coverPickerHtml()` 拼进 HTML `style="..."` 属性时，CSS 里的 `url("data:image/...")` 用**双引号**会提前闭合 style 属性 → data URL 被截断成 `url(`。必须改用**单引号** `url('data:...')`（base64 不含单引号）。注意 `pv.style.cssText` 那种 JS 直接赋值不受影响。测试要验 DOM 里 `.cover` 的 style 含 `data:image/jpeg`，光验数据字段不够。
 
 ## 可做的下一步（按价值排序）
 
@@ -118,7 +119,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：90 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：91 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

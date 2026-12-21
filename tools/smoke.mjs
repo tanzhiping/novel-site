@@ -258,6 +258,17 @@ t('new book saved custom summary', created && created.summary === '这是一本�
 t('new book parsed tags correctly', created && Array.isArray(created.tags) && created.tags.length === 3 && created.tags[0] === '玄幻');
 t('new book saved custom cover', typeof created.cover === 'string' && created.cover.indexOf('data:image/jpeg') === 0);
 t('new book appears in my list', (await page.textContent('#authorBooks')).includes('我的测试小说'));
+// 自定义封面要在书城正确渲染（回归：CSS url() 用双引号会截断 style 属性）
+await page.evaluate(() => location.hash = '#city');
+await page.waitForTimeout(250);
+t('custom cover renders in city card', await page.evaluate(() => {
+  var card = [].find.call(document.querySelectorAll('#cityGrid .book'), function(e){ return e.querySelector('.bt').textContent === '我的测试小说'; });
+  if (!card) return false;
+  var st = card.querySelector('.cover').getAttribute('style') || '';
+  return st.indexOf('data:image/jpeg') >= 0 && st.indexOf('base64') >= 0;
+}));
+await page.evaluate(() => location.hash = '#author');
+await page.waitForTimeout(250);
 
 // ---- 发布章节（故意乱序：第3、第1、第2章）----
 await page.click('#authorBooks [data-book]');

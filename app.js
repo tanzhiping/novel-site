@@ -16,7 +16,7 @@ var esc = function(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, fun
 // 封面：字符串=data URL 本地图片；数组=旧渐变色（兼容）
 var cover = function(b) {
   var c = b.cover;
-  if (typeof c === 'string' && c.indexOf('data:image') === 0) return 'background-image:url("' + c + '");background-size:cover;background-position:center';
+  if (typeof c === 'string' && c.indexOf('data:image') === 0) return "background-image:url('" + c + "');background-size:cover;background-position:center";
   var g = Array.isArray(c) && c.length === 2 ? c : ['#2c4a6e','#4a8f8f'];
   return 'background:linear-gradient(135deg,' + g[0] + ',' + g[1] + ')';
 };
@@ -24,7 +24,7 @@ var cover = function(b) {
 var DEFAULT_COVER = ['#2c4a6e', '#4a8f8f'];
 function coverPickerHtml(prefix, current) {
   var isImg = typeof current === 'string' && current.indexOf('data:image') === 0;
-  var style = isImg ? 'background-image:url("' + current + '");background-size:cover;background-position:center'
+  var style = isImg ? "background-image:url('" + current + "');background-size:cover;background-position:center"
                     : 'background:linear-gradient(135deg,' + (Array.isArray(current) ? current[0] : DEFAULT_COVER[0]) + ',' + (Array.isArray(current) ? current[1] : DEFAULT_COVER[1]) + ')';
   return '<div class="cover-picker" data-prefix="' + prefix + '">' +
     '<div class="cover-picker-preview" id="' + prefix + 'Preview" style="' + style + '">点击上传封面图片</div>' +
