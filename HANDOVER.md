@@ -20,9 +20,11 @@ novel-site/
 ├── config.js             # Supabase 配置：URL + anon key（占位符，需填真实值才能启用用户书）
 ├── data/novels.json      # 公版书规范数据（生成 novels.js 用）
 ├── data/novels.js        # 公版书同步加载版（window.__NOVELS__）
+├── vendor/jszip.min.js   # JSZip 3.10.1（EPUB 解压用，本地化避免 CDN 依赖）
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
-└── tools/smoke.mjs       # 无头测试（55 项，mock Supabase API）
+├── tools/smoke.mjs       # 主无头测试（55 项，mock Supabase API）
+└── tools/import-test.mjs # 导入功能测试（11 项，自包含 TXT/EPUB 样本）
 ```
 
 ## 部署 / 配置（关键）
@@ -61,6 +63,7 @@ novel-site/
 - 作者后台：创建书（可填简介+标签）/ 写章存草稿 / 发布 / **编辑已发布章节**（点"改"加载线上内容，保存修改直接覆盖该章，不新增不删除）/ 编辑书籍信息（书名/简介/标签/状态）/ 下架整本，全部服务端校验 owner
 - 章节按序排列：`chapterNo(title)` 提取"第N章"（支持中文/阿拉伯数字，如第十二章/第 12 章），`sortChapters()` 排序；作者列表、读者目录、存储数组都按序（无章节号的置后）
 - 站名：**兔子**（改名 2026-12）；favicon 为"兔"字
+- **文件导入**：作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再发布；识别不到章节则整本当一章。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
 ## 常见坑（都踩过）
 
@@ -71,9 +74,10 @@ novel-site/
 5. 浏览器测试要 `--viewport` + `hasTouch`；playwright-core 是 CJS：`import pkg from ...; const {chromium}=pkg`。
 6. Supabase REST：GET/PATCH/DELETE 走 `/rest/v1/books`（`id=eq.<id>`），写要带 `apikey` + `Bearer <access_token>`，加 `Prefer: return=representation` 拿返回体。
 7. 公版书同时在静态 novels.js 和 Supabase seed 里 → 前端 `sbLoadBooks()` 必须过滤 `owner_id` 为空的，否则书城重复显示。
-9. 书卡按钮（加入/移出书架）在 `<a class="book">` 内部，用事件委托 + `e.preventDefault()` 阻止触发跳转；`bookCard(b, mode)` mode='shelf'/'city' 区分按钮文案。
-10. 从书页/书城返回 `#author` 时 openAuthor 必须重置 `#authorBooks` 显示、`#authorChapters`/`#editor` 隐藏，否则停在章节列表视图。
 8. 生成 novels.js：`node -e "const b=require('./data/novels.json');require('fs').writeFileSync('data/novels.js','window.__NOVELS__ = '+JSON.stringify(b,null,2)+';')"`。
+9. 书卡按钮（加入/移出书架）在 `<a class="book">` 内部，用事件委托 + `e.preventDefault()` 阻止触发跳转；`bookCard(b, mode)` mode='shelf'/'city' 区分按钮文案。
+10. 从书页/书城返回 `#author` 时 openAuthor 必须重置 `#authorBooks` 显示、`#authorChapters`/`#editor`/`#importView` 隐藏，否则停在旧视图。
+11. 文件导入：TXT 章节标题正则 `chapterHeading()` 要求独占行且长度≤40，避免误判正文；EPUB 用 JSZip 读 `META-INF/container.xml`→OPF→spine 顺序，路径相对 OPF 目录（decodeURIComponent）；`setInputFiles` 支持内存 buffer 便于自包含测试。
 
 ## 可做的下一步（按价值排序）
 
@@ -91,4 +95,6 @@ novel-site/
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
 # 期望：55 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+CHROME=/usr/bin/chromium node tools/import-test.mjs
+# 期望：11 项 PASS，errors: none（TXT/EPUB 导入分章→预览→发布，自包含样本）
 ```

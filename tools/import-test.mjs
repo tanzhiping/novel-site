@@ -1,0 +1,75 @@
+// Smoke for TXT/EPUB import: 分章 → 预览 → 发布。自包含（样本在内存里生成，不落盘）。
+import pkg from '../node_modules/playwright-core/index.js';
+import JSZip from '../vendor/jszip.min.js';
+const { chromium } = pkg;
+const b = await chromium.launch({ executablePath: process.env.CHROME });
+const p = await b.newPage({ viewport: { width: 390, height: 844 } });
+const errs = [];
+p.on('pageerror', e => errs.push(e.message));
+p.on('dialog', d => d.dismiss());
+const t = (n, c) => console.log((c ? 'PASS' : 'FAIL') + '  ' + n);
+
+const SUPA = 'https://test.supabase.co', UID = 'u-1', TOKEN = 'jwt-1';
+let rows = [];
+await p.route('**/config.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: `window.__SUPA_URL__='${SUPA}';window.__SUPA_ANON__='anon';` }));
+await p.route(SUPA + '/**', r => {
+  const u = r.request().url(), m = r.request().method();
+  const json = (s, o) => r.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(o) });
+  if (u.includes('/auth/v1/signup') || u.includes('/auth/v1/token')) return json(200, { access_token: TOKEN, user: { id: UID, email: 'a@b.com' } });
+  if (u.includes('/auth/v1/logout')) return json(204, {});
+  if (u.includes('/rest/v1/books')) {
+    if (m === 'GET') return json(200, rows);
+    if (m === 'POST') { const rec = JSON.parse(r.request().postData()); rows.push(rec); return json(201, [rec]); }
+  }
+  return json(404, { message: 'no' });
+});
+await p.addInitScript(() => localStorage.clear());
+await p.goto('http://127.0.0.1:5577/?imp=' + Date.now(), { waitUntil: 'load' });
+await p.waitForTimeout(400);
+await p.evaluate(() => location.hash = '#author');
+await p.waitForTimeout(300);
+await p.fill('#authEmail', 'a@b.com');
+await p.fill('#authPass', 'pass123');
+await p.click('#btnSignup');
+await p.waitForTimeout(700);
+t('import button present', !!(await p.$('#importBtn')));
+
+// ---- TXT 样本（内存 buffer）----
+const txt = '第一章　开端\n这是第一章的正文内容，讲述故事的开端。\n\n第二章　奇遇\n主角遇到了一位神秘的老者。\n\n第三章　远行\n带着嘱托，主角踏上了远行的道路。';
+await p.setInputFiles('#importFile', { name: '测试小说.txt', mimeType: 'text/plain', buffer: Buffer.from(txt, 'utf8') });
+await p.waitForTimeout(600);
+t('TXT preview shown', await p.evaluate(() => getComputedStyle(document.querySelector('#importView')).display !== 'none'));
+t('TXT title from filename', await p.$eval('#impTitle', e => e.value === '测试小说'));
+t('TXT detected 3 chapters', (await p.$$eval('.import-preview .ch-list div', els => els.length)) === 3);
+await p.fill('#impSummary', '一本测试小说的简介');
+await p.fill('#impTags', '玄幻, 测试');
+await p.click('#impPublish');
+await p.waitForTimeout(700);
+const book1 = rows.find(r => r.title === '测试小说');
+t('TXT book published with 3 chapters', !!book1 && book1.chapters.length === 3);
+t('TXT summary/tags saved', !!book1 && book1.summary === '一本测试小说的简介' && book1.tags[0] === '玄幻');
+
+// ---- EPUB 样本（内存生成）----
+await p.evaluate(() => location.hash = '#author');
+await p.waitForTimeout(300);
+const zip = new JSZip();
+zip.file('mimetype', 'application/epub+zip');
+zip.file('META-INF/container.xml', '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
+zip.file('OEBPS/content.opf', '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>EPUB测试书</dc:title><dc:description>测试简介。</dc:description></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>');
+zip.file('OEBPS/ch1.xhtml', '<html><body><h1>第一回 相遇</h1><p>EPUB第一章正文。</p></body></html>');
+zip.file('OEBPS/ch2.xhtml', '<html><body><h1>第二回 告别</h1><p>EPUB第二章正文。</p></body></html>');
+const epubBuf = await zip.generateAsync({ type: 'nodebuffer' });
+await p.setInputFiles('#importFile', { name: '测试.epub', mimeType: 'application/epub+zip', buffer: epubBuf });
+await p.waitForTimeout(700);
+t('EPUB preview shown', await p.evaluate(() => getComputedStyle(document.querySelector('#importView')).display !== 'none'));
+t('EPUB title from opf', await p.$eval('#impTitle', e => e.value === 'EPUB测试书'));
+t('EPUB detected 2 chapters', (await p.$$eval('.import-preview .ch-list div', els => els.length)) === 2);
+await p.click('#impPublish');
+await p.waitForTimeout(700);
+const book2 = rows.find(r => r.title === 'EPUB测试书');
+t('EPUB book published with 2 chapters', !!book2 && book2.chapters.length === 2);
+t('EPUB body extracted', !!book2 && book2.chapters[0].body.includes('EPUB第一章正文'));
+
+console.log('errors:', errs.length ? errs : 'none');
+await b.close();
+process.exit(errs.length ? 1 : 0);

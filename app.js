@@ -356,10 +356,19 @@ function renderAuthorBooks() {
       '<textarea id="newBookSummary" placeholder="简介：用一两句话介绍你的书，吸引读者"></textarea>' +
       '<input id="newBookTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级">' +
       '<div class="hint">标签用中文或英文逗号分隔，最多 6 个</div>' +
-      '<button class="btn" id="makeBook" style="width:100%">创建</button></div>' : '');
+      '<button class="btn" id="makeBook" style="width:100%">创建</button>' +
+      '<div class="import-divider">或</div>' +
+      '<button class="btn ghost" id="importBtn" style="width:100%">📥 导入 TXT / EPUB 文件</button>' +
+      '<div class="hint" style="text-align:center">上传后在浏览器里自动识别章节，可预览修改后再发布</div>' +
+      '<input type="file" id="importFile" accept=".txt,.epub,text/plain,application/epub+zip" style="display:none">' +
+      '</div>' : '');
   $('#authorBooks').querySelectorAll('[data-book]').forEach(function(btn){ btn.onclick = function(){ openAuthorBook(btn.getAttribute('data-book')); }; });
   var mk = $('#makeBook');
   if (mk) mk.onclick = makeBook;
+  var imp = $('#importBtn');
+  if (imp) imp.onclick = function(){ $('#importFile').click(); };
+  var impFile = $('#importFile');
+  if (impFile) impFile.onchange = handleImportFile;
 }
 // 解析标签字符串为数组
 function parseTags(str) {
@@ -394,6 +403,245 @@ function sortChapters(list) {
     return a.i - b.i;
   }).map(function(x){ return x.c; });
 }
+// ---- 文件导入：章节识别 ----
+// 判断一行是否是章节标题（独占行、较短、以章节记号开头）
+function chapterHeading(line) {
+  var s = String(line || '').trim();
+  if (!s || s.length > 40) return null;
+  // 第X章/回/节/卷/部/篇/集，中文或阿拉伯数字，后面可有标题文字（限常见字符）
+  if (/^第\s*[0-9零〇一二三四五六七八九十百千]+\s*[章回节卷部篇集]/.test(s)) return s;
+  // Chapter N / CHAPTER 一
+  if (/^chapter\s+[0-9零〇一二三四五六七八九十百千]+/i.test(s)) return s;
+  // 行首编号：1. 标题 / 001 标题 / 1、标题 / 1 标题
+  if (/^\d{1,4}\s*[.．、)）]\s*\S/.test(s)) return s;
+  return null;
+}
+// 把正文行数组切成章节；识别不到标题则整本当一章
+function chaptersFromLines(lines, fallbackTitle) {
+  var chapters = [];
+  var curTitle = null, curLines = [], found = false;
+  function flush() {
+    var body = curLines.join('\n').replace(/^\s+|\s+$/g, '');
+    if (body) {
+      chapters.push({
+        title: curTitle || ('第 ' + (chapters.length + 1) + ' 章'),
+        body: body,
+        words: body.replace(/\s/g, '').length,
+        draft: false
+      });
+    }
+    curLines = [];
+  }
+  for (var i = 0; i < lines.length; i++) {
+    var h = chapterHeading(lines[i]);
+    if (h) { flush(); curTitle = h.trim(); found = true; }
+    else curLines.push(lines[i]);
+  }
+  flush();
+  if (!found) {
+    // 整本当一章
+    var all = lines.join('\n').replace(/^\s+|\s+$/g, '');
+    chapters = all ? [{ title: fallbackTitle || '第 1 章', body: all, words: all.replace(/\s/g, '').length, draft: false }] : [];
+  }
+  return chapters;
+}
+// 从 TXT 文本解析章节；返回 {title, summary, chapters}
+function parseTxt(text, filename) {
+  var clean = String(text || '').replace(/^\uFEFF/, ''); // 去 BOM
+  var lines = clean.split(/\r?\n/);
+  var chapters = chaptersFromLines(lines, null);
+  // 书名：优先文件名（去扩展名和常见后缀），否则正文首个短行
+  var title = String(filename || '').replace(/\.(txt|text)$/i, '').replace(/[_\-](完本|完结|全集|全本)$/g, '').trim();
+  if (!title) {
+    for (var i = 0; i < lines.length && i < 15; i++) {
+      var s = lines[i].trim();
+      if (s && s.length <= 20 && !chapterHeading(s)) { title = s; break; }
+    }
+  }
+  title = title || '导入的小说';
+  // 简介：正文开头一段（非章节标题、非空），最多 120 字
+  var summary = '';
+  for (var j = 0; j < lines.length && j < 30; j++) {
+    var t = lines[j].trim();
+    if (t.length >= 15 && !chapterHeading(t)) { summary = t.slice(0, 120); break; }
+  }
+  return { title: title, summary: summary, chapters: chapters };
+}
+// 从 EPUB 文件解析章节（返回 Promise）
+async function parseEpub(file) {
+  if (typeof JSZip === 'undefined') throw new Error('EPUB 解压组件未加载');
+  var zip = await JSZip.loadAsync(file);
+  function findFile(regex) {
+    var keys = Object.keys(zip.files);
+    for (var i = 0; i < keys.length; i++) if (regex.test(keys[i])) return keys[i];
+    return null;
+  }
+  // 找 OPF
+  var containerName = findFile(/META-INF\/container\.xml$/i);
+  var opfName = null;
+  if (containerName) {
+    var container = await zip.file(containerName).async('string');
+    var m = container.match(/full-path=["']([^"']+\.opf)["']/i);
+    if (m) opfName = m[1];
+  }
+  if (!opfName) opfName = findFile(/\.opf$/i);
+  if (!opfName) throw new Error('EPUB 缺少目录文件（opf），无法解析');
+  var opf = await zip.file(opfName).async('string');
+  // 书名 / 简介
+  var titleM = opf.match(/<dc:title[^>]*>([\s\S]*?)<\/dc:title>/i);
+  var title = titleM ? titleM[1].replace(/<[^>]+>/g, '').trim() : (String(file.name || '').replace(/\.epub$/i, '') || '导入的小说');
+  var descM = opf.match(/<dc:description[^>]*>([\s\S]*?)<\/dc:description>/i);
+  var summary = descM ? descM[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  // manifest: id -> href
+  var manifest = {};
+  var manifestM = opf.match(/<manifest[\s\S]*?<\/manifest>/i);
+  if (manifestM) {
+    var re = /<item[^>]*id=["']([^"']+)["'][^>]*href=["']([^"']+)["'][^>]*>/gi;
+    var mm;
+    while ((mm = re.exec(manifestM[0]))) manifest[mm[1]] = mm[2];
+  }
+  // spine 顺序
+  var spine = [];
+  var spineM = opf.match(/<spine[\s\S]*?<\/spine>/i);
+  if (spineM) {
+    var re2 = /<itemref[^>]*idref=["']([^"']+)["']/gi;
+    var m2;
+    while ((m2 = re2.exec(spineM[0]))) if (manifest[m2[1]]) spine.push(manifest[m2[1]]);
+  }
+  if (!spine.length) {
+    // 没有 spine：取所有 html/xhtml
+    Object.keys(manifest).forEach(function(id){ if (/\.(x?html|htm)$/i.test(manifest[id])) spine.push(manifest[id]); });
+  }
+  var baseDir = opfName.replace(/[^/]*$/, '');
+  function resolvePath(href) {
+    try { return decodeURIComponent(baseDir + href.replace(/^\.\//, '')); }
+    catch(e) { return baseDir + href; }
+  }
+  var chapters = [];
+  for (var i = 0; i < spine.length; i++) {
+    var name = resolvePath(spine[i]);
+    var zipFile = zip.file(name);
+    if (!zipFile) continue;
+    var html = await zipFile.async('string');
+    // 去掉 script/style
+    html = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '');
+    // 标题：h1/h2/title
+    var hM = html.match(/<(h1|h2|title)[^>]*>([\s\S]*?)<\/\1>/i);
+    var chTitle = hM ? hM[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : '';
+    // 正文：把 p/div/br 转成换行，再去标签
+    var bodyHtml = html.replace(/<\/?(p|div|br|h[1-6]|li)[^>]*>/gi, '\n');
+    var body = bodyHtml.replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&#39;/g, "'").replace(/&quot;/g, '"')
+      .split('\n').map(function(x){ return x.trim(); }).filter(Boolean).join('\n').trim();
+    if (!body) continue;
+    chapters.push({
+      title: chTitle || ('第 ' + (chapters.length + 1) + ' 章'),
+      body: body,
+      words: body.replace(/\s/g, '').length,
+      draft: false
+    });
+  }
+  return { title: title, summary: summary, chapters: chapters };
+}
+
+// ---- 导入预览与发布 ----
+var importDraft = null;
+async function handleImportFile(e) {
+  var file = e.target.files && e.target.files[0];
+  e.target.value = ''; // 允许重复选同一文件
+  if (!file) return;
+  if (!requireLogin()) return;
+  var name = file.name || '';
+  var isEpub = /\.epub$/i.test(name);
+  var isTxt = /\.txt$/i.test(name);
+  if (!isEpub && !isTxt) return alert('仅支持 .txt 或 .epub 文件');
+  var btn = $('#importBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '解析中…'; }
+  try {
+    var parsed;
+    if (isEpub) parsed = await parseEpub(file);
+    else {
+      var text = await readFileAsText(file);
+      parsed = parseTxt(text, name);
+    }
+    if (!parsed.chapters.length) throw new Error('没有解析到任何章节内容');
+    importDraft = {
+      title: parsed.title || '导入的小说',
+      summary: parsed.summary || '',
+      tags: ['原创'],
+      chapters: parsed.chapters
+    };
+    showImportPreview();
+  } catch(err) {
+    alert('解析失败：' + err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '📥 导入 TXT / EPUB 文件'; }
+  }
+}
+function readFileAsText(file) {
+  return new Promise(function(resolve, reject) {
+    var reader = new FileReader();
+    reader.onload = function(){ resolve(reader.result); };
+    reader.onerror = function(){ reject(new Error('文件读取失败')); };
+    var enc = 'UTF-8';
+    reader.readAsText(file, enc);
+  });
+}
+function showImportPreview() {
+  $('#authorBooks').style.display = 'none';
+  $('#authorChapters').style.display = 'none';
+  $('#editor').style.display = 'none';
+  var v = $('#importView');
+  v.style.display = 'block';
+  var totalWords = importDraft.chapters.reduce(function(s, c){ return s + c.words; }, 0);
+  v.innerHTML = '<div class="import-preview">' +
+    '<h2>导入预览</h2>' +
+    '<p class="sub">已识别 ' + importDraft.chapters.length + ' 章 · 共 ' + totalWords + ' 字。确认无误后发布上线。</p>' +
+    '<input id="impTitle" placeholder="书名" value="' + esc(importDraft.title) + '">' +
+    '<textarea id="impSummary" placeholder="简介">' + esc(importDraft.summary) + '</textarea>' +
+    '<input id="impTags" placeholder="标签（逗号分隔）" value="' + esc(importDraft.tags.join(',')) + '">' +
+    '<div class="ch-list">' + importDraft.chapters.map(function(c, i) {
+      return '<div>' + (i + 1) + '. ' + esc(c.title) + ' <span class="sub">(' + c.words + ' 字)</span></div>';
+    }).join('') + '</div>' +
+    '<div class="bar"><button class="btn ghost" id="impCancel">取消</button>' +
+    '<button class="btn" id="impPublish">确认发布</button></div>' +
+    '<p class="pub-note">发布后所有人可在书城看到这本书。识别不准可在上方修改书名/简介/标签。</p>' +
+    '</div>';
+  $('#impSummary').style.height = '80px';
+  $('#impCancel').onclick = closeImportPreview;
+  $('#impPublish').onclick = publishImportedBook;
+}
+function closeImportPreview() {
+  $('#importView').style.display = 'none';
+  $('#authorBooks').style.display = 'block';
+  importDraft = null;
+}
+async function publishImportedBook() {
+  if (!requireLogin()) return;
+  importDraft.title = $('#impTitle').value.trim() || '导入的小说';
+  importDraft.summary = $('#impSummary').value.trim();
+  importDraft.tags = parseTags($('#impTags').value);
+  if (!importDraft.tags.length) importDraft.tags = ['原创'];
+  var btn = $('#impPublish'); btn.disabled = true; btn.textContent = '发布中…';
+  var book = {
+    id: 'b' + Date.now(), title: importDraft.title, author: displayName(), tags: importDraft.tags,
+    status: '连载中', summary: importDraft.summary || '（暂无简介）',
+    cover: ['#2c4a6e', '#4a8f8f'], chapters: importDraft.chapters,
+    owner_id: myUid(), owner_name: displayName()
+  };
+  try {
+    await supaFetch('/rest/v1/books', { method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(book) });
+    await sbLoadBooks();
+    alert('《' + book.title + '》已导入并发布上线！共 ' + book.chapters.length + ' 章。');
+    closeImportPreview();
+    renderAuthorBooks(); renderShelf(); renderCity();
+  } catch(e) {
+    btn.disabled = false; btn.textContent = '确认发布';
+    alert('发布失败：' + e.message);
+  }
+}
+
 async function makeBook() {
   if (!requireLogin()) return;
   var title = $('#newBookTitle').value.trim();
@@ -581,6 +829,7 @@ function openAuthor() {
   $('#authorBooks').style.display = 'block';
   $('#authorChapters').style.display = 'none';
   $('#editor').style.display = 'none';
+  if ($('#importView')) $('#importView').style.display = 'none';
   renderAuthUI();
   renderAuthorBooks();
 }
