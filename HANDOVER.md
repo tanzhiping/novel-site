@@ -15,7 +15,7 @@
 
 ```
 novel-site/
-├── index.html            # 全部 UI（响应式双布局：手机移动式 + 桌面高端式；原生 CSS 暗色模式）
+├── index.html            # 全部 UI（响应式双布局：手机移动式 + 桌面高端式；原生 CSS 暗色模式；PWA 安装卡）
 ├── app.js                # 全部逻辑（ES5 兼容写法；Supabase Auth + REST；hash 路由）
 ├── config.js             # Supabase 配置：URL + anon key（占位符，需填真实值才能启用用户书）
 ├── data/novels.json      # 公版书规范数据（生成 novels.js 用）
@@ -24,9 +24,13 @@ novel-site/
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
+├── manifest.webmanifest  # PWA 清单（standalone 安装、图标、主题色）
+├── sw.js                 # Service Worker（HTML network-first + 带hash静态资源 cache-first + API 不缓存）
+├── icons/                # PWA 图标（192/512/maskable/apple-touch，"兔"字渐变）
 ├── tools/smoke.mjs       # 主无头测试（90 项，mock Supabase API，手机视口）
 ├── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
-└── tools/desk-test.mjs   # 响应式双 UI 测试（22 项，手机+桌面视口切换）
+├── tools/desk-test.mjs   # 响应式双 UI 测试（22 项，手机+桌面视口切换）
+└── tools/pwa-test.mjs    # PWA 测试（13 项，manifest/SW注册/预缓存/安装卡）
 ```
 
 ## 部署 / 配置（关键）
@@ -78,6 +82,7 @@ novel-site/
 - 站名：**兔子**（改名 2026-12）；favicon 为"兔"字
 - **响应式双 UI（2026-12）**：同一套 DOM，用 `@media (min-width:900px)` 切换布局。手机端：移动式（顶部 simple bar + 3列网格 + 底部功能卡）；桌面端：高端布局——顶部 sticky 导航（logo/书架·书城·作者中心/搜索/用户区 `renderDeskUser()`）、hero 渐变横幅+统计、书网格 5 列+卡片 hover、书页两栏、阅读器正文居中(max820)+右侧 380 抽屉面板（阅读时隐藏顶部导航、面板打开正文左移让位）、作者后台两栏。新增元素：`#deskHeader/.desk-nav/#deskSearch/#deskUser`、`.desk-hero`、`.mob-only`、`.desk-crumb`。**坑**：桌面端给 `.page` 设 `display:grid` 会覆盖 `.page{display:none}` 导致所有页同时显示——必须写成 `#p-author.on{display:grid}`。测试 `tools/desk-test.mjs` 覆盖两套视口
 - **自动版本号**：`tools/version.mjs` 按内容 hash 给资源打 `?v=`（改了才变，破缓存），页面底部显示构建号，不用手动清浏览器缓存
+- **PWA 套壳 APP（2026-12）**：`manifest.webmanifest`（standalone/主题色#c0453a/图标）+ `sw.js` + `icons/`。手机浏览器打开后点书架页「装到桌面，秒开看书」卡→安装（iOS 引导「分享→添加到主屏幕」），装后独立图标、全屏无地址栏、秒开、已缓存公版书可离线读。**SW 缓存策略与自动版本号配合**：HTML 走 network-first（总能拿最新版本），带 `?v=` 的静态资源走 cache-first（hash 变 URL 变天然破缓存），Supabase REST/Auth 与跨域一律不缓存；install 时解析首页 HTML 预缓存带 hash 资源；activate 清理旧 cache。自检脚本照常。测试 `tools/pwa-test.mjs`
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
 ## 常见坑（都踩过）
@@ -105,7 +110,7 @@ novel-site/
 3. 写作工具增强：字数统计实时、草稿导出整本（章节排序已完成）
 4. 读者侧：书签/批注、最近阅读、字号/行距记忆
 5. 首页改成发现页（分类、榜单感）
-6. PWA 化（manifest + sw，大文件别缓存）
+6. ~~PWA 化~~ **已完成**（2026-12）：manifest + sw + 图标，装到桌面秒开、离线可读公版书；SW 缓存策略与自动版本号 hash 配合，API 不缓存
 7. 邮箱验证流程 / 找回密码 UI
 
 ## 测试
@@ -118,4 +123,6 @@ CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs
 # 期望：22 项 PASS，errors: none（手机390/桌面1280视口切换，验证两套布局）
+CHROME=/usr/bin/chromium node tools/pwa-test.mjs
+# 期望：13 项 PASS，errors: none（manifest/SW注册/预缓存/安装卡；需 http 本地服务）
 ```
