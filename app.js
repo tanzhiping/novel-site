@@ -10,6 +10,64 @@ const store = {
 const drafts = store.get('drafts', {}); // { bookId: { chId: {title, body, draft} } }
 const progress = store.get('progress', {}); // { bookId: { chId, para } }
 
+// ---- auto-publish config ----
+// Token lives only in this browser's localStorage — it is never written into the site source.
+// A classic PAT with repo scope (or fine-grained Contents:read/write on this repo) works.
+const REPO = 'tanzhiping/novel-site';
+const DATA_API = `https://api.github.com/repos/${REPO}/contents/data/novels.json`;
+const token = () => (store.get('token', '') || '').trim();
+
+// Merge a published patch into a books array. Returns a new array; never mutates input.
+function mergePatch(books, published) {
+  const out = JSON.parse(JSON.stringify(books));
+  for (const [bookId, chapters] of Object.entries(published || {})) {
+    let book = out.find((b) => b.id === bookId);
+    if (!book) continue; // new books are created locally only; publish focuses on chapters
+    for (const [chId, ch] of Object.entries(chapters)) {
+      const entry = { id: chId, title: ch.title, words: ch.words, draft: false, body: ch.body };
+      const i = book.chapters.findIndex((c) => c.id === chId);
+      if (i >= 0) book.chapters[i] = { ...book.chapters[i], ...entry };
+      else book.chapters.push(entry);
+    }
+  }
+  return out;
+}
+
+// Publish straight to the repo via the Contents API. Throws on error so caller can fall back.
+async function publishOnline(patch) {
+  const tok = token();
+  if (!tok) throw Object.assign(new Error('未配置 token'), { code: 'no-token' });
+  const headers = { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' };
+  const cur = await fetch(DATA_API, { headers }).then((r) => {
+    if (!r.ok) throw new Error('读取线上书库失败 (HTTP ' + r.status + ')');
+    return r.json();
+  });
+  const merged = mergePatch(BOOKS, patch.published);
+  const content = btoa(unescape(encodeURIComponent(JSON.stringify(merged, null, 2) + '\n')));
+  const titles = Object.values(patch.published || {}).flatMap((cs) => Object.values(cs).map((c) => c.title));
+  const message = '发布章节：' + (titles[0] || '新章节') + (titles.length > 1 ? ` 等 ${titles.length} 章` : '');
+  const res = await fetch(DATA_API, {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, content, sha: cur.sha, branch: 'main' }),
+  });
+  if (!res.ok) {
+    const info = await res.json().catch(() => ({}));
+    throw new Error('提交失败 (HTTP ' + res.status + ')' + (info.message ? '：' + info.message : ''));
+  }
+  // reflect the published chapters in the local in-memory books so drafts stop showing as drafts
+  BOOKS.splice(0, BOOKS.length, ...merged);
+  return true;
+}
+
+function downloadPatch(patch) {
+  const blob = new Blob([JSON.stringify(patch)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'novels-patch.json';
+  a.click();
+}
+
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cover = (b) => `background:linear-gradient(135deg, ${b.cover[0]}, ${b.cover[1]})`;
 const bookById = (id) => BOOKS.find((b) => b.id === id);
@@ -202,7 +260,7 @@ function editChapter(chId) {
       <button class="btn" id="chSave">存草稿</button>
       <button class="btn" id="chPublish">发布</button>
     </div>
-    <p class="pub-note">发布会把这一章打包成数据文件（novels-patch.json）下载——把它发给我，我合并进站点，线上读者就看到新章节了。存草稿只留在本机。</p>`;
+    <p class="pub-note">发布：若已在作者后台配置 GitHub token，会直接提交到线上（1–2 分钟生效）；未配置则下载 novels-patch.json 作为兜底。存草稿只留在本机。</p>`;
   $('#chCancel').onclick = () => { $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); };
   $('#chSave').onclick = () => saveChapter(true);
   $('#chPublish').onclick = () => saveChapter(false);
@@ -215,15 +273,27 @@ function saveChapter(draft) {
   const id = editingId ?? ('ch' + Date.now());
   drafts[aBook.id][id] = { title, body, draft };
   store.put('drafts', drafts);
-  // publish: hand the chapter over as a data file
+  // publish: try auto-publish first, fall back to downloading the patch
   if (!draft) {
     const patch = { published: { [aBook.id]: { [id]: { title, body, words: body.length, draft: false } } } };
-    const blob = new Blob([JSON.stringify(patch)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'novels-patch.json';
-    a.click();
-    alert('已生成 novels-patch.json 并下载——发给我，合并后线上读者即可看到');
+    const pubBtn = $('#chPublish');
+    if (pubBtn) { pubBtn.disabled = true; pubBtn.textContent = '发布中…'; }
+    publishOnline(patch).then(() => {
+      alert('已发布上线！稍等 1–2 分钟，线上读者即可看到新章节。');
+      // 清掉本机已发布的草稿，避免重复显示
+      if (drafts[aBook.id]) { delete drafts[aBook.id][id]; store.put('drafts', drafts); }
+      $('#editor').style.display = 'none';
+      $('#authorChapters').style.display = 'block';
+      renderAuthorChapters();
+    }).catch((e) => {
+      if (pubBtn) { pubBtn.disabled = false; pubBtn.textContent = '发布'; }
+      downloadPatch(patch);
+      const hint = e.code === 'no-token'
+        ? '尚未配置 GitHub token，已下载 novels-patch.json 作为兜底。可到作者后台顶部填入 token 后重试，或把文件发给我手动合并。'
+        : '自动发布失败（' + e.message + '），已下载 novels-patch.json 作为兜底——可发给我手动合并。';
+      alert(hint);
+    });
+    return; // keep editor visible until the async result arrives
   } else {
     alert('草稿已存（本机）');
   }
@@ -231,7 +301,28 @@ function saveChapter(draft) {
   $('#authorChapters').style.display = 'block';
   renderAuthorChapters();
 }
-function openAuthor() { go('author'); renderAuthorBooks(); }
+function openAuthor() {
+  go('author');
+  // 回填已保存的 token（只显示是否配置，不回显明文到页面文本）
+  const gh = $('#ghToken');
+  if (gh) gh.value = token();
+  const hint = $('#tokenHint');
+  if (hint) {
+    hint.textContent = token()
+      ? '✓ 已在本机保存 token，点「发布」将自动提交到线上。留空并保存可清除。'
+      : '自动发布需填一个 GitHub token（classic 勾 repo，或 fine-grained 给本仓库 Contents 读写）。只存在这台设备，不会写进网站源码。';
+    hint.classList.toggle('ok', !!token());
+  }
+  const save = $('#saveToken');
+  if (save) save.onclick = () => {
+    store.put('token', gh.value.trim());
+    const ok = !!token();
+    hint.textContent = ok ? '✓ 已保存 token，点「发布」将自动提交到线上。' : '已清除 token，发布会回到下载 patch 文件的方式。';
+    hint.classList.toggle('ok', ok);
+    alert(ok ? 'token 已保存到本机' : 'token 已清除');
+  };
+  renderAuthorBooks();
+}
 
 // boot
 renderShelf();
