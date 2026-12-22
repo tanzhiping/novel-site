@@ -1664,14 +1664,15 @@ function renderNotifications(rows) {
   bindNotifyItems(box);
 }
 async function loadNotifications() {
-  if (!SUPA_READY || !me()) { updateBellBadge(0); return; }
+  if (!SUPA_READY || !me()) { updateBellBadge(0); return []; }
   try {
     try { await supaFetch('/rest/v1/rpc/cleanup_old_notifications', { method:'POST', auth:true, body: JSON.stringify({}) }); } catch(e){}
     var rows = await supaFetch('/rest/v1/notifications?select=*&order=created_at.desc&limit=50', { auth: true });
     var unread = (rows || []).filter(function(n){ return !n.is_read; }).length;
     updateBellBadge(unread);
     renderNotifications(rows || []);
-  } catch(e) { updateBellBadge(0); }
+    return rows || [];
+  } catch(e) { updateBellBadge(0); return []; }
 }
 function updateBellBadge(n) {
   ['bellBadge','bellBadgeDesk'].forEach(function(id){
@@ -1687,12 +1688,23 @@ function goLink(link) {
 }
 async function openNotify() {
   $('#notifyMask').style.display = 'block'; $('#notifyBox').style.display = 'flex';
-  // 打开即把新通知全部标为已读（记录 read_at），角标清零
   if (SUPA_READY && me()) {
-    try { await supaFetch('/rest/v1/rpc/mark_all_notifications_read', { method:'POST', auth:true, body: JSON.stringify({}) }); } catch(e){}
-    updateBellBadge(0);
+    var uid = myUid();
+    // 延迟一次打开再标已读：本次先把「上次打开时看到的未读」标为已读
+    var seen = store.get('notify-seen-' + uid, []);
+    store.put('notify-seen-' + uid, []);
+    if (Array.isArray(seen) && seen.length) {
+      await Promise.all(seen.map(function(id){
+        return supaFetch('/rest/v1/rpc/mark_notification_read', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) }).catch(function(){});
+      }));
+    }
   }
-  loadNotifications();
+  var rows = await loadNotifications();
+  // 记录本次看到的未读 id，供下次打开时标为已读（未读视觉效果保留到下次打开）
+  if (SUPA_READY && me()) {
+    var ids = (rows || []).filter(function(n){ return !n.is_read; }).map(function(n){ return n.id; });
+    store.put('notify-seen-' + myUid(), ids);
+  }
 }
 function closeNotify() { $('#notifyMask').style.display = 'none'; $('#notifyBox').style.display = 'none'; }
 (function bindNotify(){

@@ -1091,8 +1091,15 @@ t('notify lists new-comment notice', (await page.textContent('#notifyList')).inc
 await page.evaluate(() => renderNotifications([{ id: 'testappr', type: 'chapter_on', title: '章节上架', body: '《第一章》已通过审核上架', link: '#book/x', is_read: false, created_at: new Date().toISOString() }]));
 t('approval notice has no jump link', await page.$eval('#notifyList [data-notify="testappr"]', e => e.getAttribute('data-link') === ''));
 t('no read-all button', !(await page.$('#notifyReadAll')));
-// 打开通知即已读：角标清零
-t('opening notify clears unread badge', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
+// 延迟一次打开再标已读：首次打开保留未读视觉与角标，下次打开才把上次看到的未读标已读
+t('first open keeps unread badge', await page.$eval('#bellBadge', e => e.classList.contains('show')));
+t('first open keeps unread visual', !!(await page.$('#notifyList .notify-item.unread')));
+await page.click('#notifyClose');
+await page.waitForTimeout(150);
+await page.click('#bellBtn');
+await page.waitForTimeout(450);
+t('second open clears unread badge', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
+t('second open has no unread visual', !(await page.$('#notifyList .notify-item.unread')));
 // 通知：已读不折叠、未读置顶、视觉区分未读/已读 + 30天倒计时
 await page.evaluate(() => renderNotifications([
   { id: 'rd1', type: 'new_comment', title: '已读通知', body: '内容', link: '#book/x', is_read: true, read_at: new Date().toISOString(), created_at: new Date().toISOString() },
