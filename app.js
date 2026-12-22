@@ -324,7 +324,27 @@ function renderDeskUser() {
   var dn = $('#deskAdminNav'); if (dn) dn.style.display = isAdmin ? '' : 'none';
 }
 $('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : '#shelf'; };
+
+// ---- 应用内返回栈（供独立 APP 模式边缘左滑返回用）----
+var navHistory = ['#shelf'], navIndex = 0, suppressOneNav = false;
+function pushNav(h) {
+  if (suppressOneNav) { suppressOneNav = false; return; } // 返回导航不入栈
+  h = h || '#shelf';
+  if (navIndex < navHistory.length - 1) navHistory.length = navIndex + 1; // 截断此前返回的分支
+  if (navHistory[navIndex] !== h) { navHistory.push(h); navIndex++; }
+}
+function appBack() {
+  if (navIndex > 0) {
+    var target = navHistory[--navIndex];
+    suppressOneNav = true;
+    if (location.hash === target) route(); else location.hash = target;
+  } else {
+    suppressOneNav = true;
+    if (location.hash === '#shelf') route(); else location.hash = '#shelf';
+  }
+}
 function route() {
+  pushNav(location.hash || '#shelf');
   if (!BOOKS.length) return;
   var h = location.hash;
   if (h === '#author') openAuthor();
@@ -336,6 +356,29 @@ function route() {
   else go(h.slice(1) || 'shelf');
 }
 addEventListener('hashchange', route);
+
+// ---- 独立 APP 模式：边缘左滑返回（浏览器模式有系统手势，不启用以免冲突）----
+(function enableEdgeBack(){
+  var forceStandalone = /[?&]standalone=1/.test(location.search); // 调试/测试用
+  var standalone = forceStandalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  if (!standalone) return;
+  var sx = 0, sy = 0, st = 0, tracking = false;
+  document.addEventListener('touchstart', function(e) {
+    if (e.touches.length !== 1) { tracking = false; return; }
+    var t = e.touches[0];
+    // 只从屏幕左边缘 32px 内开始跟踪
+    if (t.clientX <= 32) { sx = t.clientX; sy = t.clientY; st = Date.now(); tracking = true; }
+    else tracking = false;
+  }, { passive: true });
+  document.addEventListener('touchend', function(e) {
+    if (!tracking) return;
+    tracking = false;
+    var t = e.changedTouches[0];
+    var dx = t.clientX - sx, dy = t.clientY - sy, dt = Date.now() - st;
+    // 从左边缘向右滑 > 70px、以水平为主、800ms 内 → 返回上一页
+    if (dx > 70 && Math.abs(dx) > Math.abs(dy) * 1.3 && dt < 800) appBack();
+  }, { passive: true });
+})();
 
 // ---- 书卡公共渲染 ----
 function bookCard(b, mode) {

@@ -625,6 +625,29 @@ await page.click('#btnLogout');
 await page.waitForTimeout(400);
 t('logout cleared session', await page.evaluate(() => localStorage.getItem('yg-session') === null));
 
+// ---- 独立 APP 模式边缘左滑返回（用 ?standalone=1 模拟）----
+const sp = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+sp.on('pageerror', (e) => errors.push('standalone pageerror: ' + e.message));
+await sp.goto('http://127.0.0.1:5577/?standalone=1', { waitUntil: 'load' });
+await sp.waitForTimeout(400);
+// 从书架 → 书城（产生历史）
+await sp.evaluate(() => location.hash = '#city');
+await sp.waitForTimeout(300);
+t('standalone: navigated to city', await sp.evaluate(() => location.hash === '#city'));
+// 构造从左边缘开始的右滑手势
+await sp.evaluate(() => {
+  function touch(type, x, y) {
+    var t = new Touch({ identifier: 1, target: document.body, clientX: x, clientY: y });
+    var ev = new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true });
+    document.dispatchEvent(ev);
+  }
+  touch('touchstart', 15, 400);
+  touch('touchend', 120, 405);
+});
+await sp.waitForTimeout(300);
+t('standalone: edge swipe goes back to shelf', await sp.evaluate(() => location.hash === '#shelf' || location.hash === ''));
+await sp.close();
+
 console.log('errors:', errors.length ? errors : 'none');
 await browser.close();
 process.exit(errors.length ? 1 : 0);
