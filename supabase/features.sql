@@ -254,27 +254,28 @@ begin
 end $$;
 grant execute on function public.set_book_all_chapters(text, boolean) to authenticated;
 
--- ==================== 评论审核通过发通知 + Realtime 实时推送 ====================
--- 评论审核通过时给评论作者写通知（下架不通知，避免打扰）
+-- ==================== 评论审核通过后通知书作者 + Realtime 实时推送 ====================
+-- 评论发表时不发通知；等管理员审核通过、评论公开可见后，才给书作者发「收到新评论」通知
+-- （作者自己评论自己的书不通知；下架不通知，避免打扰）
 create or replace function public.set_comment_approved(p_id uuid, p_approved boolean)
   returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_user uuid;
   v_book text;
-  v_btitle text;
-  v_para int;
+  v_name text;
+  v_owner uuid;
 begin
   if not public.is_admin() then raise exception '只有管理员可以审核评论'; end if;
-  select user_id, book_id, para into v_user, v_book, v_para from public.comments where id = p_id;
+  select user_id, book_id, user_name into v_user, v_book, v_name from public.comments where id = p_id;
   if v_user is null then return; end if;
   update public.comments set approved = p_approved where id = p_id;
   if p_approved then
-    select title into v_btitle from public.books where id = v_book;
-    insert into public.notifications(user_id, type, title, body, book_id, link)
-      values (v_user, 'comment_approved', '评论已通过',
-              '你在《' || coalesce(v_btitle, '作品') || '》的' ||
-              (case when v_para is not null then '段评' else '书评' end) || '已审核通过',
-              v_book, '#book/' || coalesce(v_book, ''));
+    select owner_id into v_owner from public.books where id = v_book;
+    if v_owner is not null and v_owner <> v_user then
+      insert into public.notifications(user_id, type, title, body, book_id, link)
+        values (v_owner, 'new_comment', '收到新评论', coalesce(v_name, '有人') || ' 评论了你的作品',
+                v_book, '#book/' || coalesce(v_book, ''));
+    end if;
   end if;
 end $$;
 grant execute on function public.set_comment_approved(uuid, boolean) to authenticated;

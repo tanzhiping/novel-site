@@ -169,10 +169,15 @@ await page.route(SUPA + '/**', async (route) => {
     commentReviewCalls.push({ id: body.p_id, approved: body.p_approved });
     const c = commentRows.find((r) => r.id === body.p_id);
     if (c) c.approved = body.p_approved;
-    // 模拟线上函数：审核通过时给评论作者插一条通知
+    // 模拟线上函数：审核通过、评论公开可见后，才给书作者插「收到新评论」通知（排除作者自己评自己书）
     if (body.p_approved && c) {
-      notificationRows.unshift({ id: 'n' + Date.now(), user_id: c.user_id, type: 'comment_approved', title: '评论已通过',
-        body: '你的评论已审核通过', book_id: c.book_id, link: '#book/' + c.book_id, is_read: false, read_at: null, created_at: new Date().toISOString() });
+      const bk = rows.find((r) => r.id === c.book_id);
+      const owner = bk && bk.owner_id;
+      if (owner && owner !== c.user_id) {
+        notificationRows.unshift({ id: 'n' + Date.now(), user_id: owner, type: 'new_comment', title: '收到新评论',
+          body: (c.user_name || '有人') + ' 评论了你的作品', book_id: c.book_id, link: '#book/' + c.book_id,
+          is_read: false, read_at: null, created_at: new Date().toISOString() });
+      }
     }
     return json(200, null);
   }
@@ -775,10 +780,12 @@ t('author book badge based on chapters', (await page.textContent('#authorBooks')
 await page.evaluate((id) => location.hash = '#book/' + id, created.id);
 await page.waitForTimeout(350);
 t('book page has inline comment section', !!(await page.$('#bookCmtSection #bookCmtInput')));
+const notifBeforePost = notificationRows.length;
 await page.fill('#bookCmtInput', '这是一条书评。');
 await page.click('#bookCmtPost');
 await page.waitForTimeout(400);
 t('book comment posted inline', (await page.textContent('#bookCmtSection')).includes('这是一条书评。'));
+t('posting comment does NOT notify yet', notificationRows.length === notifBeforePost && !calls.some((c) => c.url.includes('/rest/v1/rpc/notify_new_comment')));
 // 新评论默认待审核（作者自己可见，带"待审核"标记）
 t('new comment shows pending badge', (await page.textContent('#bookCmtSection')).includes('待审核'));
 // 点赞：每人每评论一次，第二次点击取消
@@ -951,11 +958,15 @@ t('comment has delete button', !!(await page.$('#adminList [data-cmt-del]')));
 // 评论管理分待审核/已审核
 t('cmt has two filter tabs', (await page.$$eval('#adminList [data-cmt-filter]', (bs) => bs.length)) === 2);
 t('cmt default tab pending', await page.$eval('#adminList [data-cmt-filter="pending"]', e => e.classList.contains('on')));
+// 模拟读者（非书作者）评论作者的书：审核通过后才应给书作者发「收到新评论」通知
+const pendingCmt = commentRows.find((r) => r.approved === false);
+if (pendingCmt) { pendingCmt.user_id = OTHER_UID; pendingCmt.user_name = '读者甲'; }
+const notifBeforeApprove = notificationRows.length;
 // 审核通过一条评论
 await page.click('#adminList [data-cmt-on]');
 await page.waitForTimeout(400);
 t('comment approve RPC called', commentReviewCalls.some(c => c.approved === true));
-t('comment approval creates notification', notificationRows.some(n => n.type === 'comment_approved'));
+t('comment approval notifies book author', notificationRows.length > notifBeforeApprove && notificationRows.some(n => n.type === 'new_comment' && n.user_id === UID && n.title === '收到新评论'));
 // 切到"已审核"能看到刚通过的评论（有下架按钮）
 await page.click('#adminList [data-cmt-filter="approved"]');
 await page.waitForTimeout(300);
@@ -1182,13 +1193,13 @@ await page.waitForTimeout(500);
 t('realtime subscription started', await page.evaluate(() => !!window.sessionRealtime && !!window.sessionRealtime.ws));
 // Realtime 收到通知 INSERT：即时刷新角标（无需刷新页面）
 const uidNow = await page.evaluate(() => window.myUid());
-notificationRows.unshift({ id: 'n-rt-' + Date.now(), user_id: uidNow, type: 'comment_approved', title: '评论已通过',
-  body: '你的评论已审核通过', book_id: 'b1', link: '#book/b1', is_read: false, read_at: null, created_at: new Date().toISOString() });
+notificationRows.unshift({ id: 'n-rt-' + Date.now(), user_id: uidNow, type: 'new_comment', title: '收到新评论',
+  body: '读者甲 评论了你的作品', book_id: 'b1', link: '#book/b1', is_read: false, read_at: null, created_at: new Date().toISOString() });
 await page.evaluate(() => {
   var rt = window.sessionRealtime;
   rt.ws.onmessage({ data: JSON.stringify({
     event: 'postgres_changes',
-    payload: { data: { table: 'notifications', record: { user_id: window.myUid(), title: '评论已通过', type: 'comment_approved' } } }
+    payload: { data: { table: 'notifications', record: { user_id: window.myUid(), title: '收到新评论', type: 'new_comment' } } }
   }) });
 });
 await page.waitForTimeout(400);

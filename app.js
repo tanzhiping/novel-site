@@ -1387,8 +1387,6 @@ async function postComment() {
         user_id: myUid(), user_name: displayName(), content: content
       })
     });
-    // 通知作者有新评论（自己评论自己不通知）
-    try { await supaFetch('/rest/v1/rpc/notify_new_comment', { method:'POST', auth:true, body: JSON.stringify({ p_book: cmtCtx.bookId, p_name: displayName() }) }); } catch(e){}
     input.value = '';
     afterCommentChange();
     toast('评论已发表，待管理员审核通过后显示。');
@@ -1418,7 +1416,6 @@ async function renderBookCmt() {
       var bid = cmtCtx.bookId || box.getAttribute('data-book');
       await supaFetch('/rest/v1/comments', { method:'POST', auth:true, headers:{'Prefer':'return=representation'},
         body: JSON.stringify({ book_id: bid, chapter_id:null, para:null, user_id:myUid(), user_name:displayName(), content:v }) });
-      try { await supaFetch('/rest/v1/rpc/notify_new_comment', { method:'POST', auth:true, body: JSON.stringify({ p_book: bid, p_name: displayName() }) }); } catch(e){}
       $('#bookCmtInput').value=''; cmtCtx={type:'book',bookId:bid,chapterId:null,para:null}; afterCommentChange();
       toast('评论已发表，待管理员审核通过后显示。');
     });
