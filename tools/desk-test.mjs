@@ -68,15 +68,20 @@ const colsWide = await wide.$eval('#cityGrid', e => getComputedStyle(e).gridTemp
 t('desktop: wider screen >= columns', colsWide >= colsNarrow);
 await wide.close();
 
-// 桌面搜索：输入后跳书城并过滤（用测试书标题关键词）
+// 桌面搜索：输入不即时过滤，点搜索按钮后才跳书城并过滤
 await d.fill('#deskSearch', '测试书1');
+await d.waitForTimeout(250);
+const beforeClick = await d.$$eval('#cityGrid .book', e => e.length);
+t('desktop: typing does not filter', beforeClick === 5);
+await d.click('#deskSearchGo');
 await d.waitForTimeout(300);
 const found = await d.$$eval('#cityGrid .book', e => e.length);
-t('desktop: desk search filters', found >= 1 && found < 5);
+t('desktop: desk search filters after click', found >= 1 && found < 5);
 t('desktop: search synced to mobile input', await d.$eval('#searchInput', e => e.value === '测试书1'));
 
 // 阅读器：沉浸隐藏导航 + 正文居中 + 面板右侧
 await d.fill('#deskSearch', '');
+await d.click('#deskSearchGo');
 await d.waitForTimeout(200);
 await d.evaluate(() => location.hash = '#shelf');
 await d.waitForTimeout(200);

@@ -810,41 +810,24 @@ if (shelfImpBtn && shelfImpFile) {
   shelfImpBtn.onclick = function(){ shelfImpFile.click(); };
   shelfImpFile.onchange = handleImportFile;
 }
-// 搜索框：输入即实时过滤（含中文输入法 compositionend）
+// 搜索框：输入不即时过滤，点「搜索」按钮或回车后才执行搜索
 var searchEl = $('#searchInput');
-if (searchEl) {
-  searchEl.addEventListener('input', function() { cityQuery = searchEl.value; renderCity(); });
-  searchEl.addEventListener('compositionend', function() { cityQuery = searchEl.value; renderCity(); });
-  searchEl.addEventListener('keyup', function() { cityQuery = searchEl.value; renderCity(); }); // 老 WebView 兜底
-}
-var searchClear = $('#searchClear'); // "搜索"按钮：显式重渲染
-if (searchClear) searchClear.onclick = function() {
+function citySearchNow() {
   cityQuery = searchEl ? searchEl.value.trim() : '';
+  if (deskSearch) deskSearch.value = cityQuery;
   renderCity();
-};
-// 桌面搜索框：输入即实时过滤并切到书城（200ms 防抖，避免打字中途被打断），同步手机搜索框
+}
+if (searchEl) searchEl.addEventListener('keydown', function(e) { if (e.key === 'Enter') citySearchNow(); });
+var searchClear = $('#searchClear'); // "搜索"按钮
+if (searchClear) searchClear.onclick = citySearchNow;
+// 桌面搜索框：点「搜索」按钮或回车后才跳书城并执行搜索，同步手机搜索框
 var deskSearch = $('#deskSearch');
-var deskJumpTimer = null;
 function deskSearchNow() {
-  if (deskJumpTimer) { clearTimeout(deskJumpTimer); deskJumpTimer = null; }
-  cityQuery = deskSearch.value;
+  cityQuery = deskSearch ? deskSearch.value.trim() : '';
   if (searchEl) searchEl.value = cityQuery;
   if (cur !== 'city') location.hash = '#city'; else renderCity();
 }
-function deskSearchInput() {
-  cityQuery = deskSearch.value;
-  if (searchEl) searchEl.value = cityQuery;
-  if (cur === 'city') { renderCity(); return; }
-  // 不在书城：防抖后再切页，连续输入只切一次、不打断输入
-  if (deskJumpTimer) clearTimeout(deskJumpTimer);
-  deskJumpTimer = setTimeout(function(){ deskJumpTimer = null; if (cur !== 'city') location.hash = '#city'; else renderCity(); }, 200);
-}
-if (deskSearch) {
-  deskSearch.addEventListener('input', deskSearchInput);
-  deskSearch.addEventListener('compositionend', deskSearchInput);
-  deskSearch.addEventListener('keyup', deskSearchInput);
-  deskSearch.addEventListener('keydown', function(e) { if (e.key === 'Enter') deskSearchNow(); });
-}
+if (deskSearch) deskSearch.addEventListener('keydown', function(e) { if (e.key === 'Enter') deskSearchNow(); });
 var deskSearchGo = $('#deskSearchGo');
 if (deskSearchGo) deskSearchGo.onclick = deskSearchNow;
 function bookDetailActs(b) {

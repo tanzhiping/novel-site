@@ -326,16 +326,21 @@ t('city shows 5 public books', (await page.$$eval('#cityGrid .book', (bs) => bs.
 t('book cards have no action buttons', (await page.$$eval('#cityGrid [data-cmt], #cityGrid [data-add], #cityGrid [data-remove]', (bs) => bs.length)) === 0);
 const cityTitles = await page.$$eval('#cityGrid .bt', (bs) => bs.map((b) => b.textContent));
 t('no demo book remains', !cityTitles.some((x) => x.includes('别人修仙我养鬼')));
-// 搜索：按书名
+// 搜索：输入不即时过滤，点「搜索」按钮后才出结果
 await page.fill('#searchInput', '阿Q');
 await page.waitForTimeout(250);
-t('search by title filters', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 1);
+t('typing does NOT filter yet', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
+await page.click('#searchClear');
+await page.waitForTimeout(250);
+t('search by title filters after click', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 1);
 // 搜索：按作者
 await page.fill('#searchInput', '鲁迅');
+await page.click('#searchClear');
 await page.waitForTimeout(250);
 t('search by author filters', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 1);
 // 搜索：无结果
 await page.fill('#searchInput', '不存在的书xyz');
+await page.click('#searchClear');
 await page.waitForTimeout(250);
 t('search no-result tip', await page.evaluate(() => getComputedStyle(document.querySelector('#cityEmpty')).display !== 'none'));
 // 搜索按钮（原清除按钮）：清空输入后点搜索恢复列表
@@ -344,15 +349,26 @@ await page.fill('#searchInput', '');
 await page.click('#searchClear');
 await page.waitForTimeout(250);
 t('clear search restores list', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
-// 桌面搜索框：在书架页输入即自动跳书城并实时出结果（无需点搜索按钮）
+// 回车搜索
+await page.fill('#searchInput', '阿Q');
+await page.press('#searchInput', 'Enter');
+await page.waitForTimeout(250);
+t('Enter triggers search', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 1);
+await page.fill('#searchInput', '');
+await page.click('#searchClear');
+await page.waitForTimeout(200);
+// 桌面搜索框：在书架页输入不跳转，点「搜索」按钮后才跳书城并出结果
 await page.evaluate(() => location.hash = '#shelf');
 await page.waitForTimeout(250);
 await page.evaluate(() => { var d = document.getElementById('deskSearch'); d.value = '阿Q'; d.dispatchEvent(new Event('input', { bubbles: true })); });
 await page.waitForTimeout(300);
-t('desk search auto-jumps to city on input', await page.evaluate(() => location.hash === '#city' && document.querySelector('#p-city').classList.contains('on')));
-t('desk search filters live without clicking', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 1);
+t('desk typing does NOT jump', await page.evaluate(() => location.hash === '#shelf'));
+await page.evaluate(() => document.getElementById('deskSearchGo').click());
+await page.waitForTimeout(300);
+t('desk search jumps to city on click', await page.evaluate(() => location.hash === '#city' && document.querySelector('#p-city').classList.contains('on')));
+t('desk search filters after click', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 1);
 t('desk search syncs mobile input', await page.evaluate(() => document.querySelector('#searchInput').value === '阿Q'));
-await page.evaluate(() => { var d = document.getElementById('deskSearch'); d.value = ''; d.dispatchEvent(new Event('input', { bubbles: true })); });
+await page.evaluate(() => { document.getElementById('deskSearch').value = ''; document.getElementById('deskSearchGo').click(); });
 await page.waitForTimeout(250);
 // 书城点书：进书详情页（显示书籍信息+书评），不直接阅读
 await page.click('#cityGrid .book a');
