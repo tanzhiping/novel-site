@@ -151,18 +151,32 @@ t('build version hidden but text kept in DOM', await page.evaluate(() => {
   return v && getComputedStyle(v).display === 'none' && /版本\s*\d/.test(v.textContent);
 }));
 
-// ---- 点屏幕中间弹出功能卡 ----
+// ---- 点屏幕中间弹出功能卡（目录折叠 + 设置子页）----
 await page.click('#reader .pad'); // 默认点中心 = 中间 1/3
 await page.waitForTimeout(300);
 t('panel opens on center tap', await page.evaluate(() => document.querySelector('#reader').classList.contains('panel-on')));
+t('panel main view shown', await page.$eval('#rpMain', e => getComputedStyle(e).display !== 'none'));
+t('panel toc collapsed by default', await page.$eval('#rpToc', e => getComputedStyle(e).display === 'none'));
 t('panel toc has chapters', (await page.$$eval('#rpToc a', (a) => a.length)) >= 4);
 t('panel shows progress', (await page.textContent('#rpProgressText')).includes('/'));
-// 字号 / 行距 / 夜间 / 模式
+// 展开目录
+await page.click('#rpTocToggle');
+await page.waitForTimeout(150);
+t('toc expands on toggle', await page.$eval('#rpToc', e => getComputedStyle(e).display !== 'none'));
+await page.click('#rpTocToggle'); // 收起
+await page.waitForTimeout(100);
+// 进入设置子页
+await page.click('#rpSettings');
+await page.waitForTimeout(150);
+t('settings view shown', await page.$eval('#rpSettingsView', e => getComputedStyle(e).display !== 'none'));
+t('main view hidden in settings', await page.$eval('#rpMain', e => getComputedStyle(e).display === 'none'));
+// 字号 / 行距 / 夜间 / 模式（在设置页）
 const fontBefore = await page.$eval('#sheet', e => e.style.fontSize);
 await page.click('#rpFontUp');
 await page.waitForTimeout(100);
 const fontAfter = await page.$eval('#sheet', e => e.style.fontSize);
 t('panel font up changes size', fontAfter !== fontBefore);
+t('font value label updates', (await page.textContent('#rpFontVal')).trim().length > 0);
 await page.click('#rpNight');
 t('panel night toggles', await page.evaluate(() => document.body.classList.contains('dark')));
 await page.click('#rpNight');
@@ -171,7 +185,12 @@ await page.waitForTimeout(100);
 t('panel mode toggles to tap', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode')) === 'tap'));
 await page.click('#rpMode');
 await page.waitForTimeout(100);
-// 选章：点目录第 2 章
+// 返回主视图，展开目录选第2章
+await page.click('#rpSettingsBack');
+await page.waitForTimeout(100);
+t('back to main view', await page.$eval('#rpMain', e => getComputedStyle(e).display !== 'none'));
+await page.click('#rpTocToggle');
+await page.waitForTimeout(100);
 await page.click('#rpToc a:nth-child(2)');
 await page.waitForTimeout(350);
 t('panel chapter select navigates', await page.evaluate(() => location.hash.indexOf('#reader/') === 0));

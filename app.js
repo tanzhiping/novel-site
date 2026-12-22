@@ -643,10 +643,33 @@ function renderToc() {
   box.querySelectorAll('[data-ch]').forEach(function(a) {
     a.onclick = function(e) { e.preventDefault(); closePanel(); var id = a.getAttribute('data-ch'); if (id !== state.ch.id) switchChapter(0, id); };
   });
+  var cnt = $('#rpTocCount'); if (cnt) cnt.textContent = '共 ' + state.book.chapters.length + ' 章';
+}
+function panelShowMain() {
+  var m = $('#rpMain'), s = $('#rpSettingsView');
+  if (m) m.style.display = 'flex';
+  if (s) s.style.display = 'none';
+}
+function panelShowSettings() {
+  var m = $('#rpMain'), s = $('#rpSettingsView');
+  if (m) m.style.display = 'none';
+  if (s) s.style.display = 'flex';
+  syncSettingLabels();
+}
+function syncSettingLabels() {
+  var fv = $('#rpFontVal'); if (fv) fv.textContent = val(state.font, 17);
+  var lv = $('#rpLineVal'); if (lv) lv.textContent = val(state.line, 1.9);
+  var mb = $('#rpMode'); if (mb) mb.textContent = state.readMode === 'scroll' ? '滑屏连读' : '点屏翻页';
+  var nb = $('#rpNight'); if (nb) nb.textContent = document.body.classList.contains('dark') ? '日间模式' : '夜间模式';
 }
 function openPanel() {
   $('#reader').classList.add('panel-on');
-  var rpMode = $('#rpMode'); if (rpMode) rpMode.textContent = '阅读模式：' + (state.readMode === 'scroll' ? '滑屏连读' : '点屏翻页');
+  panelShowMain();
+  var tw = document.querySelector('.rp-toc-wrap');
+  if (tw) tw.classList.remove('open');
+  var toc = $('#rpToc'); if (toc) toc.style.display = 'none';
+  var arrow = $('#rpTocArrow'); if (arrow) arrow.textContent = '▾';
+  syncSettingLabels();
   renderToc();
 }
 function closePanel() { $('#reader').classList.remove('panel-on'); }
@@ -659,16 +682,30 @@ var chapterBar = $('#chapterBar');
 if (chapterBar) chapterBar.onclick = function() { openPanel(); };
 $('#rpPrevCh').onclick = function() { goChapter(-1); };
 $('#rpNextCh').onclick = function() { goChapter(1); };
+// 目录折叠
+var rpTocToggle = $('#rpTocToggle');
+if (rpTocToggle) rpTocToggle.onclick = function() {
+  var tw = document.querySelector('.rp-toc-wrap');
+  var toc = $('#rpToc'), arrow = $('#rpTocArrow');
+  var open = tw && tw.classList.toggle('open');
+  if (toc) toc.style.display = open ? 'block' : 'none';
+  if (arrow) arrow.textContent = open ? '▴' : '▾';
+};
+// 设置视图切换
+var rpSettings = $('#rpSettings'); if (rpSettings) rpSettings.onclick = panelShowSettings;
+var rpSettingsBack = $('#rpSettingsBack'); if (rpSettingsBack) rpSettingsBack.onclick = panelShowMain;
+var rpClose2 = $('#rpClose2'); if (rpClose2) rpClose2.onclick = closePanel;
+// 设置项
 $('#rpMode').onclick = function() {
   state.readMode = state.readMode === 'scroll' ? 'tap' : 'scroll';
   store.put('readmode', state.readMode);
-  $('#rpMode').textContent = '阅读模式：' + (state.readMode === 'scroll' ? '滑屏连读' : '点屏翻页');
+  syncSettingLabels();
 };
-$('#rpNight').onclick = function() { document.body.classList.toggle('dark'); };
-$('#rpFontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font + 'px'; };
-$('#rpFontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; };
-$('#rpLineDown').onclick = function() { state.line = Math.max(1.4, +(val(state.line, 1.9) - 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; };
-$('#rpLineUp').onclick = function() { state.line = Math.min(2.6, +(val(state.line, 1.9) + 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; };
+$('#rpNight').onclick = function() { document.body.classList.toggle('dark'); syncSettingLabels(); };
+$('#rpFontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font + 'px'; syncSettingLabels(); };
+$('#rpFontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; syncSettingLabels(); };
+$('#rpLineDown').onclick = function() { state.line = Math.max(1.4, +(val(state.line, 1.9) - 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; syncSettingLabels(); };
+$('#rpLineUp').onclick = function() { state.line = Math.min(2.6, +(val(state.line, 1.9) + 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; syncSettingLabels(); };
 $('#fontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font + 'px'; };
 $('#fontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; };
 $('#nightBtn').onclick = function() { document.body.classList.toggle('dark'); };
