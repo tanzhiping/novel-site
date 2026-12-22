@@ -1,5 +1,5 @@
-// 兔子 · Supabase 配置
+// 兔子 · Supabase 配置（已指向线上项目）
 // anon key 是公开发布的匿名密钥（安全由数据库 RLS 策略保证，可放心放前端）。
-// 把下面两行换成你自己的 Supabase 项目 URL 和 anon key 即可。
+// 换项目时把下面两行改成对应的 URL 和 publishable key，并依次执行 supabase/ 下的四个 SQL。
 window.__SUPA_URL__ = 'https://vufrrvpgcgewoplyrsaf.supabase.co';
 window.__SUPA_ANON__ = 'sb_publishable_YelCsH5yE5K83JNDoe1nYA_KR6aN6hk';

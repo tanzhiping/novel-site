@@ -27,7 +27,7 @@ novel-site/
 ├── supabase/features.sql # 点赞(每人一次可取消)+评论审核+通知（在 admin.sql/comments.sql 之后执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（210 项，mock Supabase API，手机视口，含章节级审核+三级评论）
+├── tools/smoke.mjs       # 主无头测试（215 项，mock Supabase API，手机视口，含章节级审核+三级评论）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
@@ -91,6 +91,7 @@ novel-site/
 - **用户资料卡/头像/昵称（2026-12）**：导航入口「作者」统一改名「用户」(用户中心)。资料卡 `#authBox` class 从 `tokenbox` 改 `profile-card`，未登录=圆形头像+欢迎文案+登录/注册；已登录=可点击头像(📷角标)+昵称+邮箱+退出，昵称旁 ✎ 编辑图标 `#pcEditName` → 弹窗 `#nickModal` 改昵称(替代原内联 `#nickInput`/`#saveNick`)。**头像**：`myAvatar()` 从 localStorage `yg-avatar` 读 data URL，`#avatarFile` 选图→`compressAvatar()` 正方形压缩(160px)→存本地→刷新各处；默认头像为空(空心圆，不显示首字)。辅助 `avatarHtml(size,cls)`/`myAvatarTag(name,opt)`——仅当 name===displayName() 才附我的头像(公版书作者不显示)。**头像跟随名字展示**：书卡作者、书页 meta、评论头像(自己的评论)、桌面用户区、功能卡作者、管理后台书列表都用 `myAvatarTag`/`avatarHtml`。**改名同步书籍作者名**：`saveNickName()` 改昵称后遍历 USER_BOOKS 中 owner_id=我 且 author=旧名 的书，PATCH `/books?id=eq.X&owner_id=eq.UID` 更新 author + 本地内存同步 + `sbLoadBooks()`（RLS 只允许改自己的书）。⚠️ 空头像时 `avatarHtml` 生成 `.avatar-empty` 空心圆；data URL 存 localStorage 有体积限制，头像压到 160px JPEG 0.8。
 - **书城精简/通知改造（2026-12）**：①**书城去分类标签**：删除 `#catChips`（手机）和桌面侧栏分类浏览（`renderCityCats` 整个删除），`renderCity()` 移除 cityCat 过滤、只显示 USER_BOOKS。②**搜索按钮**：书城搜索框旁 `#searchClear` 文案从"清除"改"搜索"，点击执行搜索（输入仍实时过滤）。③**通知改造**：打开通知弹窗 `openNotify()` 即调 RPC `mark_all_notifications_read` 把新通知全标已读(记录 read_at)、角标清零、删除"全部已读"按钮；已读通知折叠在 `#ntFoldHead`（默认收起，可点展开，`notifyReadExpanded` 控制）；已读通知显示"X 天后删除"倒计时(read_at+30天)；`loadNotifications()` 每次先调 `cleanup_old_notifications` 清理 30 天前已读。④**点赞通知**：`toggle_comment_like` RPC 点赞时给评论作者插 `comment_like` 类型通知(不通知自己)。⑤**段评审核带原文**：管理后台评论管理里段评项取 `book.chapters[].body.split('\n')[para]` 显示"原文：…"(`.cmt-original`)。数据库改动在 `supabase/features.sql`（notifications 加 read_at、mark_notification_read/mark_all_notifications_read/cleanup_old_notifications RPC、点赞通知）。⚠️ 审核类通知(chapter_on/book_on/off)仍不跳转书籍。
 - **章节驳回（2026-12）**：管理后台待审核章节在「通过」旁新增「驳回」按钮（`data-reject`），审阅弹层也加 `#revReject`；点驳回弹 `prompt` 填理由（可空）→ RPC `reject_chapter(p_book,p_ch,p_reason)` 设 `approved=false, rejected=true, reject_reason`，通知作者 `chapter_reject`「审核未通过」(不跳转书籍)。`set_chapter_approved` 通过时用 `(chs -> i) - 'rejected' - 'reject_reason'` 清除驳回标记（⚠️ 必须给 `chs -> i` 加括号，否则 `-` 优先级高于 `->` 报 22P02）。徽标 `.adm-badge.reject`（红色"已驳回"）+ 理由显示，管理后台/审阅弹层/作者后台章节列表三处同步。作者改内容重新发布时 entry 新建不含 rejected → 自动清除驳回标记重新待审核。⚠️ `bookHasPending` 用 `approved===false`，驳回章仍计入待审核数。
+- **自检优化 3-7（2026-12）**：③**存储保护**：`store.put` 捕获 `QuotaExceededError` 等写入异常，toast 提示"本机存储空间已满，请删除部分本地导入的小说或换张更小的头像"，返回 false 不崩溃。④**通知 30 天清理**：`loadNotifications()` 先调 `cleanup_old_notifications`，在 boot/登录/注册/打开通知四处触发（pg_cron 未启用，按登录触发已够用）。⑤**应用内弹窗**：统一组件 `#uiToast` + `#uiDialogMask/#uiDialog`（`toast()` 轻提示2.6s；`uiConfirm()`/`uiPrompt()` 返回 Promise，"确定/取消"，点遮罩=取消，Enter 提交），全站 63 处 `alert`→`toast`、9 处 `confirm`→`await uiConfirm`、1 处 `prompt`→`await uiPrompt`（`#rpRemoveShelf` 的 onclick 改 async）；测试同步覆盖 `window.uiConfirm`/`window.uiPrompt`。⑥**清理**：删 `tools/dbg.mjs`；修正 config.js 注释、`schema.sql` 去掉宽松读策略（只建表，读策略由 admin.sql 建立并加"四份SQL都要执行"警示）、HANDOVER 过时待办。⑦**老浏览器 CSS**：`min()`/`max()`/`clamp()` 全改为 `宽度+max-width` 传统写法，无 `inset` 残留（flex gap 因目标内核已支持且改动风险高暂留）。
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
 ## 常见坑（都踩过）
@@ -119,11 +120,11 @@ novel-site/
 
 ## 可做的下一步（按价值排序）
 
-1. ~~填入 Supabase 配置并执行 SQL~~ **已完成**（config.js 已填真实 URL/publishable key，schema.sql + admin.sql 已在 Supabase 执行，含章节审核与管理员权限）
+1. ~~填入 Supabase 配置并执行 SQL~~ **已完成**（config.js 已填真实 URL/publishable key；schema.sql + admin.sql + comments.sql + features.sql 四份均已在 Supabase 执行，含章节审核/管理员权限/点赞/评论审核/通知）
 2. ~~新书元数据编辑~~ **已完成**：新建书可填简介+标签（逗号分隔，最多6个）；已有书在章节列表点"编辑信息"可改书名/简介/标签/状态，PATCH 校验 owner
 3. 写作工具增强：字数统计实时、草稿导出整本（章节排序已完成）
 4. 读者侧：书签/批注、最近阅读、字号/行距记忆
-5. 首页改成发现页（分类、榜单感）
+5. ~~首页改成发现页~~ **已放弃**（用户已要求删除书城分类标签与公版书，保持简洁书城）
 7. 邮箱验证流程 / 找回密码 UI
 
 ## 测试
@@ -131,7 +132,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：210 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：215 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

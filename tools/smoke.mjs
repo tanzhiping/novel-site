@@ -261,6 +261,27 @@ await page.waitForTimeout(300);
 
 // ---- 站名 / 书架初始为空 ----
 t('site renamed to 兔子', (await page.title()).includes('兔子') && (await page.textContent('#topTitle')) === '兔子');
+// 应用内弹窗组件
+await page.evaluate(() => toast('测试提示'));
+t('toast shows message', await page.$eval('#uiToast', e => getComputedStyle(e).display !== 'none' && e.textContent === '测试提示'));
+const confirmResult = await page.evaluate(async () => {
+  var p = uiConfirm('确定吗？');
+  var shown = getComputedStyle(document.getElementById('uiDialog')).display !== 'none';
+  document.getElementById('uiDialogCancel').click();
+  return { shown, msg: document.getElementById('uiDialogMsg').textContent, result: await p };
+});
+t('uiConfirm shows dialog', confirmResult.shown && confirmResult.msg === '确定吗？');
+t('uiConfirm cancel returns null', confirmResult.result === null);
+const promptResult = await page.evaluate(async () => {
+  var inp = document.getElementById('uiDialogInput');
+  var p = uiPrompt('填理由', '默认');
+  var shown = inp.style.display !== 'none' && inp.value === '默认';
+  inp.value = '内容违规';
+  document.getElementById('uiDialogOk').click();
+  return { shown, result: await p };
+});
+t('uiPrompt shows input', promptResult.shown);
+t('uiPrompt returns input value', promptResult.result === '内容违规');
 t('bookshelf empty initially', (await page.$$eval('#shelf .book', (bs) => bs.length)) === 0);
 t('shelf empty tip shown', await page.evaluate(() => getComputedStyle(document.querySelector('#shelfEmpty')).display !== 'none'));
 
@@ -663,7 +684,7 @@ const beforeDel = rows.find((r) => r.id === created.id);
 const delChs = typeof beforeDel.chapters === 'string' ? JSON.parse(beforeDel.chapters) : beforeDel.chapters;
 const thirdChId = delChs.find(function(c){ return c.title.indexOf('第 3 章') >= 0; }).id;
 t('published chapters have delete buttons', (await page.$$eval('[data-del]', els => els.length)) === 3);
-await page.evaluate(() => { window.confirm = () => true; });
+await page.evaluate(() => { window.uiConfirm = () => Promise.resolve(true); window.uiPrompt = () => Promise.resolve(''); });
 await page.click('[data-del="' + thirdChId + '"]');
 await page.waitForTimeout(600);
 const afterDel = rows.find((r) => r.id === created.id);
@@ -750,7 +771,7 @@ t('no desk admin nav for normal user', await page.$eval('#deskAdminNav', e => ge
 
 // ---- 管理员逐章审核流程 ----
 adminUids = [UID];
-await page.evaluate(() => { window.confirm = () => true; });
+await page.evaluate(() => { window.uiConfirm = () => Promise.resolve(true); window.uiPrompt = () => Promise.resolve(''); });
 await page.click('#btnLogout');
 await page.waitForTimeout(300);
 await page.fill('#authEmail', 'author@test.com');
@@ -915,7 +936,7 @@ await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(250);
 await page.click('#authorBooks [data-book]');
 await page.waitForTimeout(250);
-await page.evaluate(() => { window.confirm = () => true; });
+await page.evaluate(() => { window.uiConfirm = () => Promise.resolve(true); window.uiPrompt = () => Promise.resolve(''); });
 await page.click('#aUnpub');
 await page.waitForTimeout(600);
 t('unpublish issued DELETE', calls.some((c) => c.method === 'DELETE' && c.url.includes('/rest/v1/books')));

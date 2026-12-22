@@ -1,7 +1,8 @@
--- 兔子 · Supabase 数据库结构
--- 用法：在 Supabase 控制台 → SQL Editor → 粘贴执行本文件。
--- 设计：所有人可读所有书；登录用户只能增删改 owner_id 等于自己 uid 的书。
--- 公版书 owner_id 为 NULL，任何人都改不了（auth.uid() 永远不等于 NULL）。
+-- 兔子 · Supabase 数据库结构（初始建表）
+-- ⚠️ 完整初始化顺序：schema.sql → admin.sql → comments.sql → features.sql（四份都要执行）。
+-- ⚠️ 不要单独重复执行本文件：其读策略是基础版本，审核权限以 admin.sql 为准，
+--    admin.sql 会删除这里的宽松读策略并重建带审核的策略。重复执行本文件会让审核失效。
+-- 设计：登录用户只能增删改 owner_id 等于自己 uid 的书；审核由 admin.sql 的 RLS + 函数控制。
 
 -- 1) 书库表
 create table if not exists public.books (
@@ -22,11 +23,8 @@ create table if not exists public.books (
 -- 2) 开启行级安全
 alter table public.books enable row level security;
 
--- 3) 策略：所有人可读
-drop policy if exists "books are readable by everyone" on public.books;
-create policy "books are readable by everyone"
-  on public.books for select
-  using (true);
+-- 3) 读策略由 admin.sql 建立（「已上架/自己的/管理员」），本文件不建读策略，
+--    避免单独执行本文件时建立宽松策略导致审核失效。
 
 -- 4) 策略：登录用户只能插入自己的书（owner_id = 当前用户）
 drop policy if exists "users insert own books" on public.books;
