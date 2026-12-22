@@ -6,7 +6,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-page.on('console', (m) => { if (m.type() === 'error' && !/401/.test(m.text())) errors.push('console: ' + m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' && !/401/.test(m.text()) && !(expect400 && /400/.test(m.text()))) errors.push('console: ' + m.text()); });
 page.on('dialog', (d) => d.dismiss());
 const t = (name, cond) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`);
 
@@ -56,6 +56,9 @@ let resendCalls = []; // 重发验证邮件
 let resetPasswordCalls = []; // 设置新密码
 let signupNoSession = false; // 测试用：模拟开启邮箱验证（注册不直接返回 session）
 let loginAccount = { uid: UID, email: 'author@test.com' }; // 测试用：password 登录返回的账户（切换账户验证资料不串）
+let loginDelay = 0; // 测试用：登录接口延迟毫秒（观察"登录中…"）
+let loginFail = false; // 测试用：登录接口返回 400（观察失败复原）
+let expect400 = false; // 测试用：故意触发 400 时忽略浏览器 console 噪声
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -85,6 +88,8 @@ await page.route(SUPA + '/**', async (route) => {
   if (url.includes('/rest/v1/rpc/claim_session')) { claimCalls.push(body); return json(200, null); }
   if (url.includes('/rest/v1/rpc/check_session')) { checkCalls.push(body); return json(200, sessionReject ? false : true); }
   if (url.includes('/auth/v1/token')) {
+    if (loginDelay) await new Promise((r) => setTimeout(r, loginDelay));
+    if (loginFail) return json(400, { message: 'Invalid login credentials' });
     return json(200, { access_token: TOKEN, refresh_token: 'jwt-refresh-token', expires_in: 3600, user: { id: loginAccount.uid, email: loginAccount.email } });
   }
   // 测试用：带鉴权的写请求可强制返回 401（模拟 JWT 过期），刷新后应重试成功
@@ -338,6 +343,16 @@ await page.fill('#searchInput', '');
 await page.click('#searchClear');
 await page.waitForTimeout(250);
 t('clear search restores list', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
+// 桌面搜索框：在书架页输入即自动跳书城并实时出结果（无需点搜索按钮）
+await page.evaluate(() => location.hash = '#shelf');
+await page.waitForTimeout(250);
+await page.evaluate(() => { var d = document.getElementById('deskSearch'); d.value = '阿Q'; d.dispatchEvent(new Event('input', { bubbles: true })); });
+await page.waitForTimeout(300);
+t('desk search auto-jumps to city on input', await page.evaluate(() => location.hash === '#city' && document.querySelector('#p-city').classList.contains('on')));
+t('desk search filters live without clicking', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 1);
+t('desk search syncs mobile input', await page.evaluate(() => document.querySelector('#searchInput').value === '阿Q'));
+await page.evaluate(() => { var d = document.getElementById('deskSearch'); d.value = ''; d.dispatchEvent(new Event('input', { bubbles: true })); });
+await page.waitForTimeout(250);
 // 书城点书：进书详情页（显示书籍信息+书评），不直接阅读
 await page.click('#cityGrid .book a');
 await page.waitForTimeout(300);
@@ -1131,6 +1146,40 @@ t('account B cache separate from A', await page.evaluate(function(o) {
   return !pb.nick && pa.nick === '跨端笔名A';
 }, { b: B_UID, a: UID }));
 loginAccount = { uid: UID, email: 'author@test.com' }; // 还原
+
+// ---- 按钮 loading 状态：登录中显示、成功/失败复原、防重复点击 ----
+await page.evaluate(() => window.doLogout());
+await page.waitForTimeout(300);
+await page.evaluate(() => window.openAuthor());
+await page.waitForTimeout(200);
+await page.fill('#authEmail', 'author@test.com');
+await page.fill('#authPass', 'secret123');
+// 慢请求：观察"登录中…"且禁用，且重复点击不产生第二次登录
+loginDelay = 700;
+const loginCallsBefore = calls.filter((c) => c.url.includes('/auth/v1/token') && !c.url.includes('refresh_token')).length;
+await page.evaluate(() => { var b = document.getElementById('btnLogin'); b.click(); b.click(); });
+await page.waitForTimeout(120);
+t('login button shows 登录中…', await page.evaluate(() => { var b = document.getElementById('btnLogin'); return !!b && b.textContent.indexOf('登录中') >= 0 && b.disabled; }));
+await page.waitForTimeout(900);
+t('login succeeds and shows logged-in view', await page.evaluate(() => !document.getElementById('btnLogin') && !!document.getElementById('btnLogout')));
+const loginCallsAfter = calls.filter((c) => c.url.includes('/auth/v1/token') && !c.url.includes('refresh_token')).length;
+t('double click does not trigger duplicate login', loginCallsAfter - loginCallsBefore === 1);
+// 验证失败复原：先退出回登录态
+loginDelay = 0;
+// 登录失败：显示"登录中…"，失败后复原为"登录"
+await page.evaluate(() => window.doLogout());
+await page.waitForTimeout(300);
+await page.evaluate(() => window.openAuthor());
+await page.waitForTimeout(200);
+await page.fill('#authEmail', 'author@test.com');
+await page.fill('#authPass', 'wrongpass');
+loginDelay = 500; loginFail = true; expect400 = true;
+await page.click('#btnLogin');
+await page.waitForTimeout(120);
+t('login button shows 登录中… before failure', await page.evaluate(() => { var b = document.getElementById('btnLogin'); return !!b && b.textContent.indexOf('登录中') >= 0 && b.disabled; }));
+await page.waitForTimeout(700);
+t('login button restores after failure', await page.evaluate(() => { var b = document.getElementById('btnLogin'); return !!b && b.textContent.trim() === '登录' && !b.disabled; }));
+loginDelay = 0; loginFail = false; expect400 = false;
 
 console.log('errors:', errors.length ? errors : 'none');
 await browser.close();
