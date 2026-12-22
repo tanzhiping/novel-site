@@ -64,7 +64,19 @@ await page.route(SUPA + '/**', async (route) => {
     const uid = m ? decodeURIComponent(m[1]) : null;
     return json(200, adminUids.indexOf(uid) >= 0 ? [{ user_id: uid }] : []);
   }
-  // 模拟审核 RPC set_book_approved
+  // 模拟章节审核 RPC set_chapter_approved
+  if (url.includes('/rest/v1/rpc/set_chapter_approved')) {
+    reviewCalls.push({ book: body.p_book, ch: body.p_ch, approved: body.p_approved });
+    const row = rows.find((r) => r.id === body.p_book);
+    if (row) {
+      let chs = typeof row.chapters === 'string' ? JSON.parse(row.chapters) : (row.chapters || []);
+      const c = chs.find((x) => x.id === body.p_ch);
+      if (c) c.approved = body.p_approved;
+      row.chapters = chs;
+    }
+    return json(200, null);
+  }
+  // 兼容旧的书级审核 RPC（保留测试）
   if (url.includes('/rest/v1/rpc/set_book_approved')) {
     reviewCalls.push({ id: body.p_id, approved: body.p_approved });
     const row = rows.find((r) => r.id === body.p_id);
@@ -307,9 +319,9 @@ t('new book parsed tags correctly', created && Array.isArray(created.tags) && cr
 t('new book saved custom cover', typeof created.cover === 'string' && created.cover.indexOf('data:image/jpeg') === 0);
 t('new book appears in my list', (await page.textContent('#authorBooks')).includes('我的测试小说'));
 // 自定义封面要在书城正确渲染（回归：CSS url() 用双引号会截断 style 属性）
-// 新书默认待审核不在书城，这里临时把 mock 数据标记为已上架来验证封面渲染，随后还原
+// 书城现在依赖「有已上架章节」才显示，临时给该书插一个已上架章节来验证封面渲染，随后还原
 const coverRec = rows.find((r) => r.title === '我的测试小说');
-if (coverRec) coverRec.approved = true;
+if (coverRec) coverRec.chapters = [{ id: 'tmp-cover-ch', title: '临时章', body: 'x', words: 1, draft: false, approved: true }];
 await page.evaluate(() => sbLoadBooks().then(function(){ renderCity(); }));
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(250);
@@ -319,7 +331,7 @@ t('custom cover renders in city card', await page.evaluate(() => {
   var st = card.querySelector('.cover').getAttribute('style') || '';
   return st.indexOf('data:image/jpeg') >= 0 && st.indexOf('base64') >= 0;
 }));
-if (coverRec) coverRec.approved = false;
+if (coverRec) coverRec.chapters = [];
 await page.evaluate(() => sbLoadBooks());
 await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(250);
@@ -440,8 +452,8 @@ t('published book not in shelf', !(await page.textContent('#shelf')).includes('�
 t('published book not in shelfIds', await page.evaluate((id) => JSON.parse(localStorage.getItem('yg-shelf') || '[]').indexOf(id) < 0, created.id));
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
-t('pending book hidden from city', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
-t('pending badge shown in author list', (await page.textContent('#authorBooks')).includes('待审核'));
+t('pending book hidden from city (all chapters pending)', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+t('pending badge shown in author chapters', (await page.textContent('#authorChapters')).includes('待审核'));
 
 // ---- 非管理员看不到管理入口 ----
 await page.evaluate(() => location.hash = '#author');
@@ -449,8 +461,7 @@ await page.waitForTimeout(200);
 t('no admin tab for normal user', !(await page.textContent('#topRight')).includes('管理'));
 t('no desk admin nav for normal user', await page.$eval('#deskAdminNav', e => getComputedStyle(e).display === 'none'));
 
-// ---- 管理员审核流程 ----
-// 把当前用户加入 admins 表，重新登录触发 sbCheckAdmin
+// ---- 管理员逐章审核流程 ----
 adminUids = [UID];
 await page.evaluate(() => { window.confirm = () => true; });
 await page.click('#btnLogout');
@@ -461,33 +472,43 @@ await page.click('#btnLogin');
 await page.waitForTimeout(700);
 t('admin tab visible for admin', (await page.textContent('#topRight')).includes('管理'));
 t('desk admin nav visible for admin', await page.$eval('#deskAdminNav', e => getComputedStyle(e).display !== 'none'));
-// 进入管理后台
 await page.evaluate(() => location.hash = '#admin');
 await page.waitForTimeout(350);
 t('admin panel opened', await page.evaluate(() => document.querySelector('#p-admin').classList.contains('on')));
-t('admin lists the pending book', (await page.textContent('#adminList')).includes('我的测试小说（改名）'));
-t('admin pending count is 1', (await page.textContent('#adminPendingCount')).trim() === '1');
-// 审核通过上架
-const reviewId = created.id;
+t('admin lists book chapters', (await page.textContent('#adminList')).includes('第 1 章'));
+// 此时有2章待审核（发布3章删了1章）
+t('admin pending count = pending chapters', (await page.textContent('#adminPendingCount')).trim() === '2');
+const chRow = rows.find((r) => r.id === created.id);
+const chsNow = typeof chRow.chapters === 'string' ? JSON.parse(chRow.chapters) : chRow.chapters;
+const firstChId = chsNow[0].id;
+// 通过其中一章
 await page.click('#adminList [data-on]');
 await page.waitForTimeout(700);
-t('review RPC called to approve', reviewCalls.some(c => c.id === reviewId && c.approved === true));
-t('approved book shows 已上架 badge', (await page.textContent('#adminList')).includes('已上架'));
-t('admin pending count now 0', (await page.textContent('#adminPendingCount')).trim() === '0');
-// 上架后书城可见
+t('chapter review RPC called to approve', reviewCalls.some(c => c.ch === firstChId && c.approved === true));
+t('admin pending count now 1', (await page.textContent('#adminPendingCount')).trim() === '1');
+t('approved chapter shows 已上架 badge', (await page.textContent('#adminList')).includes('已上架'));
+// 只上架1章，书城即可见
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
-t('approved book visible in city', (await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
-// 管理员下架
+t('book visible once a chapter approved', (await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+// 读者阅读器只显示已上架章：待审核章不在目录
+await page.evaluate(() => {
+  var card = [].find.call(document.querySelectorAll('#cityGrid .book'), function(e){ return e.querySelector('.bt').textContent.indexOf('我的测试小说') >= 0; });
+  if (card) card.querySelector('a').click();
+});
+await page.waitForTimeout(400);
+t('reader shows only approved chapter', (await page.$$eval('#rpToc a', (a) => a.length)) === 1);
+// 管理员下架那一章
 await page.evaluate(() => location.hash = '#admin');
 await page.waitForTimeout(300);
 await page.click('#adminList [data-off]');
 await page.waitForTimeout(700);
-t('review RPC called to take down', reviewCalls.some(c => c.id === reviewId && c.approved === false));
+t('chapter review RPC called to take down', reviewCalls.some(c => c.ch === firstChId && c.approved === false));
+t('admin pending count back to 2', (await page.textContent('#adminPendingCount')).trim() === '2');
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
-t('taken-down book hidden from city again', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
-// 恢复为普通用户视角：退出并用非管理员身份登录，避免影响后续断言
+t('book hidden again after all chapters down', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+// 恢复为普通用户视角
 adminUids = [];
 await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(200);

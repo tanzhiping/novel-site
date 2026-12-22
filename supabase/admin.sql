@@ -1,6 +1,7 @@
 -- 兔子 · 管理员审核权限（2026-12）
--- 目标：作者发布的新书默认「待审核」，读者看不到；只有管理员审核通过后才上架；
---       管理员可随时下架不合格小说（含他人作品）；管理员可加多个。
+-- 目标：按【章节】逐级审核。作者发布的每一章默认「待审核」，读者看不到；
+--       管理员逐章通过后该章才上架，也可随时下架任意章节（含他人作品）；管理员可加多个。
+-- 书级 approved 字段保留仅作应急「整本下架」，日常审核以章节为准。
 -- 用法：在 Supabase 控制台 → SQL Editor → 新建查询，整段粘贴执行（可重复执行，幂等）。
 -- 前置：先执行过 schema.sql。
 
@@ -72,12 +73,77 @@ create policy "users delete own books" on public.books for delete
 create policy "admins delete any book" on public.books for delete
   using (public.is_admin());
 
--- ============ 5) 触发器：只有管理员能改 approved（作者改内容时审核状态被强制保留）============
+-- ============ 5) 章节级审核：字段说明 ============
+-- 每章是 chapters jsonb 数组里的对象，新增键 approved：true=已上架(读者可见) / false=待审核或已下架。
+-- 旧章节没有 approved 键 → 前端视为已上架（兼容历史数据）。
+
+-- ============ 6) 章节审核 RPC（管理员专用）============
+-- 通过/下架某一章：set_chapter_approved(book_id, chapter_id, true/false)
+create or replace function public.set_chapter_approved(p_book text, p_ch text, p_approved boolean)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  chs jsonb;
+  i int;
+begin
+  if not public.is_admin() then
+    raise exception '只有管理员可以审核章节';
+  end if;
+  select chapters into chs from public.books where id = p_book;
+  if chs is null then raise exception '书不存在'; end if;
+  for i in 0..jsonb_array_length(chs) - 1 loop
+    if chs->i->>'id' = p_ch then
+      chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(p_approved));
+      update public.books set chapters = chs, updated_at = now() where id = p_book;
+      return;
+    end if;
+  end loop;
+  raise exception '章节不存在';
+end $$;
+grant execute on function public.set_chapter_approved(text, text, boolean) to authenticated;
+
+-- ============ 7) 触发器：只有管理员能改审核状态（书级 approved + 每章 approved）============
+-- 作者改内容/发新章时：不能把任何章节的 approved 改成 true（新章强制 false，旧章保持原值）。
 create or replace function public.guard_book_approved() returns trigger
   language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  chs jsonb;
+  ochs jsonb;
+  i int;
+  j int;
+  oldap boolean;
+  found boolean;
 begin
-  if not public.is_admin() and new.approved is distinct from old.approved then
+  if public.is_admin() then
+    return new; -- 管理员放行（审核 RPC 走这里）
+  end if;
+  -- 书级 approved：非管理员强制保留
+  if new.approved is distinct from old.approved then
     new.approved := old.approved;
+  end if;
+  -- 章节级 approved：非管理员强制保留原值；新章强制 false
+  chs := new.chapters;
+  ochs := old.chapters;
+  if chs is not null and jsonb_typeof(chs) = 'array' then
+    for i in 0..jsonb_array_length(chs) - 1 loop
+      found := false;
+      oldap := false;
+      if ochs is not null and jsonb_typeof(ochs) = 'array' then
+        for j in 0..jsonb_array_length(ochs) - 1 loop
+          if ochs->j->>'id' = chs->i->>'id' then
+            oldap := coalesce((ochs->j->>'approved')::boolean, true); -- 旧章节无键视为已上架
+            found := true;
+            exit;
+          end if;
+        end loop;
+      end if;
+      -- 老章恢复原 approved；新章（含编辑新加的）设为 false 待审核
+      if found then
+        chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(oldap));
+      else
+        chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(false));
+      end if;
+    end loop;
+    new.chapters := chs;
   end if;
   return new;
 end $$;
@@ -85,8 +151,7 @@ drop trigger if exists books_guard_approved on public.books;
 create trigger books_guard_approved before update on public.books
   for each row execute function public.guard_book_approved();
 
--- ============ 6) 审核操作函数（管理员专用，额外校验）============
--- 通过/下架：set_book_approved(book_id, true/false)
+-- 兼容：保留旧的书级审核函数（前端已不再使用，可留作应急整本下架）
 create or replace function public.set_book_approved(p_id text, p_approved boolean)
   returns void language plpgsql security definer set search_path = public, pg_temp as $$
 begin
