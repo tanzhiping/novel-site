@@ -349,7 +349,9 @@ function bookCard(b, mode) {
         ? '<button class="shelf-act added" data-remove="' + esc(b.id) + '">✓ 已在书架</button>'
         : '<button class="shelf-act" data-add="' + esc(b.id) + '">＋ 加入书架</button>');
   var cmtBtn = '<button class="shelf-act cmt-act" data-cmt="' + esc(b.id) + '">💬 书评</button>';
-  return '<div class="book"><a href="#read/' + esc(b.id) + '">' +
+  // 书城点书进书详情页（先看书籍信息+书评）；书架点书仍直接阅读
+  var href = mode === 'city' ? '#book/' + esc(b.id) : '#read/' + esc(b.id);
+  return '<div class="book"><a href="' + href + '">' +
     '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
     '<div class="bt">' + esc(b.title) + '</div>' +
     '<div class="ba">' + esc(b.author) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
@@ -524,12 +526,20 @@ function openContinue(bookId) {
   var chId = (p && b.chapters.some(function(c){ return c.id === p.chId; })) ? p.chId : b.chapters[0].id;
   openReader(bookId, chId);
 }
+// 填充功能卡顶部书籍信息（封面/书名/作者）+ 书评数
+function fillReaderBookInfo(b) {
+  var cv = $('#rpBkCover'); if (cv) { cv.style.cssText = cover(b); cv.textContent = b.title.slice(0, 2); }
+  var bt = $('#rpBkTitle'); if (bt) bt.textContent = b.title;
+  var au = $('#rpBkAuthor'); if (au) au.textContent = b.author || (b.owner_name || '');
+  loadCommentCount(b.id, null, null, '#rpCmtCnt');
+}
 function openReader(bookId, chId, preview) {
   // preview=true（作者预览自己的待审核章）时用完整章节，否则读者视角只看已上架章
   var b = preview ? bookById(bookId) : readerBook(bookById(bookId));
   var c = b && b.chapters.find(function(x){ return x.id === chId; });
   if (!c) return;
   state = { book: b, ch: c, para: obj(progress[bookId]).chId === chId ? val(obj(progress[bookId]).para, 0) : 0, readMode: store.get('readmode', 'scroll') };
+  fillReaderBookInfo(b);
   if ($('#reader').classList.contains('panel-on')) closePanel();
   renderSheet();
   go('reader');
@@ -546,10 +556,6 @@ function chapterSegHtml(ch) {
       var bubble = '<span class="para-bubble' + (n > 0 ? '' : ' zero') + '" data-para="' + i + '" title="段评">' + (n > 0 ? '💬' + n : '＋') + '</span>';
       return '<p data-i="' + i + '">' + (esc(p) || '&nbsp;') + bubble + '</p>';
     }).join('') +
-    // 章末「本章说」区
-    '<div class="ch-end" data-end="' + esc(ch.id) + '">' +
-      '<button class="ch-end-btn" data-chapter="' + esc(ch.id) + '">💬 本章说 <span class="ch-end-cnt">' + (chapterCmtCount(ch.id) || '') + '</span> ›</button>' +
-    '</div>' +
     '</div>';
   return segHtml;
 }
@@ -572,7 +578,7 @@ function renderSheet() {
   else if (seg) scrollToStart(seg);
   updateReaderChrome();
   renderToc();
-  decorateComments(state.book.id); // 段评气泡 + 章末本章说计数
+  decorateComments(state.book.id); // 刷新段评气泡
 }
 // 更新进度条/标题/进度文字（滚动时只更新这些，不动正文 DOM）
 function updateReaderChrome() {
@@ -769,7 +775,14 @@ function syncSettingLabels() {
   var fv = $('#rpFontVal'); if (fv) fv.textContent = val(state.font, 17);
   var lv = $('#rpLineVal'); if (lv) lv.textContent = val(state.line, 1.9);
   var mb = $('#rpMode'); if (mb) mb.textContent = state.readMode === 'scroll' ? '滑屏连读' : '点屏翻页';
+  var pb = $('#rpParaToggle'); if (pb) pb.textContent = showPara ? '显示' : '隐藏';
   var nb = $('#rpNight'); if (nb) nb.textContent = document.body.classList.contains('dark') ? '日间模式' : '夜间模式';
+}
+// 段评气泡显示开关
+var showPara = store.get('showpara', true);
+function applyParaSetting() {
+  document.body.classList.toggle('hide-para', !showPara);
+  var pb = $('#rpParaToggle'); if (pb) pb.textContent = showPara ? '显示' : '隐藏';
 }
 function openPanel() {
   $('#reader').classList.add('panel-on');
@@ -806,6 +819,7 @@ $('#rpMode').onclick = function() {
   syncSettingLabels();
 };
 $('#rpNight').onclick = function() { document.body.classList.toggle('dark'); syncSettingLabels(); };
+$('#rpParaToggle').onclick = function() { showPara = !showPara; store.put('showpara', showPara); applyParaSetting(); };
 $('#rpFontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font + 'px'; syncSettingLabels(); };
 $('#rpFontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; syncSettingLabels(); };
 $('#rpLineDown').onclick = function() { state.line = Math.max(1.4, +(val(state.line, 1.9) - 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; syncSettingLabels(); };
@@ -827,8 +841,7 @@ function cmtQuery(bookId, chapterId, para) {
 }
 // 段评数 / 章评数（从缓存读，供 chapterSegHtml 用）
 function paraCmtCount(chId, para) { return (cmtCache.byPara[chId + ':' + para] || []).length; }
-function chapterCmtCount(chId) { return (cmtCache.byChapter[chId] || []).length; }
-// 一次加载整本书的评论，建立索引（章评 + 段评）
+// 一次加载整本书的评论，建立索引（段评）
 async function loadCmtCache(bookId) {
   if (!SUPA_READY) return;
   try {
@@ -860,9 +873,6 @@ async function decorateComments(bookId) {
       b.textContent = n > 0 ? ('💬' + n) : '＋';
       p.appendChild(b);
     });
-    // 章末本章说计数
-    var cnt = seg.querySelector('.ch-end-cnt');
-    if (cnt) cnt.textContent = '(' + chapterCmtCount(chId) + ')';
   });
 }
 // 加载书评计数到书页按钮
@@ -880,11 +890,7 @@ function openComment(type, bookId, chapterId, para) {
   cmtCtx = { type: type, bookId: bookId, chapterId: chapterId, para: para };
   var b = bookById(bookId);
   var title = '书评 · ' + (b ? b.title : '');
-  if (type === 'chapter' || type === 'para') {
-    var c = b && (b.chapters || []).find(function(x){ return x.id === chapterId; });
-    var ctitle = c ? c.title : '章节';
-    title = type === 'chapter' ? ('本章说 · ' + ctitle) : ('段评 · ' + (para + 1) + ' 段');
-  }
+  if (type === 'para') title = '段评 · 第 ' + (para + 1) + ' 段';
   $('#cmtTitle').textContent = title;
   $('#cmtMask').style.display = 'block';
   $('#cmtBox').style.display = 'flex';
@@ -986,20 +992,14 @@ async function renderBookCmt() {
   var mask = $('#cmtMask'); if (mask) mask.onclick = closeComment;
   var close = $('#cmtClose'); if (close) close.onclick = closeComment;
   var post = $('#cmtPost'); if (post) post.onclick = postComment;
-  var rbc = $('#rpBookCmt'); if (rbc) rbc.onclick = function(){ if (state.book) openComment('book', state.book.id, null, null); };
-  // 段评气泡 / 章末本章说：正文里点击（事件委托）
+  var rbc = $('#rpCmtEntry'); if (rbc) rbc.onclick = function(){ if (state.book) openComment('book', state.book.id, null, null); };
+  // 段评气泡：正文里点击（事件委托）
   if (sheetEl) sheetEl.addEventListener('click', function(e){
     var bub = e.target.closest('.para-bubble');
     if (bub && state.book) {
       e.preventDefault(); e.stopPropagation();
       var seg = bub.closest('.ch-seg');
       openComment('para', state.book.id, seg.getAttribute('data-ch'), Number(bub.getAttribute('data-para'))||0);
-      return;
-    }
-    var end = e.target.closest('.ch-end-btn');
-    if (end && state.book) {
-      e.preventDefault(); e.stopPropagation();
-      openComment('chapter', state.book.id, end.getAttribute('data-chapter'), null);
     }
   }, true);
 })();
@@ -1831,6 +1831,7 @@ function openAuthor() {
 // ---- boot ----
 function boot() {
   window.__APP_OK__ = true;
+  applyParaSetting();
   if (!PUBLIC_BOOKS.length && !SUPA_READY) {
     $('#shelf').innerHTML = '<p class="sub" style="padding:20px">书库加载失败，请下拉刷新重试。</p>';
     return;

@@ -200,6 +200,13 @@ t('search no-result tip', await page.evaluate(() => getComputedStyle(document.qu
 await page.click('#searchClear');
 await page.waitForTimeout(250);
 t('clear search restores list', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
+// 书城点书：进书详情页（显示书籍信息+书评），不直接阅读
+await page.click('#cityGrid .book a');
+await page.waitForTimeout(300);
+t('city book opens detail page', await page.evaluate(() => location.hash.indexOf('#book/') === 0 && document.querySelector('#p-book').classList.contains('on')));
+t('detail page shows book info + reviews', !!(await page.$('#bookMeta h1')) && !!(await page.$('#bookCmtSection')));
+await page.evaluate(() => location.hash = '#city');
+await page.waitForTimeout(250);
 
 // ---- 从书城加入书架 ----
 await page.click('#cityGrid [data-add]');
@@ -231,8 +238,9 @@ await page.click('#reader .pad'); // 默认点中心 = 中间 1/3
 await page.waitForTimeout(300);
 t('panel opens on center tap', await page.evaluate(() => document.querySelector('#reader').classList.contains('panel-on')));
 t('panel main view shown', await page.$eval('#rpMain', e => getComputedStyle(e).display !== 'none'));
-t('reader panel has book-comment button', !!(await page.$('#rpBookCmt')));
-await page.click('#rpBookCmt');
+t('reader panel has book info', (await page.textContent('#rpBkTitle')).length > 0);
+t('reader panel has book-comment entry', !!(await page.$('#rpCmtEntry')));
+await page.click('#rpCmtEntry');
 await page.waitForTimeout(250);
 t('panel book-comment opens overlay', (await page.textContent('#cmtTitle')).includes('书评'));
 await page.click('#cmtClose');
@@ -270,6 +278,15 @@ await page.waitForTimeout(100);
 t('panel mode toggles to tap', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode')) === 'tap'));
 await page.click('#rpMode');
 await page.waitForTimeout(100);
+// 段评气泡显示/隐藏开关
+t('para toggle present', !!(await page.$('#rpParaToggle')));
+await page.click('#rpParaToggle');
+await page.waitForTimeout(100);
+t('para toggle hides bubbles', await page.evaluate(() => document.body.classList.contains('hide-para')));
+t('para toggle label hidden', (await page.textContent('#rpParaToggle')).trim() === '隐藏');
+await page.click('#rpParaToggle'); // 恢复显示
+await page.waitForTimeout(100);
+t('para toggle restores bubbles', await page.evaluate(() => !document.body.classList.contains('hide-para')));
 // 返回主视图，展开目录选第2章
 await page.click('#rpSettingsBack');
 await page.waitForTimeout(100);
@@ -520,18 +537,15 @@ await page.fill('#bookCmtInput', '这是一条书评。');
 await page.click('#bookCmtPost');
 await page.waitForTimeout(400);
 t('book comment posted inline', (await page.textContent('#bookCmtSection')).includes('这是一条书评。'));
-// 章评：阅读器章末「本章说」按钮
+// 打开阅读器：章评已删除，功能卡显示书籍信息+书评入口
 await page.evaluate((o) => location.hash = '#reader/' + o.b + '/' + o.c, { b: created.id, c: cmtChId });
 await page.waitForTimeout(400);
-t('reader has chapter-end button', !!(await page.$('.ch-end-btn')));
-await page.click('.ch-end-btn');
-await page.waitForTimeout(250);
-t('chapter comment overlay title', (await page.textContent('#cmtTitle')).includes('本章说'));
-await page.fill('#cmtInput', '这是一条章评。');
-await page.click('#cmtPost');
-await page.waitForTimeout(400);
-t('chapter comment posted', (await page.textContent('#cmtList')).includes('这是一条章评。'));
-await page.click('#cmtClose');
+t('chapter-end button removed', !(await page.$('.ch-end-btn')));
+await page.evaluate(() => togglePanel());
+await page.waitForTimeout(200);
+t('panel shows book cover + title', (await page.$eval('#rpBkCover', e => e.textContent.length)) > 0 && (await page.textContent('#rpBkTitle')).length > 0);
+t('panel has book-comment entry above toc', !!(await page.$('#rpCmtEntry')));
+await page.evaluate(() => closePanel());
 await page.waitForTimeout(150);
 // 段评：正文段落末尾气泡（起点/番茄式）
 t('para bubbles exist in text', (await page.$$eval('.para-bubble', els => els.length)) > 0);
@@ -640,11 +654,8 @@ t('approved chapter shows 已上架 badge', (await page.textContent('#adminList'
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
 t('book visible once a chapter approved', (await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
-// 读者阅读器只显示已上架章：待审核章不在目录
-await page.evaluate(() => {
-  var card = [].find.call(document.querySelectorAll('#cityGrid .book'), function(e){ return e.querySelector('.bt').textContent.indexOf('我的测试小说') >= 0; });
-  if (card) card.querySelector('a').click();
-});
+// 读者阅读器只显示已上架章：待审核章不在目录（书城点书进书页，故用 hash 直接进阅读器验证）
+await page.evaluate((o) => location.hash = '#reader/' + o.b + '/' + o.c, { b: created.id, c: firstChId });
 await page.waitForTimeout(400);
 t('reader shows only approved chapter', (await page.$$eval('#rpToc a', (a) => a.length)) === 1);
 // 管理员下架那一章
