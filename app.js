@@ -381,7 +381,7 @@ function renderCity() {
   $('#cityGrid').innerHTML = list.map(function(b){ return bookCard(b, 'city'); }).join('');
   $('#cityEmpty').style.display = list.length ? 'none' : 'block';
   $('#cityGrid').style.display = list.length ? 'grid' : 'none';
-  var cc = $('#deskCityCount'); if (cc) cc.textContent = (PUBLIC_BOOKS.length + USER_BOOKS.length);
+  var cc = $('#deskCityCount'); if (cc) cc.textContent = list.length; // 与实际展示数量一致（已过滤无上架章的书）
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
 function bindShelfActions(container) {
@@ -500,7 +500,6 @@ function updateReaderChrome() {
   var total = state.book.chapters.length;
   var pct = Math.round((idx + 1) / total * 100);
   $('#prog').style.width = pct + '%';
-  var rt = $('#readerTitle'); if (rt) rt.textContent = state.book.title;
   var rpp = $('#rpProgressText'); if (rpp) rpp.textContent = (idx + 1) + ' / ' + total + ' 章 · ' + pct + '%';
   // 顶部常驻章节条：当前第几章 + 章节名
   var cb = $('#chapterBarText');
@@ -731,9 +730,6 @@ $('#rpFontDown').onclick = function() { state.font = Math.max(14, val(state.font
 $('#rpFontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; syncSettingLabels(); };
 $('#rpLineDown').onclick = function() { state.line = Math.max(1.4, +(val(state.line, 1.9) - 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; syncSettingLabels(); };
 $('#rpLineUp').onclick = function() { state.line = Math.min(2.6, +(val(state.line, 1.9) + 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; syncSettingLabels(); };
-$('#fontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font + 'px'; };
-$('#fontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; };
-$('#nightBtn').onclick = function() { document.body.classList.toggle('dark'); };
 
 // ---- 管理员审核后台 ----
 function openAdmin() {
@@ -879,7 +875,8 @@ function renderReview() {
   badge.textContent = approved ? '已上架' : '待审核';
   badge.className = 'adm-badge ' + (approved ? 'on' : 'off');
   var on = $('#revApprove'), off = $('#revTakeDown');
-  on.textContent = approved ? '重新通过' : '通过上架';
+  on.textContent = '通过上架';
+  on.style.display = approved ? 'none' : ''; // 已上架章节不再显示"重新通过"（无实质作用）
   off.style.display = approved ? '' : 'none';
   $('#revPrev').disabled = reviewCtx.idx <= 0;
   $('#revNext').disabled = reviewCtx.idx >= reviewCtx.list.length - 1;

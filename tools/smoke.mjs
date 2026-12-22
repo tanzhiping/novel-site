@@ -182,7 +182,7 @@ await page.click('#shelf .book a');
 await page.waitForTimeout(350);
 t('shelf book opens reader directly', await page.evaluate(() => document.querySelector('#reader').classList.contains('on') && location.hash.indexOf('#read/') === 0));
 t('reader shows simplified text', (await page.textContent('#sheet')).includes('我要给阿'));
-t('reader title shown', (await page.textContent('#readerTitle')).length > 0);
+t('reader title shown in chapter bar', (await page.textContent('#chapterBarText')).length > 0);
 t('scroll mode default', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode') || '"scroll"') === 'scroll'));
 // 顶部常驻章节条：显示第几章 + 章节名
 t('chapter bar visible', await page.$eval('#chapterBar', e => getComputedStyle(e).display !== 'none'));
