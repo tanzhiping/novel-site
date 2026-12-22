@@ -476,6 +476,29 @@ await page.evaluate(() => location.hash = '#admin');
 await page.waitForTimeout(350);
 t('admin panel opened', await page.evaluate(() => document.querySelector('#p-admin').classList.contains('on')));
 t('admin lists book chapters', (await page.textContent('#adminList')).includes('第 1 章'));
+t('admin chapters folded under book', !!(await page.$('#adminList [data-fold]')) && !!(await page.$('#adminList [data-body]')));
+// 有待审核章节的书默认展开
+t('book with pending chapters expanded by default', await page.$eval('#adminList [data-body]', e => getComputedStyle(e).display !== 'none'));
+// 折叠头可收起/展开
+await page.click('#adminList [data-fold]');
+await page.waitForTimeout(100);
+t('fold header collapses chapters', await page.$eval('#adminList [data-body]', e => getComputedStyle(e).display === 'none'));
+await page.click('#adminList [data-fold]');
+await page.waitForTimeout(100);
+// 审阅弹层：打开看到正文
+await page.click('#adminList [data-review]');
+await page.waitForTimeout(200);
+t('review overlay opens', await page.$eval('#reviewBox', e => getComputedStyle(e).display !== 'none'));
+t('review shows chapter body', (await page.textContent('#revBody')).length > 0);
+t('review shows chapter title', (await page.textContent('#revTitle')).length > 0);
+// 翻章按钮存在（只有1本书2章，下一章可用）
+t('review has next chapter button', !(await page.$eval('#revNext', e => e.disabled)));
+await page.click('#revNext');
+await page.waitForTimeout(100);
+t('review next changes chapter', (await page.textContent('#revMeta')).includes('2 /'));
+await page.click('#revClose');
+await page.waitForTimeout(100);
+t('review overlay closes', await page.$eval('#reviewBox', e => getComputedStyle(e).display === 'none'));
 // 此时有2章待审核（发布3章删了1章）
 t('admin pending count = pending chapters', (await page.textContent('#adminPendingCount')).trim() === '2');
 const chRow = rows.find((r) => r.id === created.id);

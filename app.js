@@ -742,44 +742,109 @@ function openAdmin() {
   if (isAdmin) renderAdmin();
   else if (!SUPA_READY || (!me())) { alert('请先以管理员账号登录'); go('shelf'); }
 }
+// 记录每本书折叠状态（默认：有待审核章节的书展开，其余折叠）
+var adminFold = {};
 function renderAdmin() {
   var box = $('#adminList'); if (!box) return;
-  // 仅列出用户发布的书（公版书由静态 novels.js 提供，无需审核）
   var books = USER_BOOKS.slice();
   var pending = 0;
   books.forEach(function(b){ (b.chapters || []).forEach(function(c){ if (c.approved === false) pending++; }); });
   var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
   var hasChapter = books.some(function(b){ return (b.chapters || []).length; });
-  if (!hasChapter) {
-    box.innerHTML = '<p class="sub">还没有用户发布的章节。</p>';
-    return;
-  }
+  if (!hasChapter) { box.innerHTML = '<p class="sub">还没有用户发布的章节。</p>'; return; }
   var html = '';
   books.forEach(function(b) {
     var chs = sortChapters(b.chapters || []);
     if (!chs.length) return;
-    html += '<div class="adm-book" style="margin-top:16px">' +
-      '<div style="display:flex;align-items:center;gap:10px;padding:6px 2px">' +
+    var pendCnt = chs.filter(function(c){ return c.approved === false; }).length;
+    // 首次进入：有待审核章节的书默认展开
+    if (adminFold[b.id] === undefined) adminFold[b.id] = pendCnt > 0;
+    var open = adminFold[b.id];
+    html += '<div class="adm-book" style="margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden">' +
+      '<button class="adm-book-head" data-fold="' + esc(b.id) + '" style="width:100%;display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--card);border:0;cursor:pointer;text-align:left;color:var(--ink)">' +
       '<div class="adm-cover" style="' + cover(b) + ';width:36px;height:50px;border-radius:5px;flex:none;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center">' + esc(b.title.slice(0,2)) + '</div>' +
-      '<div style="min-width:0"><b>' + esc(b.title) + '</b><div class="sub">' + esc(b.author) + ' · ' + chs.length + ' 章</div></div></div>';
+      '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>' + esc(b.title) + '</b>' +
+      (pendCnt ? '<span class="adm-badge off">' + pendCnt + ' 待审核</span>' : '<span class="adm-badge on">已审完</span>') + '</div>' +
+      '<div class="sub">' + esc(b.author) + ' · ' + chs.length + ' 章</div></div>' +
+      '<span class="adm-fold-arrow" style="color:var(--dim);transition:transform .2s;transform:rotate(' + (open ? '180' : '0') + 'deg)">▾</span>' +
+      '</button>' +
+      '<div class="adm-book-body" data-body="' + esc(b.id) + '" style="display:' + (open ? 'block' : 'none') + '">';
     chs.forEach(function(c) {
       var badge = c.approved === false
         ? '<span class="adm-badge off">待审核</span>'
         : '<span class="adm-badge on">已上架</span>';
       var act = c.approved === false
-        ? '<button class="btn adm-btn" data-on="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">通过上架</button>'
+        ? '<button class="btn adm-btn" data-on="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">通过</button>'
         : '<button class="btn ghost adm-btn" data-off="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">下架</button>';
-      html += '<div class="adm-row" style="display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:6px">' +
+      html += '<div class="adm-row" style="display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:10px 12px">' +
         '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:13px">' + esc(c.title) + '</b>' + badge + '</div>' +
-        '<div class="sub">' + val(c.words, (c.body || '').length) + ' 字</div></div>' + act + '</div>';
+        '<div class="sub">' + val(c.words, (c.body || '').length) + ' 字</div></div>' +
+        '<button class="btn ghost adm-review" data-review="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">审阅</button>' + act + '</div>';
     });
-    html += '</div>';
+    html += '</div></div>';
   });
   box.innerHTML = html;
-  box.querySelectorAll('[data-on]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-on')); reviewChapter(p[0], p[1], true); }; });
-  box.querySelectorAll('[data-off]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-off')); reviewChapter(p[0], p[1], false); }; });
+  // 折叠
+  box.querySelectorAll('[data-fold]').forEach(function(btn){
+    btn.onclick = function() {
+      var id = btn.getAttribute('data-fold');
+      adminFold[id] = !adminFold[id];
+      var body = box.querySelector('[data-body="' + id + '"]');
+      var arrow = btn.querySelector('.adm-fold-arrow');
+      if (body) body.style.display = adminFold[id] ? 'block' : 'none';
+      if (arrow) arrow.style.transform = 'rotate(' + (adminFold[id] ? '180' : '0') + 'deg)';
+    };
+  });
+  bindAdminReview(box);
 }
 function splitKey(s) { var i = String(s).indexOf('|'); return [s.slice(0, i), s.slice(i + 1)]; }
+
+// ---- 章节审阅弹层：读正文 → 直接通过/下架，可翻章连续审核 ----
+var reviewCtx = { list: [], idx: 0 };
+function bindAdminReview(box) {
+  box.querySelectorAll('[data-on]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-on')); reviewChapter(p[0], p[1], true); }; });
+  box.querySelectorAll('[data-off]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-off')); reviewChapter(p[0], p[1], false); }; });
+  box.querySelectorAll('[data-review]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-review')); openReview(p[0], p[1]); }; });
+}
+// 收集所有用户书章节作为审阅序列（按书分组顺序 + 章节序号），方便上下翻章
+function reviewList() {
+  var list = [];
+  USER_BOOKS.slice().forEach(function(b) {
+    sortChapters(b.chapters || []).forEach(function(c) { list.push({ book: b.id, ch: c.id }); });
+  });
+  return list;
+}
+function openReview(bookId, chId) {
+  var list = reviewList();
+  var idx = list.findIndex(function(x){ return x.book === bookId && x.ch === chId; });
+  reviewCtx = { list: list, idx: idx < 0 ? 0 : idx };
+  renderReview();
+  $('#reviewMask').style.display = 'block';
+  $('#reviewBox').style.display = 'flex';
+}
+function closeReview() { $('#reviewMask').style.display = 'none'; $('#reviewBox').style.display = 'none'; }
+function renderReview() {
+  var x = reviewCtx.list[reviewCtx.idx];
+  var b = x && bookById(x.book);
+  var c = b && (b.chapters || []).find(function(k){ return k.id === x.ch; });
+  if (!b || !c) { closeReview(); return; }
+  var approved = c.approved !== false;
+  $('#revBook').textContent = b.title + ' · ' + b.author;
+  $('#revTitle').textContent = c.title;
+  $('#revMeta').textContent = '第 ' + (reviewCtx.idx + 1) + ' / ' + reviewCtx.list.length + ' 章 · ' + val(c.words, (c.body || '').length) + ' 字';
+  $('#revBody').textContent = c.body || '';
+  $('#revBody').style.fontSize = val(state.font, 17) + 'px';
+  var badge = $('#revBadge');
+  badge.textContent = approved ? '已上架' : '待审核';
+  badge.className = 'adm-badge ' + (approved ? 'on' : 'off');
+  var on = $('#revApprove'), off = $('#revTakeDown');
+  on.textContent = approved ? '重新通过' : '通过上架';
+  off.style.display = approved ? '' : 'none';
+  $('#revPrev').disabled = reviewCtx.idx <= 0;
+  $('#revNext').disabled = reviewCtx.idx >= reviewCtx.list.length - 1;
+  $('#reviewBox').scrollTop = 0;
+  var body = $('#revBody'); if (body) body.scrollTop = 0;
+}
 async function reviewChapter(bookId, chId, approved) {
   var b = bookById(bookId);
   var c = b && (b.chapters || []).find(function(x){ return x.id === chId; });
@@ -795,6 +860,38 @@ async function reviewChapter(bookId, chId, approved) {
     alert('《' + name + '》已' + (approved ? '上架' : '下架') + '。');
   } catch(e) { alert('操作失败：' + e.message); }
 }
+// 审阅弹层里的审核操作：调 RPC 后刷新列表 + 弹层状态
+async function reviewCurrent(approved) {
+  var x = reviewCtx.list[reviewCtx.idx];
+  if (!x) return;
+  var b = bookById(x.book);
+  var c = b && (b.chapters || []).find(function(k){ return k.id === x.ch; });
+  var name = c ? c.title : '这一章';
+  if (!confirm('确定要将《' + name + '》' + (approved ? '审核通过并上架？读者可见。' : '下架？读者将无法看到。'))) return;
+  try {
+    await supaFetch('/rest/v1/rpc/set_chapter_approved', {
+      method: 'POST', auth: true,
+      body: JSON.stringify({ p_book: x.book, p_ch: x.ch, p_approved: approved })
+    });
+    await sbLoadBooks();
+    renderAdmin(); renderCity(); renderShelf();
+    renderReview(); // 刷新弹层徽标/按钮
+  } catch(e) { alert('操作失败：' + e.message); }
+}
+// 审阅弹层事件（静态结构，绑定一次）
+(function bindReviewUI(){
+  var mask = $('#reviewMask'), box = $('#reviewBox');
+  if (!mask || !box) return;
+  mask.onclick = closeReview;
+  var close = $('#revClose'); if (close) close.onclick = closeReview;
+  var prev = $('#revPrev'); if (prev) prev.onclick = function(){ if (reviewCtx.idx > 0) { reviewCtx.idx--; renderReview(); } };
+  var next = $('#revNext'); if (next) next.onclick = function(){ if (reviewCtx.idx < reviewCtx.list.length - 1) { reviewCtx.idx++; renderReview(); } };
+  var on = $('#revApprove'); if (on) on.onclick = function(){ reviewCurrent(true); };
+  var off = $('#revTakeDown'); if (off) off.onclick = function(){ reviewCurrent(false); };
+  var fs = $('#revFontUp'), fd = $('#revFontDown');
+  if (fs) fs.onclick = function(){ state.font = Math.min(26, val(state.font,17)+1); $('#revBody').style.fontSize = state.font+'px'; };
+  if (fd) fd.onclick = function(){ state.font = Math.max(14, val(state.font,17)-1); $('#revBody').style.fontSize = state.font+'px'; };
+})();
 
 // ---- 作者后台 ----
 var aBook = null, editingId = null, editingPublished = false;
