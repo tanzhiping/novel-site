@@ -1525,36 +1525,34 @@ function renderAdmin() {
   var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
   if (adminFilter === 'comments') { renderAdminComments(box); return; }
   var hintEl = $('#adminHint'); if (hintEl) hintEl.textContent = '逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。';
-  // 筛选：按「章节」三态分组，各归其位（同一本书可同时出现在多个 tab，各显示对应状态章节）
-  //   待审核：approved=false 且未驳回；已审核：approved=true（审核通过/已上架）；已驳回：approved=false 且 rejected
+  // 筛选：按「章节」分组，已驳回章节（同草稿）不出现在管理后台
+  //   待审核 tab：只列正在等待审核的章节；已审核 tab：只列已上架章节
+  //   同一本书可能同时出现在两个 tab，各自只显示对应状态的章节
   var q = adminQuery.trim().toLowerCase();
-  var chState = function(c) {
-    if (chAwaitingReview(c)) return 'pending';
-    if (c.approved === false && c.rejected) return 'rejected';
-    return 'approved';
-  };
   var books = [];
   allBooks.forEach(function(b) {
     var allChs = sortChapters(b.chapters || []);
     if (!allChs.length) return;
-    var chs = allChs.filter(function(c){ return chState(c) === adminFilter; });
+    var chs = allChs.filter(function(c){
+      if (adminFilter === 'pending') return chAwaitingReview(c);
+      if (adminFilter === 'approved') return c.approved !== false; // 已上架，排除已驳回
+      return false;
+    });
     if (!chs.length) return;
     if (q) {
       var hay = [b.title, b.author, b.owner_name].concat(chs.map(function(c){ return c.title; })).join(' ').toLowerCase();
       if (hay.indexOf(q) < 0) return;
     }
-    books.push({ b: b, chs: chs, total: allChs.length });
+    books.push({ b: b, chs: chs });
   });
   if (!allBooks.some(function(b){ return (b.chapters || []).length; })) { box.innerHTML = '<p class="sub">还没有用户发布的章节。</p>'; return; }
   if (!books.length) {
-    var emptyTip = adminFilter === 'pending' ? '没有待审核的书籍，全部已审核。'
-      : (adminFilter === 'rejected' ? '没有已驳回的章节。' : '还没有已审核的书籍。');
-    box.innerHTML = '<p class="sub">' + (q ? '没有匹配的书籍。' : emptyTip) + '</p>';
+    box.innerHTML = '<p class="sub">' + (q ? '没有匹配的书籍。' : (adminFilter === 'pending' ? '没有待审核的书籍，全部已审核。' : '还没有已审核的书籍。')) + '</p>';
     return;
   }
   var html = '';
   books.forEach(function(item) {
-    var b = item.b, chs = item.chs, total = item.total;
+    var b = item.b, chs = item.chs;
     // 折叠状态按 tab 区分，避免同一本书在两个 tab 互相影响；默认都展开，切换 tab 即可见对应章节
     var foldKey = adminFilter + '|' + b.id;
     if (adminFold[foldKey] === undefined) adminFold[foldKey] = true;
@@ -1566,10 +1564,8 @@ function renderAdmin() {
       '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>' + esc(b.title) + '</b>' +
       (adminFilter === 'pending'
         ? '<span class="adm-badge off">' + chs.length + ' 待审核</span>'
-        : (adminFilter === 'rejected'
-          ? '<span class="adm-badge reject">' + chs.length + ' 已驳回</span>'
-          : '<span class="adm-badge on">' + chs.length + ' 已审</span>')) + '</div>' +
-      '<div class="sub">' + myAvatarTag(b.author, {size:18}) + ' · 共 ' + total + ' 章</div></div>' +
+        : '<span class="adm-badge on">' + chs.length + ' 已审</span>') + '</div>' +
+      '<div class="sub">' + myAvatarTag(b.author, {size:18}) + ' · ' + chs.length + ' 章</div></div>' +
       '<span class="adm-fold-arrow" style="color:var(--dim);transition:transform .2s;transform:rotate(' + (open ? '180' : '0') + 'deg)">▾</span>' +
       '</div>' +
       '<div style="display:flex;gap:6px;flex:none">' +
@@ -1841,11 +1837,14 @@ function bindAdminReview(box) {
   box.querySelectorAll('[data-reject]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-reject')); withBtnLoading(this, '驳回中…', function(){ return rejectChapter(p[0], p[1]); }); }; });
   box.querySelectorAll('[data-review]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-review')); openReview(p[0], p[1]); }; });
 }
-// 收集所有用户书章节作为审阅序列（按书分组顺序 + 章节序号），方便上下翻章
+// 收集所有用户书章节作为审阅序列（按书分组顺序 + 章节序号），方便上下翻章；已驳回章节不出现在管理后台
 function reviewList() {
   var list = [];
   USER_BOOKS.slice().forEach(function(b) {
-    sortChapters(b.chapters || []).forEach(function(c) { list.push({ book: b.id, ch: c.id }); });
+    sortChapters(b.chapters || []).forEach(function(c) {
+      if (c.approved === false && c.rejected) return; // 已驳回同草稿，不进入审阅序列
+      list.push({ book: b.id, ch: c.id });
+    });
   });
   return list;
 }
@@ -1910,7 +1909,13 @@ async function rejectChapter(bookId, chId) {
     });
     await sbLoadBooks();
     renderAdmin();
-    if ($('#reviewBox') && $('#reviewBox').style.display !== 'none') renderReview(); // 审阅弹层若开着则刷新状态
+    // 审阅弹层若开着：重建序列排除刚驳回的章节，跳到下一章（无章可审则关闭）
+    if ($('#reviewBox') && $('#reviewBox').style.display !== 'none') {
+      var list = reviewList();
+      reviewCtx.list = list;
+      reviewCtx.idx = Math.min(reviewCtx.idx, list.length - 1);
+      if (list.length) renderReview(); else closeReview();
+    }
     toast('《' + name + '》已驳回，作者会收到审核未通过通知。');
   } catch(e) { toast('操作失败：' + e.message); }
 }
