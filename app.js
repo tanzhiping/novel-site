@@ -1513,8 +1513,10 @@ function openAdmin() {
 var adminFold = {};
 var adminFilter = 'pending'; // 默认展示待审核书籍；可切 'approved'
 var adminQuery = '';
-// 一本书是否"待审核"：至少有 1 章 approved===false
-function bookHasPending(b) { return (b.chapters || []).some(function(c){ return c.approved === false; }); }
+// 章节是否"正在等待审核"：approved=false 且未被驳回（已驳回的章节已处理过，不再等待审核）
+function chAwaitingReview(c) { return c.approved === false && !c.rejected; }
+// 一本书是否"待审核"：至少有 1 章正在等待审核（全是已上架/已驳回的书不留在待审核列表）
+function bookHasPending(b) { return (b.chapters || []).some(chAwaitingReview); }
 function renderAdmin() {
   var box = $('#adminList'); if (!box) return;
   // tab 高亮（所有分支通用）
@@ -1523,7 +1525,7 @@ function renderAdmin() {
   var hintEl = $('#adminHint'); if (hintEl) hintEl.textContent = '逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。';
   var allBooks = USER_BOOKS.slice();
   var pending = 0;
-  allBooks.forEach(function(b){ (b.chapters || []).forEach(function(c){ if (c.approved === false) pending++; }); });
+  allBooks.forEach(function(b){ (b.chapters || []).forEach(function(c){ if (chAwaitingReview(c)) pending++; }); });
   var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
   // 筛选：待审核/已审核 + 搜索（书名/作者/章节标题）
   var q = adminQuery.trim().toLowerCase();
@@ -1546,7 +1548,7 @@ function renderAdmin() {
   books.forEach(function(b) {
     var chs = sortChapters(b.chapters || []);
     if (!chs.length) return;
-    var pendCnt = chs.filter(function(c){ return c.approved === false; }).length;
+    var pendCnt = chs.filter(chAwaitingReview).length;
     // 首次进入：有待审核章节的书默认展开
     if (adminFold[b.id] === undefined) adminFold[b.id] = pendCnt > 0;
     var open = adminFold[b.id];

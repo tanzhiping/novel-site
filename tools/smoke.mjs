@@ -957,7 +957,12 @@ t('pending chapter has reject button', !!(await page.$('#adminList [data-reject]
 await page.click('#adminList [data-reject]');
 await page.waitForTimeout(700);
 t('reject chapter RPC called', reviewCalls.some(c => c.rejected === true));
-t('rejected badge shown', (await page.textContent('#adminList')).includes('已驳回'));
+// 新逻辑：驳回后本书无「正在等待审核」的章节 → 待审核计数归 0，书从待审核列表移除
+t('admin pending count 0 after reject', (await page.textContent('#adminPendingCount')).trim() === '0');
+t('book removed from pending tab when no awaiting chapter', !(await page.textContent('#adminList')).includes('我的测试小说（改名）'));
+await page.click('.adm-tab[data-filter="approved"]');
+await page.waitForTimeout(250);
+t('rejected badge shown in approved tab', (await page.textContent('#adminList')).includes('已驳回'));
 // 只上架1章，书城即可见
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
@@ -966,19 +971,24 @@ t('book visible once a chapter approved', (await page.textContent('#cityGrid')).
 await page.evaluate((o) => location.hash = '#reader/' + o.b + '/' + o.c, { b: created.id, c: firstChId });
 await page.waitForTimeout(400);
 t('reader shows only approved chapter', (await page.$$eval('#rpToc a', (a) => a.length)) === 1);
-// 管理员下架那一章
+// 管理员下架那一章（书在已审核 tab）
 await page.evaluate(() => location.hash = '#admin');
 await page.waitForTimeout(300);
-await page.click('#adminList [data-off]');
+await page.click('.adm-tab[data-filter="approved"]');
+await page.waitForTimeout(250);
+await page.click('#adminList [data-off^="' + created.id + '|"]');
 await page.waitForTimeout(700);
 t('chapter review RPC called to take down', reviewCalls.some(c => c.ch === firstChId && c.approved === false));
-t('admin pending count back to 2', (await page.textContent('#adminPendingCount')).trim() === '2');
-// 整本下架按钮
+// 下架后该章 approved=false 且无 rejected → 变成待审核，计数回到 1
+t('admin pending count back to 1 after take down', (await page.textContent('#adminPendingCount')).trim() === '1');
+// 整本下架按钮（切回待审核 tab 找本书）
+await page.click('.adm-tab[data-filter="pending"]');
+await page.waitForTimeout(250);
 t('down-book button present', !!(await page.$('#adminList [data-downbook]')));
 await page.click('#adminList [data-downbook]');
 await page.waitForTimeout(700);
 t('down-book RPC called', downBookCalls.some(c => c.book === created.id && c.approved === false));
-t('down-book still pending (all chapters down)', (await page.textContent('#adminPendingCount')).trim() === '2');
+t('down-book still pending (all chapters down)', (await page.textContent('#adminPendingCount')).trim() === '1');
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
 t('book hidden again after all chapters down', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
