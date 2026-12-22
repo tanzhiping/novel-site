@@ -1094,19 +1094,21 @@ await page.waitForTimeout(300);
 t('notify center opens', await page.$eval('#notifyBox', e => getComputedStyle(e).display !== 'none'));
 t('notify lists new-comment notice', (await page.textContent('#notifyList')).includes('新评论') || (await page.textContent('#notifyList')).includes('评论'));
 t('no read-all button', !(await page.$('#notifyReadAll')));
-// 打开即真实已读：数据库全标已读、角标清零、开始倒计时；但保留未读视觉高亮到下次打开
+// 打开即真实已读：数据库全标已读、角标清零、未读标签/红点消失、归入「已读」分组并开始倒计时；仅保留高亮背景到下次打开
 t('first open clears unread badge immediately', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
 t('first open marks all notifications read', notificationRows.every((n) => n.is_read === true));
-t('first open keeps unread visual highlight', !!(await page.$('#notifyList .notify-item.unread')));
-t('visually unread item shows countdown (already read in db)', await page.evaluate(() => {
-  var el = document.querySelector('#notifyList .notify-item.unread');
+t('first open has no unread tag or dot', !(await page.$('#notifyList .nt-unread-tag')) && !(await page.$('#notifyList .nt-dot')));
+t('first open no unread group, all in read group', !(await page.$('#notifyList .nt-group-unread')) && !!(await page.$('#notifyList .nt-group-read')));
+t('first open keeps highlight background', !!(await page.$('#notifyList .notify-item.nt-highlight')));
+t('highlighted item shows countdown (already read in db)', await page.evaluate(() => {
+  var el = document.querySelector('#notifyList .notify-item.nt-highlight');
   return !!el && !!el.querySelector('.nt-countdown');
 }));
 await page.click('#notifyClose');
 await page.waitForTimeout(150);
 await page.click('#bellBtn');
 await page.waitForTimeout(450);
-t('second open has no unread visual', !(await page.$('#notifyList .notify-item.unread')));
+t('second open has no highlight background', !(await page.$('#notifyList .notify-item.nt-highlight')));
 t('second open badge stays clear', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
 // 审核通过类通知：渲染时去掉跳转链接（点击只标已读、不进书籍）
 await page.evaluate(() => renderNotifications([{ id: 'testappr', type: 'chapter_on', title: '章节上架', body: '《第一章》已通过审核上架', link: '#book/x', is_read: false, created_at: new Date().toISOString() }]));

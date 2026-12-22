@@ -1615,10 +1615,10 @@ function splitKey(s) { var i = String(s).indexOf('|'); return [s.slice(0, i), s.
 
 // ---- 通知中心 ----
 // 视觉高亮集合：openNotify 打开时数据库已立即全标已读，但把当时未读的 id 记在这里，
-// 让本次打开仍保留未读视觉（高亮/红点/未读标签/置顶），下次打开清空即变已读样式。
+// 仅让本次打开保留高亮背景（.nt-highlight）；红点/未读标签/分组归属按真实 is_read 立即变已读，
+// 下次打开清空集合即高亮消失。
 var notifyVisualUnread = {};
 var notifyRowsCache = [];
-function notifyVisuallyUnread(n) { return !n.is_read || !!notifyVisualUnread[n.id]; }
 function notifyItemHtml(n) {
   var time = n.created_at ? new Date(n.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
   var noJump = /^(chapter_on|book_on|chapter_off|book_off|chapter_reject)$/.test(n.type || '');
@@ -1630,9 +1630,10 @@ function notifyItemHtml(n) {
     var days = Math.max(0, Math.ceil((del.getTime() - Date.now()) / 86400000));
     countdown = '<span class="nt-countdown">' + days + ' 天后删除</span>';
   }
-  var visUnread = notifyVisuallyUnread(n);
-  return '<div class="notify-item ' + (visUnread ? 'unread' : 'read') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
-    '<div class="nt-title">' + (visUnread ? '<span class="nt-dot"></span>' : '') + esc(n.title || '通知') + (visUnread ? '<span class="nt-unread-tag">未读</span>' : '') + '</div>' +
+  var unread = !n.is_read; // 红点/未读标签/分组/淡化全按真实已读状态
+  var cls = 'notify-item ' + (unread ? 'unread' : 'read') + (notifyVisualUnread[n.id] ? ' nt-highlight' : '');
+  return '<div class="' + cls + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
+    '<div class="nt-title">' + (unread ? '<span class="nt-dot"></span>' : '') + esc(n.title || '通知') + (unread ? '<span class="nt-unread-tag">未读</span>' : '') + '</div>' +
     '<div class="nt-body">' + esc(n.body || '') + '</div>' +
     '<div class="nt-time">' + esc(time) + countdown + '</div></div>';
 }
@@ -1640,22 +1641,20 @@ function bindNotifyItems(box) {
   box.querySelectorAll('[data-notify]').forEach(function(item){
     item.onclick = function(){
       var id = item.getAttribute('data-notify'), link = item.getAttribute('data-link');
-      if (item.classList.contains('unread')) {
-        if (notifyVisualUnread[id]) {
-          // 仅视觉高亮（数据库已读）：取消视觉高亮，不动角标
-          delete notifyVisualUnread[id];
-          renderNotifications(notifyRowsCache);
-        } else {
-          // 真实未读：标已读并记录 read_at
-          supaFetch('/rest/v1/rpc/mark_notification_read', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) })
-            .then(function(){
-              var n = notifyRowsCache.find(function(x){ return x.id === id; });
-              if (n) { n.is_read = true; n.read_at = new Date().toISOString(); }
-              var cnt = box.querySelectorAll('.notify-item.unread').length - 1;
-              renderNotifications(notifyRowsCache);
-              updateBellBadge(cnt);
-            }).catch(function(){});
-        }
+      var n = notifyRowsCache.find(function(x){ return x.id === id; });
+      if (n && !n.is_read) {
+        // 真实未读：标已读并记录 read_at
+        supaFetch('/rest/v1/rpc/mark_notification_read', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) })
+          .then(function(){
+            n.is_read = true; n.read_at = new Date().toISOString();
+            var cnt = notifyRowsCache.filter(function(x){ return !x.is_read; }).length;
+            renderNotifications(notifyRowsCache);
+            updateBellBadge(cnt);
+          }).catch(function(){});
+      } else if (notifyVisualUnread[id]) {
+        // 仅高亮（数据库已读）：点击取消该条高亮，不动角标
+        delete notifyVisualUnread[id];
+        renderNotifications(notifyRowsCache);
       }
       if (link) goLink(link);
     };
@@ -1665,9 +1664,9 @@ function renderNotifications(rows) {
   var box = $('#notifyList'); if (!box) return;
   notifyRowsCache = rows || [];
   if (!notifyRowsCache.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
-  // 未读置顶、已读不折叠全部列出，视觉区分未读（高亮+红点+未读标签）与已读（淡化）
-  var unread = notifyRowsCache.filter(notifyVisuallyUnread);
-  var read = notifyRowsCache.filter(function(n){ return !notifyVisuallyUnread(n); });
+  // 未读置顶、已读不折叠全部列出，按真实 is_read 分组（高亮仅作背景提示，不影响分类）
+  var unread = notifyRowsCache.filter(function(n){ return !n.is_read; });
+  var read = notifyRowsCache.filter(function(n){ return !!n.is_read; });
   var html = '';
   if (unread.length) {
     html += '<div class="nt-group-label nt-group-unread">未读 (' + unread.length + ')</div>';

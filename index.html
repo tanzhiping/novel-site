@@ -202,6 +202,9 @@ body.hide-para .para-bubble { display: none !important; }
 .notify-item { padding: 12px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-left: 3px solid transparent; border-radius: 9px; cursor: pointer; background: var(--card); transition: background .15s, border-color .15s; }
 .notify-item.unread { background: rgba(91,141,239,.1); border-color: rgba(91,141,239,.3); border-left: 4px solid var(--accent); }
 .notify-item.unread:hover { background: rgba(91,141,239,.16); }
+/* 打开通知后数据库已标已读，仅临时保留高亮背景到下次打开（红点/未读标签/分组按真实已读状态） */
+.notify-item.nt-highlight { background: rgba(91,141,239,.1); border-color: rgba(91,141,239,.3); border-left: 4px solid var(--accent); opacity: 1; }
+.notify-item.nt-highlight:hover { background: rgba(91,141,239,.16); }
 .notify-item.read { opacity: .72; }
 .notify-item.read .nt-title { color: var(--dim); font-weight: 600; }
 .notify-item .nt-title { font-size: 14px; font-weight: 700; color: var(--ink); }
@@ -704,12 +707,12 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.0446-c56ae854</div>
+<div class="buildver" id="buildVer">版本 20261223.0455-42d43e8a</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=4579d80a30"></script>
-<script src="app.js?v=89c7865d1f"></script>
+<script src="app.js?v=f48f2c08c0"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
