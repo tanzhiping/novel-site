@@ -37,6 +37,12 @@ let refreshCalls = 0; // 统计刷新令牌请求次数
 let adminUids = []; // 模拟 admins 表：哪些 uid 是管理员（初始为空，测试用户是普通作者）
 let reviewCalls = []; // 记录审核操作（set_book_approved 调用）
 let downBookCalls = []; // 记录整本下架操作（set_book_all_chapters 调用）
+// 模拟数据库 _sync_book_approved：书级 approved = 是否有任意已上架章节
+function syncApproved(row) {
+  if (!row) return;
+  let chs = typeof row.chapters === 'string' ? JSON.parse(row.chapters) : (row.chapters || []);
+  row.approved = chs.some((c) => c.approved !== false);
+}
 let commentRows = []; // 模拟 comments 表
 let likeRows = []; // 模拟 comment_likes 表
 let notificationRows = []; // 模拟 notifications 表
@@ -90,6 +96,7 @@ await page.route(SUPA + '/**', async (route) => {
         if (body.p_approved) { delete c.rejected; delete c.reject_reason; }
       }
       row.chapters = chs;
+      syncApproved(row);
     }
     return json(200, null);
   }
@@ -102,6 +109,7 @@ await page.route(SUPA + '/**', async (route) => {
       const c = chs.find((x) => x.id === body.p_ch);
       if (c) { c.approved = false; c.rejected = true; c.reject_reason = body.p_reason || ''; }
       row.chapters = chs;
+      syncApproved(row);
     }
     return json(200, null);
   }
@@ -809,6 +817,7 @@ const firstChId = chsNow[0].id;
 await page.click('#adminList [data-on]');
 await page.waitForTimeout(700);
 t('chapter review RPC called to approve', reviewCalls.some(c => c.ch === firstChId && c.approved === true));
+t('book-level approved synced after chapter approve', (rows.find((r) => r.id === created.id) || {}).approved === true);
 t('admin pending count now 1', (await page.textContent('#adminPendingCount')).trim() === '1');
 t('approved chapter shows 已上架 badge', (await page.textContent('#adminList')).includes('已上架'));
 // 驳回：待审核章节有"驳回"按钮，点后标记已驳回并调 RPC

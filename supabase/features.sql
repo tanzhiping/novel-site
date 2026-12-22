@@ -154,7 +154,28 @@ begin
 end $$;
 grant execute on function public.notify_new_comment(text, text) to authenticated;
 
--- 覆盖章节审核 RPC：加入上下架通知
+-- 同步书级 approved：只要存在至少 1 章已上架(approved<>false，旧章无键视为已上架)就为 true，
+-- 否则 false。这样 RLS(approved=true) 才能让未登录读者读到已通过章节的书。
+create or replace function public._sync_book_approved(p_book text)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  chs jsonb;
+  c jsonb;
+  any_ok boolean := false;
+begin
+  select chapters into chs from public.books where id = p_book;
+  if chs is not null and jsonb_typeof(chs) = 'array' then
+    for c in select * from jsonb_array_elements(chs) loop
+      if coalesce((c->>'approved')::boolean, true) then
+        any_ok := true;
+        exit;
+      end if;
+    end loop;
+  end if;
+  update public.books set approved = any_ok where id = p_book;
+end $$;
+
+-- 覆盖章节审核 RPC：加入上下架通知 + 联动书级 approved
 create or replace function public.set_chapter_approved(p_book text, p_ch text, p_approved boolean)
   returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -172,6 +193,7 @@ begin
         chs := jsonb_set(chs, ARRAY[i::text], (chs -> i) - 'rejected' - 'reject_reason');
       end if;
       update public.books set chapters = chs, updated_at = now() where id = p_book;
+      perform public._sync_book_approved(p_book);
       if p_approved then
         perform public._notify_book_owner(p_book, 'chapter_on', '章节上架', '《' || coalesce(ctitle,'章节') || '》已通过审核上架', '#reader/' || p_book || '/' || p_ch, true);
       else
@@ -200,6 +222,7 @@ begin
       chs := jsonb_set(chs, ARRAY[i::text, 'rejected'], to_jsonb(true));
       chs := jsonb_set(chs, ARRAY[i::text, 'reject_reason'], to_jsonb(coalesce(p_reason, '')));
       update public.books set chapters = chs, updated_at = now() where id = p_book;
+      perform public._sync_book_approved(p_book);
       perform public._notify_book_owner(p_book, 'chapter_reject', '审核未通过',
         '《' || coalesce(ctitle,'章节') || '》审核未通过' || (case when coalesce(p_reason,'') <> '' then '：' || p_reason else '，请修改后重新提交' end),
         '#book/' || p_book, true);

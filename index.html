@@ -156,7 +156,7 @@ body.dark .adm-badge.reject { color: #ff9a8f; background: #3d1f1c; }
 .rev-foot { display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .rev-foot .btn { padding: 10px 6px; font-size: 13px; }
 /* 评论弹层 */
-.cmt-mask { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 42; }
+.cmt-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.5); z-index: 42; }
 .cmt-box { position: fixed; left: 0; right: 0; bottom: 0; top: 12%; z-index: 43; background: var(--card); border-radius: 16px 16px 0 0; flex-direction: column; overflow: hidden; box-shadow: 0 -6px 30px rgba(0,0,0,.2); }
 .cmt-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .cmt-head b { font-size: 15px; }
@@ -181,7 +181,7 @@ body.dark .adm-badge.reject { color: #ff9a8f; background: #3d1f1c; }
 .para-bubble.zero { color: var(--dim); background: transparent; opacity: .5; }
 body.hide-para .para-bubble { display: none !important; }
 /* 书架书卡长按选项卡 */
-.ba-mask { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 44; }
+.ba-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.5); z-index: 44; }
 .ba-sheet { position: fixed; left: 12px; right: 12px; bottom: 18px; z-index: 45; background: var(--card); border-radius: 16px; padding: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
 .ba-title { text-align: center; font-size: 12px; color: var(--dim); padding: 10px 0 6px; }
 .ba-item { display: block; width: 100%; border: 0; background: var(--bg); color: var(--ink); border-radius: 12px; padding: 14px; font-size: 15px; margin-bottom: 8px; }
@@ -654,7 +654,7 @@ body.hide-para .para-bubble { display: none !important; }
   <div class="nb-head"><b>通知</b><button class="btn ghost" id="notifyClose" style="padding:6px 12px">关闭</button></div>
   <div class="notify-list" id="notifyList"></div>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.2152-d5deba91</div>
+<div class="buildver" id="buildVer">版本 20261222.2311-8ef43105</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>

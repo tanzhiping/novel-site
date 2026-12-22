@@ -27,7 +27,7 @@ novel-site/
 ├── supabase/features.sql # 点赞(每人一次可取消)+评论审核+通知（在 admin.sql/comments.sql 之后执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（209 项，mock Supabase API，手机视口，含章节级审核+三级评论）
+├── tools/smoke.mjs       # 主无头测试（210 项，mock Supabase API，手机视口，含章节级审核+三级评论）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
@@ -114,7 +114,8 @@ novel-site/
 18. **小米自带浏览器正文空白（2026-12 已修）**：UC 正常但小米自带浏览器（系统 WebView 内核较老）阅读器正文不显示、其他功能正常。根因：阅读器 `.pad`/`.sheet` 用较新的 `inset:0` CSS 简写定位（Chrome 87+ 才支持），老 WebView 不认识 → 容器无法铺满、高度塌陷 → 正文不可见；而章节条/功能卡用传统 `top/left/right/bottom` 所以正常。**修复：全部 `inset:0` 换成 `top:0;right:0;bottom:0;left:0`**（共4处：pad/sheet/panel-mask/rev-mask），并把 `scrollIntoView({block:'start'})` 包一层 `scrollToStart()` 兼容降级（老浏览器只支持 boolean 参数）。⚠️ 教训：面向国内杂牌/系统浏览器，避免用太新的 CSS 属性（inset、gap 等），优先传统写法。
 19. **删 DOM 元素必须同步删 JS 绑定（2026-12 审查）**：删掉 `#fontDown/#fontUp/#nightBtn/#readerTitle` 后，app.js 里残留的 `$('#fontDown').onclick=...` 会因 `$()` 返回 null 而**直接抛错、中断整个脚本**（页面全白）。删元素后务必 grep 清理对应 `.onclick`/`.addEventListener`。审查手法：`grep -oE "\$\('#[a-zA-Z0-9_-]+'\)" app.js` 提取所有静态 id，逐个验证 HTML 里是否存在。
 20. **书级 approved 与章节级审核脱节（2026-12 修）**：审核改成章节级后，作者后台书列表徽标仍读**书级** `b.approved`（创建时默认 false，章节审核只改 `chapters[].approved` 不改书级字段）→ 章节全通过仍显示"待审核"。**修复：加 `bookApproval(b)` 按章节统计 approved/pending 判断徽标**（全通过=已上架、部分=「X章待审核」、无章节=暂无章节）。书级 approved 只保留作"整本下架"应急，不代表日常审核状态。另：审核通知 `_notify_book_owner` 原本排除作者自己操作，导致管理员=作者本人审核自己书收不到通知——加 `p_notify_self` 参数（审核传 true、新评论传 false），并 `drop function` 旧的5参数版本避免重载歧义。另：创建书弹窗 `#makeBook` 成功后停留 disabled，`openNewBookModal()` 每次打开要重置按钮状态，否则第二次创建点不动。
-21. **GitHub Pages 构建失败导致改动不上线（2026-12）**：推送后线上构建号一直是旧的，查 `GET /repos/{owner}/{repo}/pages/builds` 发现最新提交状态 `errored`（error: "Page build failed."），而更早的提交是 `built`。根因是 Jekyll 构建过程对仓库里某些文件/目录解析失败。**修复：仓库根目录加空文件 `.nojekyll`**，让 Pages 直接静态部署、跳过 Jekyll 处理，加后构建立刻 `built`、线上秒更。⚠️ 教训：推送后必须确认线上构建号真的更新（不能只看 git push 成功）；若卡住先查 Pages builds API 状态，构建失败就加 `.nojekyll`。另：发布报 "Failed to fetch" 是浏览器网络层失败（服务端项目 ACTIVE_HEALTHY、REST 200、触发器正常），常见于跨地区/移动网络/UC 省流量代理——`supaFetch` 加 `fetchWithRetry()`（20s 超时 + 网络错误重试 2 次 + 友好提示）缓解。
+21. **未登录读者书城为空（2026-12 自检发现并修）**：章节级审核上线后，审核只改 `chapters[].approved`，但 books 的 RLS 读策略仍是 `approved = true or owner_id = auth.uid() or is_admin()`（书级字段），新书书级 `approved` 默认 false 且从不更新 → 匿名(未登录)读取返回 0 本，作者/管理员因 `owner_id=auth.uid()` 能看到所以没暴露。**修复：加 `_sync_book_approved(p_book)` 函数（有任意章 `approved!==false` 则书级 true），在 `set_chapter_approved`/`reject_chapter` 改完 chapters 后调用**；测试 mock 加 `syncApproved()` 同步。⚠️ 管理接口(PAT)无 JWT 上下文时 `auth.uid()` 为空 → `is_admin()` 为 false → 触发器 `guard_book_approved` 会把书级 approved 还原，所以补数据/调 `_sync_book_approved` 必须带 `set local request.jwt.claims = '{"sub":"<管理员uid>","role":"authenticated"}'`；真实前端管理员登录态自带 JWT 无此问题。另：新增弹层 `.cmt-mask`/`.ba-mask` 曾回归用 `inset:0`（小米老 WebView 不支持），已改回四边定位，加新覆盖层时务必避免 `inset`。
+22. **GitHub Pages 构建失败导致改动不上线（2026-12）**：推送后线上构建号一直是旧的，查 `GET /repos/{owner}/{repo}/pages/builds` 发现最新提交状态 `errored`（error: "Page build failed."），而更早的提交是 `built`。根因是 Jekyll 构建过程对仓库里某些文件/目录解析失败。**修复：仓库根目录加空文件 `.nojekyll`**，让 Pages 直接静态部署、跳过 Jekyll 处理，加后构建立刻 `built`、线上秒更。⚠️ 教训：推送后必须确认线上构建号真的更新（不能只看 git push 成功）；若卡住先查 Pages builds API 状态，构建失败就加 `.nojekyll`。另：发布报 "Failed to fetch" 是浏览器网络层失败（服务端项目 ACTIVE_HEALTHY、REST 200、触发器正常），常见于跨地区/移动网络/UC 省流量代理——`supaFetch` 加 `fetchWithRetry()`（20s 超时 + 网络错误重试 2 次 + 友好提示）缓解。
 
 ## 可做的下一步（按价值排序）
 
@@ -130,7 +131,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：209 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：210 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs
