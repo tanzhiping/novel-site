@@ -218,13 +218,26 @@ function supaHeaders(withAuth) {
   if (withAuth && session && session.access_token) h['Authorization'] = 'Bearer ' + session.access_token;
   return h;
 }
+// 单设备登录：每次登录生成随机 sid（会话标识），刷新令牌时保留原 sid
+function newSid() {
+  try {
+    if (window.crypto && crypto.getRandomValues) {
+      var a = new Uint8Array(16); crypto.getRandomValues(a);
+      var s = '';
+      for (var i = 0; i < a.length; i++) s += ('0' + a[i].toString(16)).slice(-2);
+      return s;
+    }
+  } catch(e) {}
+  return Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
 // 保存会话：连同 refresh_token 与过期时间一起存，供过期后续期
-function setSession(d) {
+function setSession(d, keepSid) {
   session = {
     access_token: d.access_token,
     refresh_token: d.refresh_token || null,
     expires_at: d.expires_in ? Date.now() + d.expires_in * 1000 : null,
-    user: d.user
+    user: d.user,
+    sid: (keepSid && session && session.sid) ? session.sid : newSid()
   };
   store.put('session', session);
 }
@@ -245,7 +258,7 @@ async function refreshSession() {
           refresh_token: d.refresh_token || session.refresh_token,
           expires_in: d.expires_in,
           user: d.user || session.user
-        });
+        }, true); // 刷新保留原 sid，避免刷新令牌把自己误判为"异地登录"
         return true;
       }
       return false;
@@ -290,6 +303,13 @@ async function supaFetch(path, opts) {
   // 请求前：token 临近过期（60 秒内）先续期，避免用到期 token
   if (withAuth && session && session.expires_at && Date.now() >= session.expires_at - 60000) {
     await refreshSession();
+  }
+  // 单设备登录：写操作前校验本会话是否仍是最新登录的会话（60 秒节流，避免每次都查库）
+  // 函数不存在/网络异常时容错放行，保证向后兼容（老项目未执行 auth.sql 也不影响使用）
+  if (withAuth && !opts.skipSessionCheck && session && opts.method && opts.method.toUpperCase() !== 'GET') {
+    if (!(await verifySingleSession())) {
+      throw Object.assign(new Error('账号已在其他设备登录，请重新登录'), { authExpired: true });
+    }
   }
   opts.headers = Object.assign(supaHeaders(withAuth), opts.headers || {});
   // 网络层容错：跨地区/移动网络偶发 "Failed to fetch"，带超时 + 重试（网络错误多因请求未发出，重试安全）
@@ -383,6 +403,46 @@ async function sbLogout() {
   try { await supaFetch('/auth/v1/logout', { method: 'POST', auth: false }); } catch(e) {}
   session = null; store.del('session');
 }
+// 被其他设备挤下线时的统一清理
+function forceLogoutLocal() {
+  session = null; store.del('session');
+  isAdmin = false;
+  USER_BOOKS = []; rebuildBooks();
+  try { updateBellBadge(0); } catch(e) {}
+  renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+  if (cur === 'admin' || cur === 'author') go('shelf');
+}
+// 登录成功后上报会话标识（覆盖同账号旧会话）。走原生请求，避免被单设备校验拦截。
+async function sbClaimSession() {
+  if (!SUPA_READY || !session || !session.sid || !myUid()) return;
+  try {
+    await fetchWithRetry(SUPA_URL + '/rest/v1/rpc/claim_session', {
+      method: 'POST', headers: supaHeaders(true), body: JSON.stringify({ p_sid: session.sid })
+    });
+  } catch(e) { console.warn('上报会话失败', e); }
+}
+// 校验当前会话是否仍是最新登录的；返回 false 表示已被挤下线（内部已清理并提示）
+var lastSessionCheck = 0;
+async function verifySingleSession(force) {
+  if (!SUPA_READY || !session || !session.user || !session.user.id || !session.sid) return true;
+  var now = Date.now();
+  if (!force && now - lastSessionCheck < 60000) return true;
+  lastSessionCheck = now;
+  try {
+    var r = await fetchWithRetry(SUPA_URL + '/rest/v1/rpc/check_session', {
+      method: 'POST', headers: supaHeaders(true), body: JSON.stringify({ p_sid: session.sid })
+    });
+    if (!r.ok) return true; // RPC 未部署/无权限：容错放行，保证老项目可用
+    var text = await r.text();
+    var ok = text ? JSON.parse(text) : true;
+    if (ok === false) {
+      forceLogoutLocal();
+      toast('账号已在其他设备登录，已自动退出');
+      return false;
+    }
+    return true;
+  } catch(e) { return true; } // 网络错误放行，避免误踢
+}
 function requireLogin() {
   if (!SUPA_READY) { toast('站点尚未配置数据库（Supabase），请联系管理员'); return false; }
   if (!me()) { toast('请先登录'); return false; }
@@ -434,6 +494,8 @@ function renderDeskUser() {
 }
 $('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : '#shelf'; };
 function route() {
+  var rec = parseRecoveryHash();
+  if (rec) { openResetModal(rec); return; } // 找回密码链接（含已打开页面粘贴链接的场景）：弹改密框，不走页面路由
   if (!BOOKS.length) return;
   var h = location.hash;
   if (h === '#author') openAuthor();
@@ -1604,9 +1666,11 @@ function renderAuthUI() {
       '<div class="pc-guest-sub">登录后可写作发布、管理作品与评论</div>' +
       '<div class="authrow"><input id="authEmail" type="email" placeholder="邮箱"><input id="authPass" type="password" placeholder="密码"></div>' +
       '<div class="pc-auth-btns"><button class="btn" id="btnLogin">登录</button><button class="btn ghost" id="btnSignup">注册</button></div>' +
+      '<button class="auth-mini-link" id="btnForgot">忘记密码？</button>' +
       '</div>';
     $('#btnLogin').onclick = doLogin;
     $('#btnSignup').onclick = doSignup;
+    $('#btnForgot').onclick = openForgotModal;
   } else {
     var nick = displayName(), email = me().email || '';
     box.innerHTML = '<div class="pc-user">' +
@@ -1697,6 +1761,7 @@ async function doLogin() {
   if (!email || !pass) return toast('请填邮箱和密码');
   try {
     await sbLogin(email, pass);
+    await sbClaimSession(); // 上报本次会话，挤掉该账号在其他设备的登录
     await sbLoadBooks();
     await sbLoadShelf();
     await sbCheckAdmin();
@@ -1710,11 +1775,13 @@ async function doLogin() {
 async function doSignup() {
   var email = $('#authEmail').value.trim(), pass = $('#authPass').value;
   if (!email || !pass) return toast('请填邮箱和密码');
+  if (!/^\S+@\S+\.\S+$/.test(email)) return toast('邮箱格式不正确');
   if (pass.length < 6) return toast('密码至少 6 位');
   try {
     var d = await sbSignup(email, pass);
     if (d && d.access_token) {
       setSession(d);
+      await sbClaimSession();
       await sbLoadBooks();
       await sbLoadShelf();
       await sbCheckAdmin();
@@ -1723,9 +1790,27 @@ async function doSignup() {
       go(cur);
       toast('注册成功，已自动登录');
     } else {
-      toast('注册成功！请查收验证邮件后登录（若邮箱验证已开启）');
+      // 已开启邮箱验证：必须点邮件里的验证链接后才能登录
+      var r = await uiDialog({
+        title: '注册成功，请验证邮箱',
+        message: '验证邮件已发送到 ' + email + '，请去邮箱点击验证链接后再登录。没收到可点「重发验证邮件」。',
+        okText: '知道了', cancelText: '重发验证邮件'
+      });
+      if (r === null) {
+        try {
+          await sbResend(email, 'signup');
+          toast('验证邮件已重新发送，请查收');
+        } catch(e2) { toast('重发失败：' + (e2.message || '')); }
+      }
     }
-  } catch(e) { toast('注册失败：' + e.message); }
+  } catch(e) {
+    var msg = (e && e.message) || '';
+    if (/already registered|already exists|user already|registered/i.test(msg)) {
+      toast('该邮箱已注册，请直接登录；忘记密码可点「忘记密码」找回');
+    } else {
+      toast('注册失败：' + msg);
+    }
+  }
 }
 async function doLogout() {
   await sbLogout();
@@ -1736,6 +1821,96 @@ async function doLogout() {
   go(cur === 'admin' ? 'shelf' : cur);
   toast('已退出');
 }
+
+// ---- 注册验证 / 找回密码 ----
+async function sbResend(email, type) {
+  return supaFetch('/auth/v1/resend', { method: 'POST', auth: false,
+    body: JSON.stringify({ email: email, type: type || 'signup' }) });
+}
+async function sbRecover(email) {
+  return supaFetch('/auth/v1/recover', { method: 'POST', auth: false,
+    body: JSON.stringify({ email: email }) });
+}
+// 找回密码邮件跳回本站时，token 以 hash 形式带回，需先解析出来再走正常路由
+function parseRecoveryHash() {
+  var h = location.hash || '';
+  if (h.indexOf('access_token=') < 0 || h.indexOf('type=recovery') < 0) return null;
+  var p = {};
+  h.replace(/^#/, '').split('&').forEach(function(kv) {
+    var i = kv.indexOf('=');
+    if (i > 0) { try { p[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); } catch(e) {} }
+  });
+  if (!p.access_token) return null;
+  return { access_token: p.access_token, refresh_token: p.refresh_token || '', expires_in: parseInt(p.expires_in, 10) || 3600 };
+}
+var pendingRecovery = null;
+function openResetModal(rec) {
+  pendingRecovery = rec || pendingRecovery;
+  var m = $('#resetMask'); if (!m) return;
+  $('#resetPass').value = ''; $('#resetPass2').value = '';
+  m.style.display = 'block'; $('#resetModal').style.display = 'block';
+}
+function closeResetModal() {
+  var m = $('#resetMask'); if (m) m.style.display = 'none';
+  var b = $('#resetModal'); if (b) b.style.display = 'none';
+}
+async function doResetPassword() {
+  var p1 = $('#resetPass').value, p2 = $('#resetPass2').value;
+  if (!p1 || p1.length < 6) return toast('新密码至少 6 位');
+  if (p1 !== p2) return toast('两次输入的密码不一致');
+  if (!pendingRecovery) return toast('重置链接已失效，请重新申请找回密码');
+  // 用邮件里的 token 建立临时会话（跳过单设备校验），再更新密码
+  setSession({ access_token: pendingRecovery.access_token, refresh_token: pendingRecovery.refresh_token,
+    expires_in: pendingRecovery.expires_in, user: { id: '', email: '' } });
+  try {
+    await supaFetch('/auth/v1/user', { method: 'PUT', auth: true, skipSessionCheck: true,
+      body: JSON.stringify({ password: p1 }) });
+    pendingRecovery = null;
+    session = null; store.del('session');
+    try { history.replaceState(null, '', location.pathname + location.search); }
+    catch(e) { location.hash = ''; }
+    closeResetModal();
+    toast('密码已修改，请用新密码登录');
+    renderAuthUI(); go('shelf');
+  } catch(e) {
+    session = null; store.del('session');
+    toast('修改失败：' + ((e && e.message) || '链接已失效') + '，请重新申请找回密码');
+  }
+}
+function openForgotModal() {
+  var m = $('#forgotMask'); if (!m) return;
+  var emailInput = $('#authEmail');
+  $('#forgotEmail').value = emailInput ? emailInput.value.trim() : '';
+  m.style.display = 'block'; $('#forgotModal').style.display = 'block';
+}
+function closeForgotModal() {
+  var m = $('#forgotMask'); if (m) m.style.display = 'none';
+  var b = $('#forgotModal'); if (b) b.style.display = 'none';
+}
+async function doForgotPassword() {
+  var email = $('#forgotEmail').value.trim();
+  if (!email) return toast('请填注册邮箱');
+  if (!/^\S+@\S+\.\S+$/.test(email)) return toast('邮箱格式不正确');
+  try {
+    await sbRecover(email);
+    closeForgotModal();
+    toast('重置密码邮件已发送，请查收邮箱并按提示操作');
+  } catch(e) { toast('发送失败：' + ((e && e.message) || '')); }
+}
+(function bindAccountUI(){
+  var fm = $('#forgotMask'), fc = $('#forgotClose'), fs = $('#forgotSend');
+  if (fm) fm.onclick = closeForgotModal;
+  if (fc) fc.onclick = closeForgotModal;
+  if (fs) fs.onclick = doForgotPassword;
+  var fe = $('#forgotEmail');
+  if (fe) fe.addEventListener('keydown', function(e){ if (e.key === 'Enter') doForgotPassword(); });
+  var rm = $('#resetMask'), rc = $('#resetClose'), rs = $('#resetSave');
+  if (rm) rm.onclick = closeResetModal;
+  if (rc) rc.onclick = closeResetModal;
+  if (rs) rs.onclick = doResetPassword;
+  var rp = $('#resetPass2');
+  if (rp) rp.addEventListener('keydown', function(e){ if (e.key === 'Enter') doResetPassword(); });
+})();
 function myBooks() {
   var uid = myUid();
   return USER_BOOKS.filter(function(b){ return uid && b.owner_id === uid; });
@@ -2339,6 +2514,9 @@ function boot() {
   rebuildBooks();
   renderShelf();
   renderCity();
+  // 找回密码邮件跳回：先解析 token 并弹出改密框，不让 hash 被当成页面路由
+  var rec = parseRecoveryHash();
+  if (rec) { renderAuthUI(); openResetModal(rec); return; }
   if (SUPA_READY) {
     sbLoadBooks().then(function(){ return sbLoadShelf(); }).then(function(){ return sbCheckAdmin(); }).then(function(){
       renderShelf(); renderCity(); renderDeskUser();
@@ -2346,6 +2524,9 @@ function boot() {
       if (cur === 'author') renderAuthorBooks();
       // 直接访问 #admin：检测完成后，管理员渲染列表，非管理员踢回书架
       if (cur === 'admin') { if (isAdmin) renderAdmin(); else go('shelf'); }
+      // 老会话补齐 sid（升级到单设备登录体系），再校验是否已被挤下线
+      if (session && session.user && !session.sid) { session.sid = newSid(); store.put('session', session); }
+      if (session && session.user) verifySingleSession(true);
     }).catch(function(e){ console.error('加载用户书失败', e); });
   }
   if (location.hash) route(); else go('shelf');

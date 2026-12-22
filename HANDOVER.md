@@ -27,7 +27,7 @@ novel-site/
 ├── supabase/features.sql # 点赞(每人一次可取消)+评论审核+通知（在 admin.sql/comments.sql 之后执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（215 项，mock Supabase API，手机视口，含章节级审核+三级评论）
+├── tools/smoke.mjs       # 主无头测试（229 项，mock Supabase API，手机视口，含章节级审核+三级评论+账号验证/找回密码/单设备登录）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
@@ -35,9 +35,13 @@ novel-site/
 ## 部署 / 配置（关键）
 
 1. **建 Supabase 项目**（免费）：https://supabase.com → New project。
-2. **执行 SQL**：SQL Editor 里先跑 `supabase/schema.sql`（含 books 表 + shelf 书架表 + RLS），再跑 `supabase/seed.sql`。**若之前已建过 books 表，重跑 schema.sql 是幂等的**（`create table if not exists` + `drop policy if exists`），会补建 shelf 表，不影响已有数据。
+2. **执行 SQL**：SQL Editor 里按序跑 `supabase/schema.sql` → `admin.sql` → `comments.sql` → `features.sql` → **`auth.sql`（账号体系，本次新增）**。全部幂等，可重复执行，不影响已有数据。
 3. **填配置**：把 `config.js` 两行改成项目 URL 和 anon key（Project Settings → API 里拿）。anon key 是公开的，放前端安全由 RLS 保证。
-4. **邮箱验证**：默认开启，测试时可到 Authentication → Providers → Email 关掉 "Confirm email"，否则注册后要先验证邮件。
+4. **邮箱验证 / 找回密码（本次新增，需控制台配置）**：
+   - Authentication → Providers → Email → 打开 **Confirm email**（开启后注册需点邮件验证链接才能登录；一个邮箱只能注册一个账号由 Supabase 天然保证，email 唯一）。
+   - Authentication → URL Configuration → **Site URL** 设为 `https://你的域名`，**Redirect URLs** 增加 `https://你的域名/**`（否则找回密码邮件链接跳不回本站）。
+   - 前端：注册后提示去邮箱验证并可点「重发验证邮件」；登录卡片下方「忘记密码？」弹窗输入邮箱发重置邮件；邮件链接带 token 跳回后自动弹「设置新密码」。
+   - 单设备登录：登录后上报随机 sid 存 `user_sessions`（新登录覆盖旧 sid），写操作前调 `check_session` 校验，失败即强制退出（后登录挤掉先登录）。未执行 auth.sql 时该校验容错放行，不影响使用。
 5. **打版本号（每次改完前端必做）**：`node tools/version.mjs`。它按各资源内容 hash 自动更新 index.html 里的 `?v=`，并把构建号写进页面底部。文件改了 hash 就变（强制浏览器拉新），没改就不变（继续用缓存）——**不用再手动改版本号、用户也不用清缓存**。
 6. **上线**：`git add -A && git commit && git push`，Pages 1–2 分钟生效。
 
@@ -51,7 +55,7 @@ novel-site/
 - **草稿**：本机 localStorage `yg-drafts`（不上服务器）。
 - **书架收藏**：localStorage `yg-shelf` = `[书id,...]`。书架只显示这里收藏的书；书城点"加入书架"/"移出书架"维护它。
 - **本地导入书**：localStorage `yg-localbooks` = `[书对象,...]`（id 前缀 `local-`）。只本机可读，不进书城/Supabase；`rebuildBooks()` 把它并入 BOOKS 供 `bookById` 阅读；`renderCity()` 排除它。
-- **会话**：localStorage `yg-session` = `{access_token, user:{id,email}}`。
+- **会话**：localStorage `yg-session` = `{access_token, refresh_token, expires_at, sid, user:{id,email}}`。`sid` 是单设备登录的会话标识，每次登录重新生成并上报服务端。
 - **阅读进度**：localStorage `yg-progress`。
 
 ## 权限模型（RLS，服务端强制）
@@ -120,19 +124,19 @@ novel-site/
 
 ## 可做的下一步（按价值排序）
 
-1. ~~填入 Supabase 配置并执行 SQL~~ **已完成**（config.js 已填真实 URL/publishable key；schema.sql + admin.sql + comments.sql + features.sql 四份均已在 Supabase 执行，含章节审核/管理员权限/点赞/评论审核/通知）
+1. ~~填入 Supabase 配置并执行 SQL~~ **已完成**（config.js 已填真实 URL/publishable key；schema.sql + admin.sql + comments.sql + features.sql 四份均已在 Supabase 执行，含章节审核/管理员权限/点赞/评论审核/通知）。**新增 auth.sql 待执行 + 控制台开启 Confirm email/配 Redirect URLs（见「部署/配置」第 4 点）**。
 2. ~~新书元数据编辑~~ **已完成**：新建书可填简介+标签（逗号分隔，最多6个）；已有书在章节列表点"编辑信息"可改书名/简介/标签/状态，PATCH 校验 owner
 3. 写作工具增强：字数统计实时、草稿导出整本（章节排序已完成）
 4. 读者侧：书签/批注、最近阅读、字号/行距记忆
 5. ~~首页改成发现页~~ **已放弃**（用户已要求删除书城分类标签与公版书，保持简洁书城）
-7. 邮箱验证流程 / 找回密码 UI
+7. ~~邮箱验证流程 / 找回密码 UI~~ **已完成（2026-12）**：Confirm email 验证提示+重发、忘记密码发重置邮件、邮件跳回解析 token 弹改密框；单设备登录（一个账号只在一处登录）；一个邮箱一个账号由 Supabase 天然保证。代码已就绪，**线上需执行 auth.sql 并在控制台开启 Confirm email + 配 Redirect URLs**。待办清单第 1 项的 SQL 序列现为五份（含 auth.sql）。
 
 ## 测试
 
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：215 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：229 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

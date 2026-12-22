@@ -47,6 +47,13 @@ let commentRows = []; // 模拟 comments 表
 let likeRows = []; // 模拟 comment_likes 表
 let notificationRows = []; // 模拟 notifications 表
 let commentReviewCalls = []; // 记录评论审核/删除操作
+let claimCalls = []; // 单设备登录：会话上报
+let checkCalls = []; // 单设备登录：会话校验
+let sessionReject = false; // 测试用：让 check_session 返回 false（被其他设备挤下线）
+let recoverCalls = []; // 找回密码邮件
+let resendCalls = []; // 重发验证邮件
+let resetPasswordCalls = []; // 设置新密码
+let signupNoSession = false; // 测试用：模拟开启邮箱验证（注册不直接返回 session）
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -67,8 +74,14 @@ await page.route(SUPA + '/**', async (route) => {
     return json(200, { access_token: TOKEN, refresh_token: 'jwt-refresh-token', expires_in: 3600, user: { id: UID, email: 'author@test.com' } });
   }
   if (url.includes('/auth/v1/signup')) {
+    if (signupNoSession) return json(200, {}); // 模拟已开启邮箱验证：注册不返回会话
     return json(200, { access_token: TOKEN, refresh_token: 'jwt-refresh-token', expires_in: 3600, user: { id: UID, email: 'author@test.com' } });
   }
+  if (url.includes('/auth/v1/resend')) { resendCalls.push(body); return json(200, {}); }
+  if (url.includes('/auth/v1/recover')) { recoverCalls.push(body); return json(200, {}); }
+  if (url.includes('/auth/v1/user') && method === 'PUT') { resetPasswordCalls.push(body); return json(200, { user: { id: UID, email: 'author@test.com' } }); }
+  if (url.includes('/rest/v1/rpc/claim_session')) { claimCalls.push(body); return json(200, null); }
+  if (url.includes('/rest/v1/rpc/check_session')) { checkCalls.push(body); return json(200, sessionReject ? false : true); }
   if (url.includes('/auth/v1/token')) {
     return json(200, { access_token: TOKEN, refresh_token: 'jwt-refresh-token', expires_in: 3600, user: { id: UID, email: 'author@test.com' } });
   }
@@ -967,6 +980,77 @@ await page.waitForTimeout(200);
 await page.click('#btnLogout');
 await page.waitForTimeout(400);
 t('logout cleared session', await page.evaluate(() => localStorage.getItem('yg-session') === null));
+
+// ---- 单设备登录：登录上报 sid，写操作前校验，被挤下线强制退出 ----
+await page.evaluate(() => location.hash = '#author');
+await page.waitForTimeout(200);
+await page.fill('#authEmail', 'author@test.com');
+await page.fill('#authPass', 'secret123');
+await page.click('#btnLogin');
+await page.waitForTimeout(500);
+t('login claims session sid', claimCalls.length > 0 && !!claimCalls[claimCalls.length - 1].p_sid);
+await page.evaluate(() => { window.lastSessionCheck = 0; }); // 清掉校验节流，确保本次写操作触发校验
+const checkBefore = checkCalls.length;
+if (await page.$eval('#nbModal', e => getComputedStyle(e).display === 'none')) await page.click('#toggleNewBook');
+await page.waitForTimeout(100);
+await page.fill('#newBookTitle', '单设备测试书');
+await page.click('#makeBook');
+await page.waitForTimeout(500);
+t('write op checks session', checkCalls.length > checkBefore);
+sessionReject = true; // 模拟另一台设备登录，本会话校验失败
+await page.evaluate(() => { location.hash = '#author'; window.lastSessionCheck = 0; });
+await page.waitForTimeout(200);
+if (await page.$eval('#nbModal', e => getComputedStyle(e).display === 'none')) await page.click('#toggleNewBook');
+await page.waitForTimeout(100);
+await page.fill('#newBookTitle', '被挤下线测试书');
+await page.click('#makeBook');
+await page.waitForTimeout(500);
+t('rejected session forces logout', await page.evaluate(() => localStorage.getItem('yg-session') === null));
+t('rejected session shows login form', await page.evaluate(() => !!document.getElementById('btnLogin')));
+sessionReject = false;
+
+// ---- 注册邮箱验证：注册后提示验证，可重发验证邮件 ----
+signupNoSession = true;
+await page.evaluate(() => { var m = document.getElementById('nbMask'), b = document.getElementById('nbModal'); if (m) m.style.display = 'none'; if (b) b.style.display = 'none'; window.openAuthor(); }); // 关掉被挤下线时残留的创建书弹窗
+await page.waitForTimeout(200);
+await page.fill('#authEmail', 'verify@test.com');
+await page.fill('#authPass', 'secret123');
+await page.click('#btnSignup');
+await page.waitForTimeout(400);
+t('signup prompts email verification', await page.evaluate(() => {
+  var title = document.getElementById('uiDialogTitle');
+  return !!title && title.style.display !== 'none' && title.textContent.indexOf('验证邮箱') >= 0;
+}));
+await page.click('#uiDialogCancel'); // 点"重发验证邮件"
+await page.waitForTimeout(400);
+t('resend verification called', resendCalls.length > 0 && resendCalls[0].type === 'signup');
+signupNoSession = false;
+await page.evaluate(() => { if (window.uiCloseDialog) window.uiCloseDialog(true); });
+
+// ---- 忘记密码：发重置邮件 ----
+await page.evaluate(() => window.openAuthor());
+await page.waitForTimeout(200);
+await page.click('#btnForgot');
+await page.waitForTimeout(150);
+t('forgot modal opens', await page.$eval('#forgotModal', e => getComputedStyle(e).display !== 'none'));
+await page.fill('#forgotEmail', 'author@test.com');
+await page.click('#forgotSend');
+await page.waitForTimeout(400);
+t('recover email requested', recoverCalls.length > 0 && recoverCalls[0].email === 'author@test.com');
+t('forgot modal closed after send', await page.$eval('#forgotModal', e => getComputedStyle(e).display === 'none'));
+
+// ---- 找回密码邮件跳回：解析 hash 弹改密框，提交新密码 ----
+await page.goto('http://127.0.0.1:5577/#access_token=recover-token&type=recovery&expires_in=3600&refresh_token=recover-refresh', { waitUntil: 'load' });
+await page.waitForTimeout(600);
+t('recovery hash opens reset modal', await page.$eval('#resetModal', e => getComputedStyle(e).display !== 'none'));
+await page.fill('#resetPass', 'newpass123');
+await page.fill('#resetPass2', 'newpass123');
+await page.click('#resetSave');
+await page.waitForTimeout(500);
+t('password update called', resetPasswordCalls.length > 0 && resetPasswordCalls[0].password === 'newpass123');
+t('reset clears hash', await page.evaluate(() => location.hash === ''));
+t('reset modal closed', await page.$eval('#resetModal', e => getComputedStyle(e).display === 'none'));
+t('reset clears session', await page.evaluate(() => localStorage.getItem('yg-session') === null));
 
 console.log('errors:', errors.length ? errors : 'none');
 await browser.close();
