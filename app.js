@@ -770,7 +770,8 @@ $('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : '
 function route() {
   var rec = parseRecoveryHash();
   if (rec) { openResetModal(rec); return; } // 找回密码链接（含已打开页面粘贴链接的场景）：弹改密框，不走页面路由
-  if (!BOOKS.length) return;
+  // 不因 BOOKS 为空而拦截导航：切页本身不依赖书库数据，各 open* 函数已自行判空。
+  // 若书库尚未加载就访问了具体书/阅读器深链，等 sbLoadBooks 完成后会补走一次 route()。
   var h = location.hash;
   if (h === '#author') openAuthor();
   else if (h === '#admin') openAdmin();
@@ -2786,18 +2787,28 @@ function boot() {
   var rec = parseRecoveryHash();
   if (rec) { renderAuthUI(); openResetModal(rec); return; }
   if (SUPA_READY) {
-    sbLoadProfile().then(function(){ return sbLoadBooks(); }).then(function(){ return sbLoadShelf(); }).then(function(){ return sbCheckAdmin(); }).then(function(){
+    // 老会话补齐 sid（升级到单设备登录体系），需在校验前完成
+    if (session && session.user && !session.sid) { session.sid = newSid(); store.put('session', session); }
+    // 并行发起，缩短首屏等待（原来串行 4 步，任一慢请求会拖垮整个启动）
+    Promise.all([
+      sbLoadProfile().catch(function(e){ console.error('加载资料失败', e); }),
+      sbLoadBooks().catch(function(e){ console.error('加载用户书失败', e); }),
+      sbLoadShelf().catch(function(e){ console.error('加载书架失败', e); }),
+      sbCheckAdmin().catch(function(e){ console.error('检测管理员失败', e); })
+    ]).then(function(){
       renderShelf(); renderCity(); renderDeskUser(); renderAuthUI();
       loadNotifications();
       if (cur === 'author') renderAuthorBooks();
       // 直接访问 #admin：检测完成后，管理员渲染列表，非管理员踢回书架
       if (cur === 'admin') { if (isAdmin) renderAdmin(); else go('shelf'); }
-      // 老会话补齐 sid（升级到单设备登录体系），再校验是否已被挤下线；通过则启动心跳
-      if (session && session.user && !session.sid) { session.sid = newSid(); store.put('session', session); }
+      // 书库刚就绪：若 hash 指向具体书/阅读器（打开时 BOOKS 尚为空导致未展开），补走一次路由
+      var h = location.hash;
+      if (h.indexOf('#book/') === 0 || h.indexOf('#read/') === 0 || h.indexOf('#reader/') === 0) route();
+      // 校验是否已被挤下线；通过则启动心跳与 Realtime
       if (session && session.user) {
         verifySingleSession(true).then(function(ok){ if (ok && session && session.user) { startSessionHeartbeat(); startSessionRealtime(); } });
       }
-    }).catch(function(e){ console.error('加载用户书失败', e); });
+    });
   }
   if (location.hash) route(); else go('shelf');
 }

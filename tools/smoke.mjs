@@ -329,6 +329,22 @@ t('uiPrompt returns input value', promptResult.result === '内容违规');
 t('bookshelf empty initially', (await page.$$eval('#shelf .book', (bs) => bs.length)) === 0);
 t('shelf empty tip shown', await page.evaluate(() => getComputedStyle(document.querySelector('#shelfEmpty')).display !== 'none'));
 
+// 启动性能回归：书库为空（数据未加载）时，导航仍应立即生效，不能被 route() 拦掉
+const navResult = await page.evaluate(async () => {
+  var saved = window.BOOKS.slice();
+  window.BOOKS = [];
+  location.hash = '#city';
+  await new Promise(r => setTimeout(r, 60));
+  var cityOn = document.querySelector('#p-city').classList.contains('on');
+  location.hash = '#author';
+  await new Promise(r => setTimeout(r, 60));
+  var authorOn = document.querySelector('#p-author').classList.contains('on');
+  window.BOOKS = saved;
+  location.hash = '#shelf';
+  return { cityOn, authorOn };
+});
+t('navigation works while BOOKS empty', navResult.cityOn && navResult.authorOn);
+
 // ---- 书城：全部小说 + 搜索 ----
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(350);
