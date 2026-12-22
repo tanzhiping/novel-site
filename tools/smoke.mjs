@@ -967,7 +967,22 @@ await page.waitForTimeout(700);
 t('chapter review RPC called to approve', reviewCalls.some(c => c.ch === firstChId && c.approved === true));
 t('book-level approved synced after chapter approve', (rows.find((r) => r.id === created.id) || {}).approved === true);
 t('admin pending count now 1', (await page.textContent('#adminPendingCount')).trim() === '1');
-t('approved chapter shows 已上架 badge', (await page.textContent('#adminList')).includes('已上架'));
+// 章节级 tab 过滤：待审核 tab 只列待审核章节，已审核 tab 只列已审核章节
+const bookPanel = (title) => page.evaluate((t) => {
+  const cards = Array.from(document.querySelectorAll('#adminList .adm-book'));
+  const card = cards.find(c => (c.querySelector('.adm-book-head') || {}).textContent && c.querySelector('.adm-book-head').textContent.indexOf(t) >= 0);
+  if (!card) return null;
+  const body = card.querySelector('.adm-book-body');
+  return { rows: card.querySelectorAll('.adm-row').length, text: body ? body.textContent : '' };
+}, title);
+const pendingPanel = await bookPanel('我的测试小说（改名）');
+t('pending tab lists only awaiting chapter', pendingPanel && pendingPanel.rows === 1 && pendingPanel.text.includes('待审核') && !pendingPanel.text.includes('已上架'));
+await page.click('.adm-tab[data-filter="approved"]');
+await page.waitForTimeout(200);
+const approvedPanel = await bookPanel('我的测试小说（改名）');
+t('approved tab lists only approved chapter', approvedPanel && approvedPanel.rows === 1 && approvedPanel.text.includes('已上架') && !approvedPanel.text.includes('待审核'));
+await page.click('.adm-tab[data-filter="pending"]');
+await page.waitForTimeout(200);
 // 驳回：待审核章节有"驳回"按钮，点后标记已驳回并调 RPC
 t('pending chapter has reject button', !!(await page.$('#adminList [data-reject]')));
 await page.click('#adminList [data-reject]');
@@ -979,6 +994,8 @@ t('book removed from pending tab when no awaiting chapter', !(await page.textCon
 await page.click('.adm-tab[data-filter="approved"]');
 await page.waitForTimeout(250);
 t('rejected badge shown in approved tab', (await page.textContent('#adminList')).includes('已驳回'));
+const mixedPanel = await bookPanel('我的测试小说（改名）');
+t('approved tab lists both approved and rejected chapters only', mixedPanel && mixedPanel.rows === 2 && mixedPanel.text.includes('已上架') && mixedPanel.text.includes('已驳回') && !mixedPanel.text.includes('待审核'));
 // 作者后台书籍列表：已驳回章节不再算作"待审核"（只显示驳回标记）
 await page.evaluate(() => { location.hash = '#author'; renderAuthorBooks(); });
 await page.waitForTimeout(250);

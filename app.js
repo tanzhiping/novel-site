@@ -1509,14 +1509,12 @@ function openAdmin() {
   if (isAdmin) renderAdmin();
   else if (!SUPA_READY || (!me())) { toast('请先以管理员账号登录'); go('shelf'); }
 }
-// 记录每本书折叠状态（默认：有待审核章节的书展开，其余折叠）
+// 记录每本书折叠状态（按 tab 区分键；默认展开，可手动折叠）
 var adminFold = {};
 var adminFilter = 'pending'; // 默认展示待审核书籍；可切 'approved'
 var adminQuery = '';
 // 章节是否"正在等待审核"：approved=false 且未被驳回（已驳回的章节已处理过，不再等待审核）
 function chAwaitingReview(c) { return c.approved === false && !c.rejected; }
-// 一本书是否"待审核"：至少有 1 章正在等待审核（全是已上架/已驳回的书不留在待审核列表）
-function bookHasPending(b) { return (b.chapters || []).some(chAwaitingReview); }
 function renderAdmin() {
   var box = $('#adminList'); if (!box) return;
   // tab 高亮（所有分支通用）
@@ -1527,17 +1525,23 @@ function renderAdmin() {
   var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
   if (adminFilter === 'comments') { renderAdminComments(box); return; }
   var hintEl = $('#adminHint'); if (hintEl) hintEl.textContent = '逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。';
-  // 筛选：待审核/已审核 + 搜索（书名/作者/章节标题）
+  // 筛选：待审核/已审核按「章节」分组
+  //   待审核 tab：只列正在等待审核的章节；已审核 tab：只列已上架/已驳回的章节
+  //   同一本书可能同时出现在两个 tab，各自只显示对应状态的章节
   var q = adminQuery.trim().toLowerCase();
-  var books = allBooks.filter(function(b) {
-    var chs = b.chapters || [];
-    if (!chs.length) return false;
-    var isPending = bookHasPending(b);
-    if (adminFilter === 'pending' && !isPending) return false;
-    if (adminFilter === 'approved' && isPending) return false;
-    if (!q) return true;
-    var hay = [b.title, b.author, b.owner_name].concat(chs.map(function(c){ return c.title; })).join(' ').toLowerCase();
-    return hay.indexOf(q) >= 0;
+  var books = [];
+  allBooks.forEach(function(b) {
+    var allChs = sortChapters(b.chapters || []);
+    if (!allChs.length) return;
+    var chs = allChs.filter(function(c){
+      return adminFilter === 'pending' ? chAwaitingReview(c) : !chAwaitingReview(c);
+    });
+    if (!chs.length) return;
+    if (q) {
+      var hay = [b.title, b.author, b.owner_name].concat(chs.map(function(c){ return c.title; })).join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return;
+    }
+    books.push({ b: b, chs: chs, total: allChs.length });
   });
   if (!allBooks.some(function(b){ return (b.chapters || []).length; })) { box.innerHTML = '<p class="sub">还没有用户发布的章节。</p>'; return; }
   if (!books.length) {
@@ -1545,24 +1549,25 @@ function renderAdmin() {
     return;
   }
   var html = '';
-  books.forEach(function(b) {
-    var chs = sortChapters(b.chapters || []);
-    if (!chs.length) return;
-    var pendCnt = chs.filter(chAwaitingReview).length;
-    // 首次进入：有待审核章节的书默认展开
-    if (adminFold[b.id] === undefined) adminFold[b.id] = pendCnt > 0;
-    var open = adminFold[b.id];
+  books.forEach(function(item) {
+    var b = item.b, chs = item.chs, total = item.total;
+    // 折叠状态按 tab 区分，避免同一本书在两个 tab 互相影响；默认都展开，切换 tab 即可见对应章节
+    var foldKey = adminFilter + '|' + b.id;
+    if (adminFold[foldKey] === undefined) adminFold[foldKey] = true;
+    var open = adminFold[foldKey];
     html += '<div class="adm-book" style="margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden">' +
       '<div class="adm-book-head" style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--card)">' +
       '<div class="adm-fold-zone" data-fold="' + esc(b.id) + '" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px;cursor:pointer;color:var(--ink)">' +
       '<div class="adm-cover" style="' + cover(b) + ';width:36px;height:50px;border-radius:5px;flex:none;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center">' + esc(b.title.slice(0,2)) + '</div>' +
       '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>' + esc(b.title) + '</b>' +
-      (pendCnt ? '<span class="adm-badge off">' + pendCnt + ' 待审核</span>' : '<span class="adm-badge on">已审完</span>') + '</div>' +
-      '<div class="sub">' + myAvatarTag(b.author, {size:18}) + ' · ' + chs.length + ' 章</div></div>' +
+      (adminFilter === 'pending'
+        ? '<span class="adm-badge off">' + chs.length + ' 待审核</span>'
+        : '<span class="adm-badge on">' + chs.length + ' 已审</span>') + '</div>' +
+      '<div class="sub">' + myAvatarTag(b.author, {size:18}) + ' · 共 ' + total + ' 章</div></div>' +
       '<span class="adm-fold-arrow" style="color:var(--dim);transition:transform .2s;transform:rotate(' + (open ? '180' : '0') + 'deg)">▾</span>' +
       '</div>' +
       '<div style="display:flex;gap:6px;flex:none">' +
-      (pendCnt ? '<button class="btn ghost danger" data-rejectall="' + esc(b.id) + '" style="padding:7px 10px;font-size:12px">全部驳回</button>' : '') +
+      (adminFilter === 'pending' ? '<button class="btn ghost danger" data-rejectall="' + esc(b.id) + '" style="padding:7px 10px;font-size:12px">全部驳回</button>' : '') +
       '<button class="btn ghost danger" data-downbook="' + esc(b.id) + '" style="padding:7px 10px;font-size:12px">下架整本</button>' +
       '</div>' +
       '</div>' +
@@ -1575,7 +1580,7 @@ function renderAdmin() {
         : '<span class="adm-badge on">已上架</span>';
       var act = c.approved === false
         ? '<button class="btn adm-btn" data-on="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">通过</button>' +
-          '<button class="btn ghost danger adm-btn" data-reject="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">驳回</button>'
+          (c.rejected ? '' : '<button class="btn ghost danger adm-btn" data-reject="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">驳回</button>')
         : '<button class="btn ghost adm-btn" data-off="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">下架</button>';
       var reason = (c.approved === false && c.rejected && c.reject_reason)
         ? '<div class="sub" style="color:#c0392b;margin-top:3px">驳回理由：' + esc(c.reject_reason) + '</div>' : '';
@@ -1588,15 +1593,16 @@ function renderAdmin() {
     html += '</div></div>';
   });
   box.innerHTML = html;
-  // 折叠
+  // 折叠（按 tab 区分键）
   box.querySelectorAll('[data-fold]').forEach(function(btn){
     btn.onclick = function() {
       var id = btn.getAttribute('data-fold');
-      adminFold[id] = !adminFold[id];
+      var fk = adminFilter + '|' + id;
+      adminFold[fk] = !adminFold[fk];
       var body = box.querySelector('[data-body="' + id + '"]');
       var arrow = btn.querySelector('.adm-fold-arrow');
-      if (body) body.style.display = adminFold[id] ? 'block' : 'none';
-      if (arrow) arrow.style.transform = 'rotate(' + (adminFold[id] ? '180' : '0') + 'deg)';
+      if (body) body.style.display = adminFold[fk] ? 'block' : 'none';
+      if (arrow) arrow.style.transform = 'rotate(' + (adminFold[fk] ? '180' : '0') + 'deg)';
     };
   });
   bindAdminReview(box);
