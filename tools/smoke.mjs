@@ -176,6 +176,12 @@ t('shelf empty tip shown', await page.evaluate(() => getComputedStyle(document.q
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(350);
 t('city shows 5 public books', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
+t('book cards have comment button', (await page.$$eval('#cityGrid [data-cmt]', (bs) => bs.length)) === 5);
+await page.click('#cityGrid [data-cmt]');
+await page.waitForTimeout(250);
+t('book-card comment opens overlay', (await page.textContent('#cmtTitle')).includes('书评'));
+await page.click('#cmtClose');
+await page.waitForTimeout(150);
 const cityTitles = await page.$$eval('#cityGrid .bt', (bs) => bs.map((b) => b.textContent));
 t('no demo book remains', !cityTitles.some((x) => x.includes('别人修仙我养鬼')));
 // 搜索：按书名
@@ -225,6 +231,12 @@ await page.click('#reader .pad'); // 默认点中心 = 中间 1/3
 await page.waitForTimeout(300);
 t('panel opens on center tap', await page.evaluate(() => document.querySelector('#reader').classList.contains('panel-on')));
 t('panel main view shown', await page.$eval('#rpMain', e => getComputedStyle(e).display !== 'none'));
+t('reader panel has book-comment button', !!(await page.$('#rpBookCmt')));
+await page.click('#rpBookCmt');
+await page.waitForTimeout(250);
+t('panel book-comment opens overlay', (await page.textContent('#cmtTitle')).includes('书评'));
+await page.click('#cmtClose');
+await page.waitForTimeout(150);
 t('panel toc collapsed by default', await page.$eval('#rpToc', e => getComputedStyle(e).display === 'none'));
 t('panel toc has chapters', (await page.$$eval('#rpToc a', (a) => a.length)) >= 4);
 t('panel shows progress', (await page.textContent('#rpProgressText')).includes('/'));

@@ -348,11 +348,12 @@ function bookCard(b, mode) {
     : (inShelf
         ? '<button class="shelf-act added" data-remove="' + esc(b.id) + '">✓ 已在书架</button>'
         : '<button class="shelf-act" data-add="' + esc(b.id) + '">＋ 加入书架</button>');
+  var cmtBtn = '<button class="shelf-act cmt-act" data-cmt="' + esc(b.id) + '">💬 书评</button>';
   return '<div class="book"><a href="#read/' + esc(b.id) + '">' +
     '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
     '<div class="bt">' + esc(b.title) + '</div>' +
     '<div class="ba">' + esc(b.author) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
-    '</a>' + act + '</div>';
+    '</a>' + '<div class="book-acts">' + act + cmtBtn + '</div>' + '</div>';
 }
 
 // ---- 书架（我的收藏）----
@@ -453,8 +454,10 @@ function bindShelfActions(container) {
   container.addEventListener('click', function(e) {
     var add = e.target.closest('[data-add]');
     var rm = e.target.closest('[data-remove]');
+    var cm = e.target.closest('[data-cmt]');
     if (add) { e.preventDefault(); addToShelf(add.getAttribute('data-add')); }
     else if (rm) { e.preventDefault(); removeFromShelf(rm.getAttribute('data-remove')); }
+    else if (cm) { e.preventDefault(); openComment('book', cm.getAttribute('data-cmt'), null, null); }
   });
 }
 bindShelfActions($('#shelf'));
@@ -983,6 +986,7 @@ async function renderBookCmt() {
   var mask = $('#cmtMask'); if (mask) mask.onclick = closeComment;
   var close = $('#cmtClose'); if (close) close.onclick = closeComment;
   var post = $('#cmtPost'); if (post) post.onclick = postComment;
+  var rbc = $('#rpBookCmt'); if (rbc) rbc.onclick = function(){ if (state.book) openComment('book', state.book.id, null, null); };
   // 段评气泡 / 章末本章说：正文里点击（事件委托）
   if (sheetEl) sheetEl.addEventListener('click', function(e){
     var bub = e.target.closest('.para-bubble');

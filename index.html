@@ -38,6 +38,9 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .searchbar button { flex: none; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--dim); font-size: 13px; }
 .book .shelf-act { display: block; width: 100%; margin-top: 8px; padding: 7px 0; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); }
 .book .shelf-act.added { color: var(--dim); }
+.book-acts { display: flex; gap: 6px; }
+.book-acts .shelf-act { flex: 1; width: auto; min-width: 0; }
+.book-acts .cmt-act { color: var(--dim); }
 .navtabs { display: flex; gap: 16px; font-size: 14px; }
 .navtabs a { color: var(--dim); }
 .navtabs a.on { color: var(--accent); font-weight: 600; }
@@ -256,6 +259,8 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
   .book .bt { font-size: 15px; padding: 12px 14px 0; }
   .book .ba { font-size: 12px; padding: 0 14px; margin-top: 4px; }
   .book .shelf-act { margin: 10px 14px 14px; width: calc(100% - 28px); border: 0; background: #eef3ff; border-radius: 9px; font-weight: 700; }
+  .book-acts { gap: 8px; padding: 0 14px 14px; }
+  .book-acts .shelf-act { flex: 1; width: auto; min-width: 0; margin: 0; }
   body.dark .book .shelf-act { background: #26304a; }
   .book .shelf-act.added { background: #eef7f3; color: #2aa37a; }
   body.dark .book .shelf-act.added { background: #1d3a30; color: #6fe0b0; }
@@ -324,6 +329,8 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
   .book .bt { padding: 9px 11px 0; }
   .book .ba { padding: 0 11px; margin-bottom: 2px; }
   .book .shelf-act { margin: 6px 10px 10px; width: calc(100% - 20px); border: 0; background: #eef3ff; border-radius: 9px; font-weight: 700; }
+  .book-acts { gap: 6px; padding: 0 10px 10px; }
+  .book-acts .shelf-act { flex: 1; width: auto; min-width: 0; margin: 0; }
   body.dark .book .shelf-act { background: #26304a; }
   .book .shelf-act.added { background: #eef7f3; color: #2aa37a; }
   body.dark .book .shelf-act.added { background: #1d3a30; color: #6fe0b0; }
@@ -454,6 +461,7 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
             <button id="rpTocToggle" title="目录">☰</button>
             <button id="rpPrevCh" title="上一章">‹</button>
             <button id="rpNextCh" title="下一章">›</button>
+            <button id="rpBookCmt" title="书评">💬</button>
             <button id="rpSettings" title="设置">⚙</button>
           </div>
         </div>
@@ -535,12 +543,12 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
     </div>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.1707-c87ae4af</div>
+<div class="buildver" id="buildVer">版本 20261222.1726-f5919ae5</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=e5b66bedf7"></script>
+<script src="app.js?v=9bff11181f"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
