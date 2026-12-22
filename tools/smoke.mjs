@@ -27,6 +27,7 @@ let forceExpired = false; // 测试用：让下一次带鉴权请求返回 401 J
 let refreshCalls = 0; // 统计刷新令牌请求次数
 let adminUids = []; // 模拟 admins 表：哪些 uid 是管理员（初始为空，测试用户是普通作者）
 let reviewCalls = []; // 记录审核操作（set_book_approved 调用）
+let downBookCalls = []; // 记录整本下架操作（set_book_all_chapters 调用）
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -73,6 +74,18 @@ await page.route(SUPA + '/**', async (route) => {
       const c = chs.find((x) => x.id === body.p_ch);
       if (c) c.approved = body.p_approved;
       row.chapters = chs;
+    }
+    return json(200, null);
+  }
+  // 模拟整本下架 RPC set_book_all_chapters
+  if (url.includes('/rest/v1/rpc/set_book_all_chapters')) {
+    downBookCalls.push({ book: body.p_book, approved: body.p_approved });
+    const row = rows.find((r) => r.id === body.p_book);
+    if (row) {
+      let chs = typeof row.chapters === 'string' ? JSON.parse(row.chapters) : (row.chapters || []);
+      chs.forEach((c) => { c.approved = body.p_approved; });
+      row.chapters = chs;
+      row.approved = body.p_approved;
     }
     return json(200, null);
   }
@@ -501,6 +514,27 @@ await page.waitForTimeout(100);
 t('review overlay closes', await page.$eval('#reviewBox', e => getComputedStyle(e).display === 'none'));
 // 此时有2章待审核（发布3章删了1章）
 t('admin pending count = pending chapters', (await page.textContent('#adminPendingCount')).trim() === '2');
+t('default tab is pending', await page.$eval('.adm-tab[data-filter="pending"]', e => e.classList.contains('on')));
+t('search box present', !!(await page.$('#adminSearch')));
+// 搜索：按书名命中
+await page.fill('#adminSearch', '测试小说');
+await page.waitForTimeout(200);
+t('admin search by book title', (await page.textContent('#adminList')).includes('我的测试小说'));
+// 搜索：无结果
+await page.fill('#adminSearch', '不存在的书xyz');
+await page.waitForTimeout(200);
+t('admin search no result', (await page.textContent('#adminList')).includes('没有匹配'));
+await page.fill('#adminSearch', '');
+await page.waitForTimeout(200);
+// 切换到"已审核"：当前这本书有待审核章，不在已审核列表
+await page.click('.adm-tab[data-filter="approved"]');
+await page.waitForTimeout(200);
+t('approved tab active', await page.$eval('.adm-tab[data-filter="approved"]', e => e.classList.contains('on')));
+t('pending book hidden in approved tab', !(await page.textContent('#adminList')).includes('我的测试小说'));
+// 切回待审核
+await page.click('.adm-tab[data-filter="pending"]');
+await page.waitForTimeout(200);
+t('pending book shown again', (await page.textContent('#adminList')).includes('我的测试小说'));
 const chRow = rows.find((r) => r.id === created.id);
 const chsNow = typeof chRow.chapters === 'string' ? JSON.parse(chRow.chapters) : chRow.chapters;
 const firstChId = chsNow[0].id;
@@ -528,6 +562,12 @@ await page.click('#adminList [data-off]');
 await page.waitForTimeout(700);
 t('chapter review RPC called to take down', reviewCalls.some(c => c.ch === firstChId && c.approved === false));
 t('admin pending count back to 2', (await page.textContent('#adminPendingCount')).trim() === '2');
+// 整本下架按钮
+t('down-book button present', !!(await page.$('#adminList [data-downbook]')));
+await page.click('#adminList [data-downbook]');
+await page.waitForTimeout(700);
+t('down-book RPC called', downBookCalls.some(c => c.book === created.id && c.approved === false));
+t('down-book still pending (all chapters down)', (await page.textContent('#adminPendingCount')).trim() === '2');
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
 t('book hidden again after all chapters down', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));

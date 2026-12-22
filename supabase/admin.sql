@@ -151,6 +151,26 @@ drop trigger if exists books_guard_approved on public.books;
 create trigger books_guard_approved before update on public.books
   for each row execute function public.guard_book_approved();
 
+-- ============ 8) 整本下架/上架（管理员专用）============
+-- 一次性把一本书的所有章节 approved 设为 true/false（下架整本=全部 false）。
+create or replace function public.set_book_all_chapters(p_book text, p_approved boolean)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  chs jsonb;
+  i int;
+begin
+  if not public.is_admin() then
+    raise exception '只有管理员可以操作整本书';
+  end if;
+  select chapters into chs from public.books where id = p_book;
+  if chs is null then raise exception '书不存在'; end if;
+  for i in 0..jsonb_array_length(chs) - 1 loop
+    chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(p_approved));
+  end loop;
+  update public.books set chapters = chs, approved = p_approved, updated_at = now() where id = p_book;
+end $$;
+grant execute on function public.set_book_all_chapters(text, boolean) to authenticated;
+
 -- 兼容：保留旧的书级审核函数（前端已不再使用，可留作应急整本下架）
 create or replace function public.set_book_approved(p_id text, p_approved boolean)
   returns void language plpgsql security definer set search_path = public, pg_temp as $$

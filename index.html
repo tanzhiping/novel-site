@@ -133,6 +133,12 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
 .adm-badge.off { color: #b35900; background: #fff3e0; }
 body.dark .adm-badge.on { color: #7ee2a0; background: #1b3a25; }
 body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
+/* 管理后台筛选栏 */
+.adm-filter { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.adm-tabs { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; flex: none; }
+.adm-tab { padding: 8px 16px; font-size: 13px; border: 0; background: var(--card); color: var(--dim); cursor: pointer; }
+.adm-tab.on { background: var(--accent); color: #fff; font-weight: 600; }
+.adm-search { flex: 1; min-width: 140px; padding: 9px 14px; font-size: 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); }
 /* 章节审阅弹层 */
 .rev-mask { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 40; }
 .rev-box { position: fixed; left: 0; right: 0; bottom: 0; top: 8%; z-index: 41; background: var(--card); border-radius: 16px 16px 0 0; flex-direction: column; overflow: hidden; box-shadow: 0 -6px 30px rgba(0,0,0,.2); }
@@ -369,7 +375,14 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
     </div>
     <h1 class="mob-only">管理后台</h1>
     <p class="sub" id="adminHint">逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。</p>
-    <div id="adminList" style="margin-top:16px"></div>
+    <div class="adm-filter">
+      <div class="adm-tabs">
+        <button class="adm-tab on" data-filter="pending">待审核</button>
+        <button class="adm-tab" data-filter="approved">已审核</button>
+      </div>
+      <input id="adminSearch" class="adm-search" placeholder="搜索书名 / 作者 / 章节">
+    </div>
+    <div id="adminList" style="margin-top:8px"></div>
   </section>
 </div>
 
@@ -391,12 +404,12 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
     <button class="btn ghost" id="revNext">下一章 ›</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.1411-fea7d7f6</div>
+<div class="buildver" id="buildVer">版本 20261222.1422-5fe0f192</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=93375db203"></script>
+<script src="app.js?v=054de0d76d"></script>
 <script>
 // ---- PWA：注册 Service Worker + 安装到桌面 ----
 (function(){
