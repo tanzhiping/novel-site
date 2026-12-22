@@ -999,7 +999,7 @@ await page.click('#btnLogout');
 await page.waitForTimeout(400);
 t('logout cleared session', await page.evaluate(() => localStorage.getItem('yg-session') === null));
 
-// ---- 单设备登录：登录上报 sid，写操作前校验，被挤下线强制退出 ----
+// ---- 单设备登录：登录上报 sid，读/写请求都校验，心跳定时校验，被挤下线强制退出 ----
 await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(200);
 await page.fill('#authEmail', 'author@test.com');
@@ -1007,24 +1007,38 @@ await page.fill('#authPass', 'secret123');
 await page.click('#btnLogin');
 await page.waitForTimeout(500);
 t('login claims session sid', claimCalls.length > 0 && !!claimCalls[claimCalls.length - 1].p_sid);
-await page.evaluate(() => { window.lastSessionCheck = 0; }); // 清掉校验节流，确保本次写操作触发校验
+t('session heartbeat started', await page.evaluate(() => !!window.sessionHeartbeat));
+// GET 读操作也要触发会话校验（清节流后发一次纯 GET 请求）
+await page.evaluate(() => { window.lastSessionCheck = 0; });
 const checkBefore = checkCalls.length;
+await page.evaluate(() => window.supaFetch('/rest/v1/books?select=id', { auth: true }).catch(() => {}));
+await page.waitForTimeout(300);
+t('GET request checks session', checkCalls.length > checkBefore);
+// 写操作同样校验
+await page.evaluate(() => { window.lastSessionCheck = 0; });
+const checkBefore2 = checkCalls.length;
 if (await page.$eval('#nbModal', e => getComputedStyle(e).display === 'none')) await page.click('#toggleNewBook');
 await page.waitForTimeout(100);
 await page.fill('#newBookTitle', '单设备测试书');
 await page.click('#makeBook');
 await page.waitForTimeout(500);
-t('write op checks session', checkCalls.length > checkBefore);
+t('write op checks session', checkCalls.length > checkBefore2);
+// 心跳定时校验：不清节流，仅等待 5.5 秒看是否自动触发 check_session
+const checkBeforeHb = checkCalls.length;
+await page.waitForTimeout(5600);
+t('heartbeat auto-checks session', checkCalls.length > checkBeforeHb);
 sessionReject = true; // 模拟另一台设备登录，本会话校验失败
-await page.evaluate(() => { location.hash = '#author'; window.lastSessionCheck = 0; });
-await page.waitForTimeout(200);
-if (await page.$eval('#nbModal', e => getComputedStyle(e).display === 'none')) await page.click('#toggleNewBook');
-await page.waitForTimeout(100);
-await page.fill('#newBookTitle', '被挤下线测试书');
-await page.click('#makeBook');
-await page.waitForTimeout(500);
-t('rejected session forces logout', await page.evaluate(() => localStorage.getItem('yg-session') === null));
-t('rejected session shows login form', await page.evaluate(() => !!document.getElementById('btnLogin')));
+await page.evaluate(() => window.verifySingleSession(true)); // 立即触发校验
+await page.waitForTimeout(250);
+t('kicked session forces logout', await page.evaluate(() => localStorage.getItem('yg-session') === null));
+t('kicked session shows login form', await page.evaluate(() => !!document.getElementById('btnLogin')));
+t('kicked session stops heartbeat', await page.evaluate(() => !window.sessionHeartbeat));
+t('kicked session shows alert dialog', await page.evaluate(() => {
+  var d = document.getElementById('uiDialog');
+  return !!d && d.style.display !== 'none' && (document.getElementById('uiDialogTitle') || {}).textContent.indexOf('其他设备') >= 0;
+}));
+await page.evaluate(() => window.uiCloseDialog(true)); // 关掉"已在其他设备登录"弹窗，避免遮挡后续测试
+await page.waitForTimeout(150);
 sessionReject = false;
 
 // ---- 注册邮箱验证：注册后提示验证，可重发验证邮件 ----

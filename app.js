@@ -285,6 +285,7 @@ function setSession(d, keepSid) {
     sid: (keepSid && session && session.sid) ? session.sid : newSid()
   };
   store.put('session', session);
+  if (typeof startSessionHeartbeat === 'function') startSessionHeartbeat();
 }
 // 用 refresh_token 换新 access_token（并发去重）
 var refreshing = null;
@@ -349,9 +350,10 @@ async function supaFetch(path, opts) {
   if (withAuth && session && session.expires_at && Date.now() >= session.expires_at - 60000) {
     await refreshSession();
   }
-  // 单设备登录：写操作前校验本会话是否仍是最新登录的会话（60 秒节流，避免每次都查库）
-  // 函数不存在/网络异常时容错放行，保证向后兼容（老项目未执行 auth.sql 也不影响使用）
-  if (withAuth && !opts.skipSessionCheck && session && opts.method && opts.method.toUpperCase() !== 'GET') {
+  // 单设备登录：所有带鉴权请求（含 GET）都校验本会话是否仍是最新登录的会话
+  // 5 秒节流避免高频查库；配合定时心跳，保证只读浏览的旧设备也会被及时挤下线
+  // 函数不存在/网络异常时容错放行，保证向后兼容
+  if (withAuth && !opts.skipSessionCheck && session) {
     if (!(await verifySingleSession())) {
       throw Object.assign(new Error('账号已在其他设备登录，请重新登录'), { authExpired: true });
     }
@@ -366,6 +368,7 @@ async function supaFetch(path, opts) {
       opts.headers = Object.assign(supaHeaders(true), opts.headers || {});
       r = await fetchWithRetry(SUPA_URL + path, opts);
     } else {
+      stopSessionHeartbeat();
       session = null; store.del('session');
       throw Object.assign(new Error('登录已过期，请重新登录'), { status: 401, authExpired: true });
     }
@@ -450,6 +453,7 @@ async function sbLogout() {
 }
 // 被其他设备挤下线时的统一清理
 function forceLogoutLocal() {
+  stopSessionHeartbeat();
   session = null; store.del('session');
   profile = { nick: '', avatar: '' }; // 清空账户资料，避免串到下一个账户
   isAdmin = false;
@@ -469,25 +473,48 @@ async function sbClaimSession() {
 }
 // 校验当前会话是否仍是最新登录的；返回 false 表示已被挤下线（内部已清理并提示）
 var lastSessionCheck = 0;
+var sessionKicked = false; // 防止心跳与并发请求重复弹窗
 async function verifySingleSession(force) {
   if (!SUPA_READY || !session || !session.user || !session.user.id || !session.sid) return true;
   var now = Date.now();
-  if (!force && now - lastSessionCheck < 60000) return true;
+  if (!force && now - lastSessionCheck < 5000) return true; // 5 秒节流
   lastSessionCheck = now;
   try {
-    var r = await fetchWithRetry(SUPA_URL + '/rest/v1/rpc/check_session', {
-      method: 'POST', headers: supaHeaders(true), body: JSON.stringify({ p_sid: session.sid })
+    // 走 supaFetch 复用自动续期/401 处理；skipSessionCheck 避免递归校验
+    var ok = await supaFetch('/rest/v1/rpc/check_session', {
+      method: 'POST', auth: true, skipSessionCheck: true, body: JSON.stringify({ p_sid: session.sid })
     });
-    if (!r.ok) return true; // RPC 未部署/无权限：容错放行，保证老项目可用
-    var text = await r.text();
-    var ok = text ? JSON.parse(text) : true;
+    if (typeof ok !== 'boolean') return true; // RPC 未部署/异常返回：容错放行
     if (ok === false) {
+      var wasKicked = sessionKicked;
       forceLogoutLocal();
-      toast('账号已在其他设备登录，已自动退出');
+      if (!wasKicked) {
+        sessionKicked = true;
+        uiDialog({ title: '账号已在其他设备登录', message: '你的账号刚刚在另一处登录，当前设备已被挤下线，请重新登录。', okText: '知道了' });
+        setTimeout(function(){ sessionKicked = false; }, 3000);
+      }
       return false;
     }
     return true;
   } catch(e) { return true; } // 网络错误放行，避免误踢
+}
+// ---- 单设备登录心跳：即使页面静止只读，也定期校验会话，及时被新登录挤下线 ----
+var sessionHeartbeat = null;
+function startSessionHeartbeat() {
+  if (sessionHeartbeat || !session || !session.user) return;
+  sessionHeartbeat = setInterval(function(){
+    if (!session || !session.user) { stopSessionHeartbeat(); return; }
+    verifySingleSession(true); // 心跳强制校验，不受节流限制
+  }, 5000);
+}
+function stopSessionHeartbeat() {
+  if (sessionHeartbeat) { clearInterval(sessionHeartbeat); sessionHeartbeat = null; }
+}
+// 页面切回前台时立即校验一次（手机从后台回来、电脑切标签页）
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden && session && session.user) verifySingleSession(true);
+  });
 }
 function requireLogin() {
   if (!SUPA_READY) { toast('站点尚未配置数据库（Supabase），请联系管理员'); return false; }
@@ -1863,6 +1890,7 @@ async function doSignup() {
   }
 }
 async function doLogout() {
+  stopSessionHeartbeat();
   await sbLogout();
   profile = { nick: '', avatar: '' }; // 清空账户资料
   isAdmin = false;
@@ -2575,9 +2603,11 @@ function boot() {
       if (cur === 'author') renderAuthorBooks();
       // 直接访问 #admin：检测完成后，管理员渲染列表，非管理员踢回书架
       if (cur === 'admin') { if (isAdmin) renderAdmin(); else go('shelf'); }
-      // 老会话补齐 sid（升级到单设备登录体系），再校验是否已被挤下线
+      // 老会话补齐 sid（升级到单设备登录体系），再校验是否已被挤下线；通过则启动心跳
       if (session && session.user && !session.sid) { session.sid = newSid(); store.put('session', session); }
-      if (session && session.user) verifySingleSession(true);
+      if (session && session.user) {
+        verifySingleSession(true).then(function(ok){ if (ok && session && session.user) startSessionHeartbeat(); });
+      }
     }).catch(function(e){ console.error('加载用户书失败', e); });
   }
   if (location.hash) route(); else go('shelf');
