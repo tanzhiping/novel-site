@@ -25,6 +25,9 @@ create or replace function public.toggle_comment_like(p_id uuid)
 declare
   v_liked boolean;
   v_likes int;
+  v_owner uuid;
+  v_book text;
+  v_name text;
 begin
   if auth.uid() is null then
     raise exception '请先登录';
@@ -36,7 +39,12 @@ begin
     insert into public.comment_likes(comment_id, user_id) values (p_id, auth.uid());
     v_liked := true;
   end if;
-  update public.comments set likes = greatest(0, likes + (case when v_liked then 1 else -1 end)) where id = p_id returning likes into v_likes;
+  update public.comments set likes = greatest(0, likes + (case when v_liked then 1 else -1 end)) where id = p_id returning likes, user_id, book_id, user_name into v_likes, v_owner, v_book, v_name;
+  -- 点赞时通知评论作者（不通知自己）
+  if v_liked and v_owner is not null and v_owner <> auth.uid() then
+    insert into public.notifications(user_id, type, title, body, book_id, link)
+      values (v_owner, 'comment_like', '评论被点赞', (v_name || ' 的评论收到一个赞'), v_book, '#book/' || coalesce(v_book, ''));
+  end if;
   return json_build_object('liked', v_liked, 'likes', coalesce(v_likes, 0));
 end $$;
 grant execute on function public.toggle_comment_like(uuid) to authenticated;
@@ -75,14 +83,17 @@ grant execute on function public.admin_delete_comment(uuid) to authenticated;
 create table if not exists public.notifications (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null references auth.users(id) on delete cascade,
-  type       text not null default 'system',   -- book_on/book_off/chapter_on/chapter_off/new_comment
+  type       text not null default 'system',   -- book_on/book_off/chapter_on/chapter_off/new_comment/comment_like
   title      text not null default '',
   body       text not null default '',
   book_id    text,
   link       text,
   is_read    boolean not null default false,
+  read_at    timestamptz,                       -- 标记已读的时间，用于 30 天后自动删除
   created_at timestamptz not null default now()
 );
+-- 兼容已存在的表：补 read_at 列
+alter table public.notifications add column if not exists read_at timestamptz;
 create index if not exists notifications_user_idx on public.notifications(user_id, created_at desc);
 alter table public.notifications enable row level security;
 drop policy if exists "users read own notifications" on public.notifications;
@@ -91,6 +102,33 @@ drop policy if exists "users update own notifications" on public.notifications;
 create policy "users update own notifications" on public.notifications for update
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 grant select, update on public.notifications to authenticated;
+
+-- 标记已读（同时记录 read_at，用于 30 天保留倒计时）
+create or replace function public.mark_notification_read(p_id uuid)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update public.notifications set is_read = true, read_at = coalesce(read_at, now())
+    where id = p_id and user_id = auth.uid();
+end $$;
+grant execute on function public.mark_notification_read(uuid) to authenticated;
+
+-- 打开通知：把当前用户所有未读标为已读（记录 read_at）
+create or replace function public.mark_all_notifications_read()
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update public.notifications set is_read = true, read_at = coalesce(read_at, now())
+    where user_id = auth.uid() and is_read = false;
+end $$;
+grant execute on function public.mark_all_notifications_read() to authenticated;
+
+-- 清理 30 天前的已读通知（前端加载时调用，幂等）
+create or replace function public.cleanup_old_notifications()
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  delete from public.notifications
+    where user_id = auth.uid() and is_read = true and read_at is not null and read_at < now() - interval '30 days';
+end $$;
+grant execute on function public.cleanup_old_notifications() to authenticated;
 
 -- 内部：给书作者写通知
 -- p_notify_self=true 时即使作者本人操作也通知（用于审核结果：管理员审核自己的书也要收到通知）

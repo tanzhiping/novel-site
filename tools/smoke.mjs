@@ -15,11 +15,20 @@ const ANON = 'anon-test-key';
 const UID = '11111111-1111-1111-1111-111111111111';
 const TOKEN = 'jwt-test-token';
 
-// 内存中的 books（含公版书 + 用户书），mock RLS：只让当前用户看到/改自己的书
-let rows = JSON.parse(fs.readFileSync(new URL('../data/novels.json', import.meta.url), 'utf8')).map((b) => ({
-  id: b.id, title: b.title, author: b.author, tags: b.tags, status: b.status,
-  summary: b.summary, cover: JSON.stringify(b.cover), chapters: JSON.stringify(b.chapters),
-  owner_id: null, owner_name: '公版经典'
+// 内存中的 books：网站公版书已清空，测试用几本"已上架用户书"填充书城（owner 为其他用户，approved=true）
+const OTHER_UID = '99999999-9999-9999-9999-999999999999';
+const testTitles = ['阿Q正传', '浮生六记', '喻世明言', '儒林外史', '老残游记'];
+const testAuthors = ['鲁迅', '沈复', '冯梦龙', '吴敬梓', '刘鹗'];
+let rows = testTitles.map((title, i) => ({
+  id: 'testbook-' + i, title: title, author: testAuthors[i],
+  tags: ['公版', '文学'], status: '已完结',
+  summary: '测试用已上架书籍', cover: JSON.stringify(['#2c4a6e', '#4a8f8f']),
+  chapters: JSON.stringify([0,1,2,3,4].map(k => ({
+    id: 'tb' + i + 'c' + k, title: '第' + (k+1) + '章',
+    body: (k === 0 ? '这是测试书籍的正文内容，我要给阿Q正传写一个开头。' : '第' + (k+1) + '章的正文内容。') + '\n第二段文字。\n第三段文字。',
+    words: 30, draft: false, approved: true
+  }))),
+  owner_id: OTHER_UID, owner_name: '公版经典', approved: true
 }));
 const calls = [];
 let shelfRows = []; // 模拟云书架
@@ -125,9 +134,20 @@ await page.route(SUPA + '/**', async (route) => {
   }
   // 新评论通知作者
   if (url.includes('/rest/v1/rpc/notify_new_comment')) {
-    notificationRows.unshift({ id: 'n' + Date.now(), user_id: UID, type: 'new_comment', title: '收到新评论', body: (body.p_name || '有人') + ' 评论了你的作品', book_id: body.p_book, link: '#book/' + body.p_book, is_read: false, created_at: new Date().toISOString() });
+    notificationRows.unshift({ id: 'n' + Date.now(), user_id: UID, type: 'new_comment', title: '收到新评论', body: (body.p_name || '有人') + ' 评论了你的作品', book_id: body.p_book, link: '#book/' + body.p_book, is_read: false, read_at: null, created_at: new Date().toISOString() });
     return json(200, null);
   }
+  // 通知：打开即全部已读 / 单条已读 / 清理过期
+  if (url.includes('/rest/v1/rpc/mark_all_notifications_read')) {
+    notificationRows.forEach((n) => { if (!n.is_read) { n.is_read = true; n.read_at = new Date().toISOString(); } });
+    return json(200, null);
+  }
+  if (url.includes('/rest/v1/rpc/mark_notification_read')) {
+    const n = notificationRows.find((x) => x.id === body.p_id);
+    if (n) { n.is_read = true; n.read_at = new Date().toISOString(); }
+    return json(200, null);
+  }
+  if (url.includes('/rest/v1/rpc/cleanup_old_notifications')) return json(200, null);
   if (url.includes('/rest/v1/books')) {
     if (method === 'GET') {
       // 模拟 RLS：公版书(owner_id null) + 已上架书(approved) + 当前用户自己的书（含待审核）
@@ -240,7 +260,9 @@ t('search by author filters', (await page.$$eval('#cityGrid .book', (bs) => bs.l
 await page.fill('#searchInput', '不存在的书xyz');
 await page.waitForTimeout(250);
 t('search no-result tip', await page.evaluate(() => getComputedStyle(document.querySelector('#cityEmpty')).display !== 'none'));
-// 清除搜索
+// 搜索按钮（原清除按钮）：清空输入后点搜索恢复列表
+t('search button label is 搜索', (await page.textContent('#searchClear')).trim() === '搜索');
+await page.fill('#searchInput', '');
 await page.click('#searchClear');
 await page.waitForTimeout(250);
 t('clear search restores list', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
@@ -733,11 +755,12 @@ await page.waitForTimeout(200);
 t('review overlay opens', await page.$eval('#reviewBox', e => getComputedStyle(e).display !== 'none'));
 t('review shows chapter body', (await page.textContent('#revBody')).length > 0);
 t('review shows chapter title', (await page.textContent('#revTitle')).length > 0);
-// 翻章按钮存在（只有1本书2章，下一章可用）
+// 翻章按钮存在，点击后章节标题变化
 t('review has next chapter button', !(await page.$eval('#revNext', e => e.disabled)));
+const revTitleBefore = await page.textContent('#revTitle');
 await page.click('#revNext');
 await page.waitForTimeout(100);
-t('review next changes chapter', (await page.textContent('#revMeta')).includes('2 /'));
+t('review next changes chapter', (await page.textContent('#revTitle')) !== revTitleBefore);
 await page.click('#revClose');
 await page.waitForTimeout(100);
 t('review overlay closes', await page.$eval('#reviewBox', e => getComputedStyle(e).display === 'none'));
@@ -833,9 +856,17 @@ t('notify lists new-comment notice', (await page.textContent('#notifyList')).inc
 // 审核通过类通知：渲染时去掉跳转链接（点击只标已读、不进书籍）
 await page.evaluate(() => renderNotifications([{ id: 'testappr', type: 'chapter_on', title: '章节上架', body: '《第一章》已通过审核上架', link: '#book/x', is_read: false, created_at: new Date().toISOString() }]));
 t('approval notice has no jump link', await page.$eval('#notifyList [data-notify="testappr"]', e => e.getAttribute('data-link') === ''));
-await page.click('#notifyReadAll');
-await page.waitForTimeout(300);
-t('read-all clears unread badge', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
+t('no read-all button', !(await page.$('#notifyReadAll')));
+// 打开通知即已读：角标清零
+t('opening notify clears unread badge', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
+// 已读通知折叠 + 30天倒计时
+await page.evaluate(() => renderNotifications([{ id: 'rd1', type: 'new_comment', title: '已读通知', body: '内容', link: '#book/x', is_read: true, read_at: new Date().toISOString(), created_at: new Date().toISOString() }]));
+t('read notices folded by default', await page.$eval('#ntFoldHead', e => e.textContent.includes('已读通知')));
+t('fold body hidden by default', await page.$eval('.nt-fold-body', e => getComputedStyle(e).display === 'none'));
+t('countdown shown', (await page.textContent('#notifyList')).includes('天后删除'));
+await page.click('#ntFoldHead');
+await page.waitForTimeout(100);
+t('fold expands on click', await page.$eval('.nt-fold-body', e => getComputedStyle(e).display !== 'none'));
 await page.click('#notifyClose');
 await page.waitForTimeout(150);
 // 恢复为普通用户视角
@@ -876,8 +907,8 @@ t('session refreshed with new token', await page.evaluate(() => {
   return s && s.refresh_token === 'jwt-refresh-token' && s.expires_at > Date.now();
 }));
 
-// ---- RLS：公版书不可被改 ----
-t('public books owner_id is null', rows.filter((r) => r.owner_id === null).length === 5);
+// ---- RLS：其他用户的书不属于当前用户 ----
+t('other-user books not owned by me', rows.filter((r) => r.owner_id === OTHER_UID).length === 5 && rows.filter((r) => r.owner_id === UID && r.id.indexOf('testbook-') === 0).length === 0);
 
 // ---- 退出 ----
 await page.evaluate(() => location.hash = '#author');

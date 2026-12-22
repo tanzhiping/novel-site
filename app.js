@@ -451,41 +451,12 @@ function removeFromShelf(id) {
 
 // ---- 书城（全部小说 + 搜索 + 分类）----
 var cityQuery = '';
-var cityCat = '全部'; // 当前分类（手机端分类标签用）
 function openCity() { go('city'); renderCity(); }
-// 从当前可见书里提取高频标签作为分类（最多 6 个）
-function renderCityCats() {
-  var box = $('#catChips'); if (!box) return;
-  var count = {};
-  PUBLIC_BOOKS.concat(USER_BOOKS).forEach(function(b){
-    (b.tags || []).forEach(function(t){ if (t) count[t] = (count[t] || 0) + 1; });
-  });
-  var cats = Object.keys(count).sort(function(a, b){ return count[b] - count[a]; }).slice(0, 6);
-  var all = ['全部'].concat(cats);
-  if (all.indexOf(cityCat) < 0) cityCat = '全部';
-  box.innerHTML = all.map(function(c){
-    return '<button class="cat-chip' + (cityCat === c ? ' on' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
-  }).join('');
-  box.querySelectorAll('[data-cat]').forEach(function(btn){
-    btn.onclick = function(){ cityCat = btn.getAttribute('data-cat'); renderCityCats(); renderCity(); };
-  });
-  // 桌面端左侧栏分类（复用同一份分类）
-  var side = $('#deskSideCats');
-  if (side) {
-    side.innerHTML = cats.length
-      ? cats.map(function(c){ return '<a href="#city" data-cat="' + esc(c) + '" class="' + (cityCat === c ? 'on' : '') + '">' + esc(c) + '</a>'; }).join('')
-      : '';
-    side.querySelectorAll('[data-cat]').forEach(function(a){
-      a.onclick = function(){ cityCat = a.getAttribute('data-cat'); renderCityCats(); renderCity(); };
-    });
-  }
-}
 function renderCity() {
   var q = cityQuery.trim().toLowerCase();
-  // 书城只展示有已上架章节的书（公版书 + 至少一章 approved 的用户书）；待审核/全下架的用户书不出现；本机导入书不在书城
-  var list = PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b) {
-    if (b.owner_id && visibleChapters(b).length === 0) return false; // 用户书没有已上架章节则对外隐藏
-    if (cityCat !== '全部' && (b.tags || []).indexOf(cityCat) < 0) return false; // 分类过滤
+  // 书城只展示有已上架章节的用户书（待审核/全下架的用户书不出现；本机导入书不在书城）
+  var list = USER_BOOKS.filter(function(b) {
+    if (visibleChapters(b).length === 0) return false; // 没有已上架章节则对外隐藏
     if (!q) return true;
     var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
     return hay.indexOf(q) >= 0;
@@ -494,7 +465,6 @@ function renderCity() {
   $('#cityEmpty').style.display = list.length ? 'none' : 'block';
   $('#cityGrid').style.display = list.length ? 'grid' : 'none';
   var cc = $('#deskCityCount'); if (cc) cc.textContent = list.length; // 与实际展示数量一致（已过滤无上架章的书）
-  renderCityCats();
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
 // 书架书卡长按选项卡：移除 / 详情
@@ -549,10 +519,9 @@ var searchEl = $('#searchInput');
 if (searchEl) {
   searchEl.addEventListener('input', function() { cityQuery = searchEl.value; renderCity(); });
 }
-var searchClear = $('#searchClear');
+var searchClear = $('#searchClear'); // "搜索"按钮：执行搜索（输入已实时过滤，这里显式重渲染）
 if (searchClear) searchClear.onclick = function() {
-  cityQuery = ''; if (searchEl) searchEl.value = '';
-  var ds = $('#deskSearch'); if (ds) ds.value = '';
+  cityQuery = searchEl ? searchEl.value.trim() : '';
   renderCity();
 };
 // 桌面搜索框：实时过滤并跳到书城，同步手机搜索框
@@ -1240,9 +1209,67 @@ function renderAdmin() {
 function splitKey(s) { var i = String(s).indexOf('|'); return [s.slice(0, i), s.slice(i + 1)]; }
 
 // ---- 通知中心 ----
+var notifyReadExpanded = false; // 已读通知分组是否展开（默认折叠）
+function notifyItemHtml(n) {
+  var time = n.created_at ? new Date(n.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+  var noJump = /^(chapter_on|book_on|chapter_off|book_off)$/.test(n.type || '');
+  var link = noJump ? '' : (n.link || '');
+  // 已读通知的 30 天删除倒计时
+  var countdown = '';
+  if (n.is_read && n.read_at) {
+    var del = new Date(new Date(n.read_at).getTime() + 30 * 86400000);
+    var days = Math.max(0, Math.ceil((del.getTime() - Date.now()) / 86400000));
+    countdown = '<span class="nt-countdown">' + days + ' 天后删除</span>';
+  }
+  return '<div class="notify-item' + (n.is_read ? '' : ' unread') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
+    '<div class="nt-title">' + (n.is_read ? '' : '<span class="nt-dot"></span>') + esc(n.title || '通知') + '</div>' +
+    '<div class="nt-body">' + esc(n.body || '') + '</div>' +
+    '<div class="nt-time">' + esc(time) + countdown + '</div></div>';
+}
+function bindNotifyItems(box) {
+  box.querySelectorAll('[data-notify]').forEach(function(item){
+    item.onclick = function(){
+      var id = item.getAttribute('data-notify'), link = item.getAttribute('data-link');
+      if (item.classList.contains('unread')) {
+        // 单条标已读（兼容未读场景），记录 read_at
+        supaFetch('/rest/v1/rpc/mark_notification_read', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) })
+          .then(function(){
+            item.classList.remove('unread');
+            var cnt = box.querySelectorAll('.notify-item.unread').length;
+            updateBellBadge(cnt);
+          }).catch(function(){});
+      }
+      if (link) goLink(link);
+    };
+  });
+}
+function renderNotifications(rows) {
+  var box = $('#notifyList'); if (!box) return;
+  if (!rows.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
+  var unread = rows.filter(function(n){ return !n.is_read; });
+  var read = rows.filter(function(n){ return n.is_read; });
+  var html = '';
+  if (unread.length) {
+    html += unread.map(notifyItemHtml).join('');
+  }
+  if (read.length) {
+    html += '<div class="nt-fold-head" id="ntFoldHead">' + (notifyReadExpanded ? '▾' : '▸') + ' 已读通知 (' + read.length + ')</div>';
+    html += '<div class="nt-fold-body" style="display:' + (notifyReadExpanded ? 'block' : 'none') + '">' + read.map(notifyItemHtml).join('') + '</div>';
+  }
+  box.innerHTML = html;
+  var foldHead = $('#ntFoldHead');
+  if (foldHead) foldHead.onclick = function(){
+    notifyReadExpanded = !notifyReadExpanded;
+    var body = box.querySelector('.nt-fold-body');
+    foldHead.textContent = (notifyReadExpanded ? '▾' : '▸') + ' 已读通知 (' + read.length + ')';
+    if (body) body.style.display = notifyReadExpanded ? 'block' : 'none';
+  };
+  bindNotifyItems(box);
+}
 async function loadNotifications() {
   if (!SUPA_READY || !me()) { updateBellBadge(0); return; }
   try {
+    try { await supaFetch('/rest/v1/rpc/cleanup_old_notifications', { method:'POST', auth:true, body: JSON.stringify({}) }); } catch(e){}
     var rows = await supaFetch('/rest/v1/notifications?select=*&order=created_at.desc&limit=50', { auth: true });
     var unread = (rows || []).filter(function(n){ return !n.is_read; }).length;
     updateBellBadge(unread);
@@ -1256,42 +1283,20 @@ function updateBellBadge(n) {
     else { el.textContent = ''; el.classList.remove('show'); }
   });
 }
-function renderNotifications(rows) {
-  var box = $('#notifyList'); if (!box) return;
-  if (!rows.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
-  box.innerHTML = rows.map(function(n) {
-    var time = n.created_at ? new Date(n.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
-    // 审核通过/上下架类通知：只标记已读，不跳转进书籍（避免误入未读完的内容）
-    var noJump = /^(chapter_on|book_on|chapter_off|book_off)$/.test(n.type || '');
-    var link = noJump ? '' : (n.link || '');
-    return '<div class="notify-item' + (n.is_read ? '' : ' unread') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
-      '<div class="nt-title">' + (n.is_read ? '' : '<span class="nt-dot"></span>') + esc(n.title || '通知') + (n.is_read ? '<span class="nt-read">已读</span>' : '') + '</div>' +
-      '<div class="nt-body">' + esc(n.body || '') + '</div>' +
-      '<div class="nt-time">' + esc(time) + '</div></div>';
-  }).join('');
-  box.querySelectorAll('[data-notify]').forEach(function(item){
-    item.onclick = function(){
-      var id = item.getAttribute('data-notify'), link = item.getAttribute('data-link');
-      if (!item.classList.contains('unread')) { if (link) goLink(link); return; }
-      supaFetch('/rest/v1/notifications?id=eq.' + encodeURIComponent(id), {
-        method: 'PATCH', auth: true, body: JSON.stringify({ is_read: true })
-      }).then(function(){
-        item.classList.remove('unread');
-        var title = item.querySelector('.nt-title');
-        if (title && !title.querySelector('.nt-read')) { var rd = document.createElement('span'); rd.className = 'nt-read'; rd.textContent = '已读'; title.appendChild(rd); }
-        var b = document.getElementById('bellBadge'), bd = document.getElementById('bellBadgeDesk');
-        [b,bd].forEach(function(x){ if (x && x.classList.contains('show')) { var v = (parseInt(x.textContent)||1) - 1; if (v>0) x.textContent=v; else { x.textContent=''; x.classList.remove('show'); } } });
-        if (link) goLink(link);
-      }).catch(function(){});
-    };
-  });
-}
 function goLink(link) {
   if (!link) return;
   closeNotify();
   location.hash = link;
 }
-function openNotify() { $('#notifyMask').style.display = 'block'; $('#notifyBox').style.display = 'flex'; loadNotifications(); }
+async function openNotify() {
+  $('#notifyMask').style.display = 'block'; $('#notifyBox').style.display = 'flex';
+  // 打开即把新通知全部标为已读（记录 read_at），角标清零
+  if (SUPA_READY && me()) {
+    try { await supaFetch('/rest/v1/rpc/mark_all_notifications_read', { method:'POST', auth:true, body: JSON.stringify({}) }); } catch(e){}
+    updateBellBadge(0);
+  }
+  loadNotifications();
+}
 function closeNotify() { $('#notifyMask').style.display = 'none'; $('#notifyBox').style.display = 'none'; }
 (function bindNotify(){
   ['bellBtn','bellBtnDesk'].forEach(function(id){
@@ -1299,12 +1304,6 @@ function closeNotify() { $('#notifyMask').style.display = 'none'; $('#notifyBox'
   });
   var m = $('#notifyMask'); if (m) m.onclick = closeNotify;
   var c = $('#notifyClose'); if (c) c.onclick = closeNotify;
-  var ra = $('#notifyReadAll'); if (ra) ra.onclick = function(){
-    if (!me()) return;
-    supaFetch('/rest/v1/notifications?user_id=eq.' + encodeURIComponent(myUid()) + '&is_read=eq.false', {
-      method: 'PATCH', auth: true, body: JSON.stringify({ is_read: true })
-    }).then(function(){ updateBellBadge(0); loadNotifications(); }).catch(function(){});
-  };
 })();
 
 // ---- 评论管理：分待审核/已审核，审核通过/下架/删除 ----
@@ -1345,10 +1344,21 @@ async function renderAdminComments(box) {
       var act = approved
         ? '<button class="btn ghost adm-btn" data-cmt-off="' + esc(r.id) + '" style="flex:none;padding:6px 10px">下架</button>'
         : '<button class="btn adm-btn" data-cmt-on="' + esc(r.id) + '" style="flex:none;padding:6px 10px">通过</button>';
+      // 段评：取对应段落原文，方便审核时对照
+      var origHtml = '';
+      if (r.para !== null && r.para !== undefined && b && r.chapter_id) {
+        var ch = (b.chapters || []).find(function(x){ return x.id === r.chapter_id; });
+        if (ch && ch.body) {
+          var paras = ch.body.split('\n');
+          var orig = paras[r.para] || '';
+          if (orig) origHtml = '<div class="cmt-original">原文：' + esc(orig.length > 120 ? orig.slice(0, 120) + '…' : orig) + '</div>';
+        }
+      }
       html += '<div class="adm-row" style="border:1px solid var(--line);border-radius:9px;padding:11px 12px;margin-top:8px">' +
         '<div style="flex:1;min-width:0">' +
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:13px">' + esc(b ? b.title : r.book_id) + '</b>' + badge + '<span class="adm-badge">' + type + '</span></div>' +
         '<div class="sub">' + esc(r.user_name || '读者') + ' · ' + esc(time) + ' · 👍' + (r.likes || 0) + '</div>' +
+        origHtml +
         '<div style="font-size:13px;line-height:1.6;margin-top:6px;word-break:break-word">' + esc(r.content) + '</div></div>' +
         '<div style="display:flex;gap:6px;margin-top:8px">' + act +
         '<button class="btn ghost danger" data-cmt-del="' + esc(r.id) + '" style="flex:none;padding:6px 10px">删除</button></div></div>';

@@ -10,7 +10,19 @@ async function makePage(width, height) {
   p.on('pageerror', e => errs.push(e.message));
   p.on('dialog', d => d.dismiss());
   await p.route('**/config.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: "window.__SUPA_URL__='https://x.supabase.co';window.__SUPA_ANON__='a';" }));
-  await p.route('https://x.supabase.co/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await p.route('https://x.supabase.co/**', r => {
+    const url = r.request().url();
+    if (url.includes('/rest/v1/books')) {
+      const testBooks = [0,1,2,3,4].map(i => ({
+        id: 'testbook-' + i, title: '测试书' + i, author: '作者' + i, tags: [], status: '已完结',
+        summary: '', cover: JSON.stringify(['#2c4a6e','#4a8f8f']),
+        chapters: JSON.stringify([{ id: 'tb'+i+'c0', title:'第一章', body:'正文', words:2, draft:false, approved:true }]),
+        owner_id: '99999999-9999-9999-9999-999999999999', approved: true
+      }));
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(testBooks) });
+    }
+    return r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+  });
   await p.addInitScript(() => localStorage.clear());
   await p.goto('http://127.0.0.1:5577/?ui=' + width + Date.now(), { waitUntil: 'load' });
   await p.waitForTimeout(400);
@@ -40,12 +52,12 @@ t('desktop: only one page visible', (await d.$$eval('.page.on', e => e.length)) 
 t('desktop: nav has 3 visible items', (await d.$$eval('.desk-nav a', (els) => els.filter(e => getComputedStyle(e).display !== 'none').length)) === 3);
 t('desktop: user area present', !!(await d.$('#deskUser')));
 
-// 书城：自适应列数 + 导航高亮 + 左侧分类栏
+// 书城：自适应列数 + 导航高亮 + 左侧栏
 await d.evaluate(() => location.hash = '#city');
 await d.waitForTimeout(300);
 t('desktop: city grid auto-fill columns >=3', await d.$eval('#cityGrid', e => getComputedStyle(e).gridTemplateColumns.split(' ').length >= 3));
 t('desktop: left side nav visible', await d.$eval('#deskSide', e => getComputedStyle(e).display !== 'none'));
-t('desktop: side category chips filled', (await d.$$eval('#deskSideCats a', els => els.length)) >= 1);
+t('desktop: side nav has main links', (await d.$$eval('#deskSide a', els => els.length)) >= 3);
 t('desktop: nav highlights city', await d.$eval('.desk-nav a[data-nav="city"]', e => e.classList.contains('on')));
 t('desktop: city stat filled', await d.$eval('#deskCityCount', e => Number(e.textContent) >= 5));
 // 自适应：更宽的视口列数不少于更窄视口
@@ -56,12 +68,12 @@ const colsWide = await wide.$eval('#cityGrid', e => getComputedStyle(e).gridTemp
 t('desktop: wider screen >= columns', colsWide >= colsNarrow);
 await wide.close();
 
-// 桌面搜索：输入后跳书城并过滤
-await d.fill('#deskSearch', '鲁迅');
+// 桌面搜索：输入后跳书城并过滤（用测试书标题关键词）
+await d.fill('#deskSearch', '测试书1');
 await d.waitForTimeout(300);
 const found = await d.$$eval('#cityGrid .book', e => e.length);
 t('desktop: desk search filters', found >= 1 && found < 5);
-t('desktop: search synced to mobile input', await d.$eval('#searchInput', e => e.value === '鲁迅'));
+t('desktop: search synced to mobile input', await d.$eval('#searchInput', e => e.value === '测试书1'));
 
 // 阅读器：沉浸隐藏导航 + 正文居中 + 面板右侧
 await d.fill('#deskSearch', '');
