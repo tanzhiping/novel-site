@@ -1525,17 +1525,19 @@ function renderAdmin() {
   var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
   if (adminFilter === 'comments') { renderAdminComments(box); return; }
   var hintEl = $('#adminHint'); if (hintEl) hintEl.textContent = '逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。';
-  // 筛选：待审核/已审核按「章节」分组
-  //   待审核 tab：只列正在等待审核的章节；已审核 tab：只列已上架/已驳回的章节
-  //   同一本书可能同时出现在两个 tab，各自只显示对应状态的章节
+  // 筛选：按「章节」三态分组，各归其位（同一本书可同时出现在多个 tab，各显示对应状态章节）
+  //   待审核：approved=false 且未驳回；已审核：approved=true（审核通过/已上架）；已驳回：approved=false 且 rejected
   var q = adminQuery.trim().toLowerCase();
+  var chState = function(c) {
+    if (chAwaitingReview(c)) return 'pending';
+    if (c.approved === false && c.rejected) return 'rejected';
+    return 'approved';
+  };
   var books = [];
   allBooks.forEach(function(b) {
     var allChs = sortChapters(b.chapters || []);
     if (!allChs.length) return;
-    var chs = allChs.filter(function(c){
-      return adminFilter === 'pending' ? chAwaitingReview(c) : !chAwaitingReview(c);
-    });
+    var chs = allChs.filter(function(c){ return chState(c) === adminFilter; });
     if (!chs.length) return;
     if (q) {
       var hay = [b.title, b.author, b.owner_name].concat(chs.map(function(c){ return c.title; })).join(' ').toLowerCase();
@@ -1545,7 +1547,9 @@ function renderAdmin() {
   });
   if (!allBooks.some(function(b){ return (b.chapters || []).length; })) { box.innerHTML = '<p class="sub">还没有用户发布的章节。</p>'; return; }
   if (!books.length) {
-    box.innerHTML = '<p class="sub">' + (q ? '没有匹配的书籍。' : (adminFilter === 'pending' ? '没有待审核的书籍，全部已审核。' : '还没有已审核的书籍。')) + '</p>';
+    var emptyTip = adminFilter === 'pending' ? '没有待审核的书籍，全部已审核。'
+      : (adminFilter === 'rejected' ? '没有已驳回的章节。' : '还没有已审核的书籍。');
+    box.innerHTML = '<p class="sub">' + (q ? '没有匹配的书籍。' : emptyTip) + '</p>';
     return;
   }
   var html = '';
@@ -1562,7 +1566,9 @@ function renderAdmin() {
       '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>' + esc(b.title) + '</b>' +
       (adminFilter === 'pending'
         ? '<span class="adm-badge off">' + chs.length + ' 待审核</span>'
-        : '<span class="adm-badge on">' + chs.length + ' 已审</span>') + '</div>' +
+        : (adminFilter === 'rejected'
+          ? '<span class="adm-badge reject">' + chs.length + ' 已驳回</span>'
+          : '<span class="adm-badge on">' + chs.length + ' 已审</span>')) + '</div>' +
       '<div class="sub">' + myAvatarTag(b.author, {size:18}) + ' · 共 ' + total + ' 章</div></div>' +
       '<span class="adm-fold-arrow" style="color:var(--dim);transition:transform .2s;transform:rotate(' + (open ? '180' : '0') + 'deg)">▾</span>' +
       '</div>' +

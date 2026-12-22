@@ -993,9 +993,13 @@ t('admin pending count 0 after reject', (await page.textContent('#adminPendingCo
 t('book removed from pending tab when no awaiting chapter', !(await page.textContent('#adminList')).includes('我的测试小说（改名）'));
 await page.click('.adm-tab[data-filter="approved"]');
 await page.waitForTimeout(250);
-t('rejected badge shown in approved tab', (await page.textContent('#adminList')).includes('已驳回'));
-const mixedPanel = await bookPanel('我的测试小说（改名）');
-t('approved tab lists both approved and rejected chapters only', mixedPanel && mixedPanel.rows === 2 && mixedPanel.text.includes('已上架') && mixedPanel.text.includes('已驳回') && !mixedPanel.text.includes('待审核'));
+const approvedOnly = await bookPanel('我的测试小说（改名）');
+t('approved tab lists only approved chapter', approvedOnly && approvedOnly.rows === 1 && approvedOnly.text.includes('已上架') && !approvedOnly.text.includes('已驳回') && !approvedOnly.text.includes('待审核'));
+await page.click('.adm-tab[data-filter="rejected"]');
+await page.waitForTimeout(250);
+const rejectedOnly = await bookPanel('我的测试小说（改名）');
+t('rejected tab lists only rejected chapter', rejectedOnly && rejectedOnly.rows === 1 && rejectedOnly.text.includes('已驳回') && !rejectedOnly.text.includes('已上架') && !rejectedOnly.text.includes('待审核'));
+t('rejected tab has approve button to re-pass', !!(await page.$('#adminList [data-on]')) && !(await page.$('#adminList [data-reject]')));
 // 作者后台书籍列表：已驳回章节不再算作"待审核"（只显示驳回标记）
 await page.evaluate(() => { location.hash = '#author'; renderAuthorBooks(); });
 await page.waitForTimeout(250);
