@@ -55,6 +55,21 @@ end $$;
 revoke all on function public.check_session(text) from public;
 grant execute on function public.check_session(text) to authenticated;
 
+-- ==================== Realtime：新登录即时推送挤下线 ====================
+-- 把 user_sessions 加入 Realtime publication；前端订阅本账户的 UPDATE 事件，
+-- 一旦 sid 变化立即踢下线（比 5 秒心跳轮询更即时，心跳保留作兜底）。
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'user_sessions') then
+    alter publication supabase_realtime add table public.user_sessions;
+  end if;
+end $$;
+-- Realtime 的 postgres_changes 受 RLS 约束：允许本人读自己的会话行（仅作推送鉴权），
+-- 且订阅角色需对过滤列 user_id 有 SELECT 权限，否则报 "invalid column for filter"。
+drop policy if exists "users read own session" on public.user_sessions;
+create policy "users read own session" on public.user_sessions for select using (auth.uid() = user_id);
+grant select on public.user_sessions to authenticated;
+
 -- ==================== 控制台配置（非 SQL，需管理员在 Supabase 后台完成） ====================
 -- A. 开启注册邮箱验证：
 --    Authentication → Providers → Email → 打开 "Confirm email"。

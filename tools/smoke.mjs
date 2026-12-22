@@ -6,7 +6,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-page.on('console', (m) => { if (m.type() === 'error' && !/401/.test(m.text()) && !(expect400 && /400/.test(m.text()))) errors.push('console: ' + m.text()); });
+// 忽略测试 mock 域名下 Realtime WebSocket 连接失败（test.supabase.co 无真实 DNS）
+page.on('console', (m) => { if (m.type() === 'error' && !/401/.test(m.text()) && !(expect400 && /400/.test(m.text())) && !/WebSocket connection to 'wss:\/\/test\.supabase\.co/.test(m.text())) errors.push('console: ' + m.text()); });
 page.on('dialog', (d) => d.dismiss());
 const t = (name, cond) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`);
 
@@ -1140,12 +1141,38 @@ await page.click('#btnLogin');
 await page.waitForTimeout(500);
 t('account B nickname is own email prefix (no leak)', await page.evaluate(() => { var el = document.querySelector('#authBox .pc-nick'); return !!el && el.textContent.indexOf('readerB') >= 0; }));
 t('account B has no avatar (no leak from A)', !(await page.$('#authBox .avatar img')));
-t('account B cache separate from A', await page.evaluate(function(o) {
-  var pb = JSON.parse(localStorage.getItem('yg-profile-' + o.b) || '{}');
-  var pa = JSON.parse(localStorage.getItem('yg-profile-' + o.a) || '{}');
-  return !pb.nick && pa.nick === '跨端笔名A';
+t('logout prunes stale profile caches', await page.evaluate(function(o) {
+  var pa = localStorage.getItem('yg-profile-' + o.a);
+  var pb = localStorage.getItem('yg-profile-' + o.b);
+  return pa === null && !!pb; // 旧账户 A 缓存已清理，仅保留当前账户 B
 }, { b: B_UID, a: UID }));
 loginAccount = { uid: UID, email: 'author@test.com' }; // 还原
+
+// ---- Realtime 即时挤下线：收到本人 sid 变更推送即踢下线 ----
+await page.evaluate(() => window.doLogout());
+await page.waitForTimeout(300);
+await page.evaluate(() => window.openAuthor());
+await page.waitForTimeout(200);
+await page.fill('#authEmail', 'author@test.com');
+await page.fill('#authPass', 'secret123');
+await page.click('#btnLogin');
+await page.waitForTimeout(500);
+t('realtime subscription started', await page.evaluate(() => !!window.sessionRealtime && !!window.sessionRealtime.ws));
+t('realtime message with new sid kicks out', await page.evaluate(() => {
+  var rt = window.sessionRealtime;
+  if (!rt || !rt.ws || !rt.ws.onmessage) return false;
+  rt.ws.onmessage({ data: JSON.stringify({
+    event: 'postgres_changes',
+    payload: { data: { record: { user_id: window.myUid(), sid: 'another-device-new-sid-0000' } } }
+  }) });
+  return localStorage.getItem('yg-session') === null;
+}));
+t('realtime kick shows alert dialog', await page.evaluate(() => {
+  var d = document.getElementById('uiDialog');
+  return !!d && d.style.display !== 'none' && (document.getElementById('uiDialogTitle') || {}).textContent.indexOf('其他设备') >= 0;
+}));
+await page.evaluate(() => window.uiCloseDialog(true));
+await page.waitForTimeout(150);
 
 // ---- 按钮 loading 状态：登录中显示、成功/失败复原、防重复点击 ----
 await page.evaluate(() => window.doLogout());

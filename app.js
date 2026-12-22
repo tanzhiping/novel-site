@@ -9,6 +9,15 @@ if (!Array.prototype.find) Array.prototype.find = function(fn){ for (var i=0;i<t
 if (!Array.prototype.findIndex) Array.prototype.findIndex = function(fn){ for (var i=0;i<this.length;i++) if (fn(this[i],i,this)) return i; return -1; };
 if (!Array.prototype.flatMap) Array.prototype.flatMap = function(fn){ var r=[]; for (var i=0;i<this.length;i++){ r=r.concat(fn(this[i],i,this)); } return r; };
 if (!Object.entries) Object.entries = function(o){ var r=[]; for (var k in o) if (o.hasOwnProperty(k)) r.push([k,o[k]]); return r; };
+if (!Object.assign) Object.assign = function(t){ for (var s=1; s<arguments.length; s++){ var src=arguments[s]; if (src) for (var k in src) if (src.hasOwnProperty(k)) t[k]=src[k]; } return t; };
+// Promise.prototype.finally polyfill（老 WebView 缺此方法时 .finally() 会中断脚本）
+if (typeof Promise !== 'undefined' && !Promise.prototype.finally) {
+  Promise.prototype.finally = function(cb) {
+    var P = this.constructor;
+    return this.then(function(v){ return P.resolve(cb()).then(function(){ return v; }); },
+                    function(e){ return P.resolve(cb()).then(function(){ throw e; }); });
+  };
+}
 if (!Object.values) Object.values = function(o){ var r=[]; for (var k in o) if (o.hasOwnProperty(k)) r.push(o[k]); return r; };
 
 var $ = function(s) { return document.querySelector(s); };
@@ -215,6 +224,18 @@ async function sbCheckAdmin() {
   return isAdmin;
 }
 
+// 清理本机所有按 uid 缓存的资料（退出/被挤下线时调用，避免多账户头像 data URL 累积占满 localStorage）
+function pruneProfileCache() {
+  try {
+    var del = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf('yg-profile-') === 0) del.push(k);
+    }
+    for (var j = 0; j < del.length; j++) localStorage.removeItem(del[j]);
+  } catch(e) {}
+}
+
 // ---- 用户资料：昵称/头像按账户绑定（云端 profiles 表）----
 // 从云端加载当前账户资料；本地缓存按 uid 存，离线时降级读取；旧版本地 nick/avatar 首次登录自动迁移。
 async function sbLoadProfile() {
@@ -303,6 +324,11 @@ function setSession(d, keepSid) {
   };
   store.put('session', session);
   if (typeof startSessionHeartbeat === 'function') startSessionHeartbeat();
+  // 新登录（非刷新）用新 JWT 重建 Realtime 订阅；刷新令牌时 sid 不变，沿用原连接
+  if (!keepSid) {
+    if (typeof stopSessionRealtime === 'function') stopSessionRealtime();
+    if (typeof startSessionRealtime === 'function') startSessionRealtime();
+  }
 }
 // 用 refresh_token 换新 access_token（并发去重）
 var refreshing = null;
@@ -385,8 +411,7 @@ async function supaFetch(path, opts) {
       opts.headers = Object.assign(supaHeaders(true), opts.headers || {});
       r = await fetchWithRetry(SUPA_URL + path, opts);
     } else {
-      stopSessionHeartbeat();
-      session = null; store.del('session');
+      forceLogoutLocal(); // 彻底清理 session/profile/UI，避免残留已登录视图
       throw Object.assign(new Error('登录已过期，请重新登录'), { status: 401, authExpired: true });
     }
   }
@@ -471,8 +496,10 @@ async function sbLogout() {
 // 被其他设备挤下线时的统一清理
 function forceLogoutLocal() {
   stopSessionHeartbeat();
+  stopSessionRealtime();
   session = null; store.del('session');
   profile = { nick: '', avatar: '' }; // 清空账户资料，避免串到下一个账户
+  pruneProfileCache(); // 清理本机资料缓存，避免多账户头像累积
   isAdmin = false;
   USER_BOOKS = []; rebuildBooks();
   try { updateBellBadge(0); } catch(e) {}
@@ -502,18 +529,18 @@ async function verifySingleSession(force) {
       method: 'POST', auth: true, skipSessionCheck: true, body: JSON.stringify({ p_sid: session.sid })
     });
     if (typeof ok !== 'boolean') return true; // RPC 未部署/异常返回：容错放行
-    if (ok === false) {
-      var wasKicked = sessionKicked;
-      forceLogoutLocal();
-      if (!wasKicked) {
-        sessionKicked = true;
-        uiDialog({ title: '账号已在其他设备登录', message: '你的账号刚刚在另一处登录，当前设备已被挤下线，请重新登录。', okText: '知道了' });
-        setTimeout(function(){ sessionKicked = false; }, 3000);
-      }
-      return false;
-    }
+    if (ok === false) { onKickedOut(); return false; }
     return true;
   } catch(e) { return true; } // 网络错误放行，避免误踢
+}
+// 被其他设备挤下线的统一处理（心跳/请求校验/Realtime 共用）：清理 + 弹窗防重复
+function onKickedOut() {
+  if (sessionKicked) return;
+  sessionKicked = true;
+  forceLogoutLocal();
+  stopSessionRealtime();
+  uiDialog({ title: '账号已在其他设备登录', message: '你的账号刚刚在另一处登录，当前设备已被挤下线，请重新登录。', okText: '知道了' });
+  setTimeout(function(){ sessionKicked = false; }, 3000);
 }
 // ---- 单设备登录心跳：即使页面静止只读，也定期校验会话，及时被新登录挤下线 ----
 var sessionHeartbeat = null;
@@ -521,6 +548,7 @@ function startSessionHeartbeat() {
   if (sessionHeartbeat || !session || !session.user) return;
   sessionHeartbeat = setInterval(function(){
     if (!session || !session.user) { stopSessionHeartbeat(); return; }
+    if (typeof document !== 'undefined' && document.hidden) return; // 后台标签页跳过，切回前台由 visibilitychange 立即校验
     verifySingleSession(true); // 心跳强制校验，不受节流限制
   }, 5000);
 }
@@ -530,8 +558,67 @@ function stopSessionHeartbeat() {
 // 页面切回前台时立即校验一次（手机从后台回来、电脑切标签页）
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', function(){
-    if (!document.hidden && session && session.user) verifySingleSession(true);
+    if (!document.hidden && session && session.user) {
+      verifySingleSession(true);
+      if (!sessionRealtime) startSessionRealtime(); // 后台断线后回前台尝试重连
+    }
   });
+}
+// ---- Realtime：订阅 user_sessions 变更，新登录即时挤下线（心跳轮询作兜底）----
+var sessionRealtime = null; // { ws, hb, retry, closed }
+function stopSessionRealtime() {
+  var rt = sessionRealtime; sessionRealtime = null;
+  if (!rt) return;
+  rt.closed = true;
+  if (rt.hb) clearInterval(rt.hb);
+  try { if (rt.ws) { rt.ws.onclose = null; rt.ws.onmessage = null; rt.ws.close(); } } catch(e) {}
+}
+function startSessionRealtime() {
+  if (!SUPA_READY || !session || !session.user || !session.sid || !session.access_token) return;
+  if (sessionRealtime) return;
+  if (typeof WebSocket === 'undefined') return; // 老浏览器不支持则纯靠心跳
+  var uid = session.user.id, sid = session.sid, token = session.access_token;
+  var wsUrl = SUPA_URL.replace(/^http/, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(SUPA_ANON) + '&vsn=1.0.0';
+  var rt = { ws: null, hb: null, retry: 0, closed: false };
+  sessionRealtime = rt;
+  var ws;
+  try { ws = new WebSocket(wsUrl); } catch(e) { sessionRealtime = null; return; }
+  rt.ws = ws;
+  ws.onopen = function() {
+    rt.retry = 0;
+    // 带用户 JWT 订阅本人会话行的 UPDATE（RLS 确保只收到自己的变更）
+    ws.send(JSON.stringify({
+      topic: 'realtime:session', event: 'phx_join', ref: '1',
+      payload: {
+        access_token: session ? session.access_token : token,
+        config: { postgres_changes: [{ event: 'UPDATE', schema: 'public', table: 'user_sessions', filter: 'user_id=eq.' + uid }] }
+      }
+    }));
+    // Phoenix 心跳保活（每 25s）
+    rt.hb = setInterval(function(){
+      if (ws.readyState === 1) { try { ws.send(JSON.stringify({ topic: 'phx', event: 'heartbeat', payload: {}, ref: 'hb' })); } catch(e){} }
+    }, 25000);
+  };
+  ws.onmessage = function(ev) {
+    var m; try { m = JSON.parse(ev.data); } catch(e) { return; }
+    if (m.event !== 'postgres_changes' || !m.payload || !m.payload.data || !m.payload.data.record) return;
+    var newSid = m.payload.data.record.sid;
+    // 服务端 sid 已变（不是本设备的 sid）→ 立即挤下线
+    if (newSid && session && session.sid && newSid !== session.sid && m.payload.data.record.user_id === uid) {
+      onKickedOut();
+    }
+  };
+  ws.onclose = function() {
+    if (rt.closed || !session || !session.user) return;
+    if (rt.hb) { clearInterval(rt.hb); rt.hb = null; }
+    sessionRealtime = null;
+    // 后台不重连；前台指数退避重连（最多 4 次，1s/2s/4s/8s）
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (rt.retry >= 4) return;
+    var delay = 1000 * Math.pow(2, rt.retry++);
+    setTimeout(function(){ if (session && session.user && !sessionRealtime) startSessionRealtime(); }, delay);
+  };
+  ws.onerror = function(){}; // onclose 负责重连，避免未捕获报错
 }
 function requireLogin() {
   if (!SUPA_READY) { toast('站点尚未配置数据库（Supabase），请联系管理员'); return false; }
@@ -735,30 +822,28 @@ if (searchClear) searchClear.onclick = function() {
   cityQuery = searchEl ? searchEl.value.trim() : '';
   renderCity();
 };
-// 桌面搜索框：输入即切到书城并实时过滤，同步手机搜索框
+// 桌面搜索框：输入即实时过滤并切到书城（200ms 防抖，避免打字中途被打断），同步手机搜索框
 var deskSearch = $('#deskSearch');
+var deskJumpTimer = null;
 function deskSearchNow() {
+  if (deskJumpTimer) { clearTimeout(deskJumpTimer); deskJumpTimer = null; }
   cityQuery = deskSearch.value;
   if (searchEl) searchEl.value = cityQuery;
   if (cur !== 'city') location.hash = '#city'; else renderCity();
 }
+function deskSearchInput() {
+  cityQuery = deskSearch.value;
+  if (searchEl) searchEl.value = cityQuery;
+  if (cur === 'city') { renderCity(); return; }
+  // 不在书城：防抖后再切页，连续输入只切一次、不打断输入
+  if (deskJumpTimer) clearTimeout(deskJumpTimer);
+  deskJumpTimer = setTimeout(function(){ deskJumpTimer = null; if (cur !== 'city') location.hash = '#city'; else renderCity(); }, 200);
+}
 if (deskSearch) {
-  deskSearch.addEventListener('input', function() {
-    cityQuery = deskSearch.value;
-    if (searchEl) searchEl.value = cityQuery;
-    if (cur !== 'city') location.hash = '#city'; else renderCity();
-  });
-  deskSearch.addEventListener('compositionend', function() {
-    cityQuery = deskSearch.value;
-    if (searchEl) searchEl.value = cityQuery;
-    if (cur !== 'city') location.hash = '#city'; else renderCity();
-  });
-  deskSearch.addEventListener('keyup', function() {
-    cityQuery = deskSearch.value;
-    if (searchEl) searchEl.value = cityQuery;
-    if (cur !== 'city') location.hash = '#city'; else renderCity();
-  });
-  deskSearch.addEventListener('keydown', function(e) { if (e.key === 'Enter') { if (cur !== 'city') location.hash = '#city'; else renderCity(); } });
+  deskSearch.addEventListener('input', deskSearchInput);
+  deskSearch.addEventListener('compositionend', deskSearchInput);
+  deskSearch.addEventListener('keyup', deskSearchInput);
+  deskSearch.addEventListener('keydown', function(e) { if (e.key === 'Enter') deskSearchNow(); });
 }
 var deskSearchGo = $('#deskSearchGo');
 if (deskSearchGo) deskSearchGo.onclick = deskSearchNow;
@@ -1922,8 +2007,10 @@ async function doSignup() {
 }
 async function doLogout() {
   stopSessionHeartbeat();
+  stopSessionRealtime();
   await sbLogout();
   profile = { nick: '', avatar: '' }; // 清空账户资料
+  pruneProfileCache(); // 清理本机资料缓存
   isAdmin = false;
   USER_BOOKS = []; rebuildBooks();
   updateBellBadge(0);
@@ -2631,7 +2718,7 @@ function boot() {
       // 老会话补齐 sid（升级到单设备登录体系），再校验是否已被挤下线；通过则启动心跳
       if (session && session.user && !session.sid) { session.sid = newSid(); store.put('session', session); }
       if (session && session.user) {
-        verifySingleSession(true).then(function(ok){ if (ok && session && session.user) startSessionHeartbeat(); });
+        verifySingleSession(true).then(function(ok){ if (ok && session && session.user) { startSessionHeartbeat(); startSessionRealtime(); } });
       }
     }).catch(function(e){ console.error('加载用户书失败', e); });
   }

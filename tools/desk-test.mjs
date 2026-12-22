@@ -86,7 +86,12 @@ await d.evaluate(() => {
 });
 await d.evaluate(() => location.hash = '#city');
 await d.waitForTimeout(200);
-await d.click('#cityGrid [data-add]');
+t('desktop: city cards have no inline add button', (await d.$$eval('#cityGrid [data-add]', els => els.length)) === 0);
+// 书城点书进详情 → 详情页「加入书架」→ 回书架打开阅读
+await d.click('#cityGrid .book a');
+await d.waitForTimeout(250);
+t('desktop: detail page shows add-to-shelf', !!(await d.$('#bookShelfBtn')));
+await d.click('#bookShelfBtn');
 await d.waitForTimeout(200);
 await d.evaluate(() => location.hash = '#shelf');
 await d.waitForTimeout(200);

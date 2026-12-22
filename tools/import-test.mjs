@@ -85,7 +85,13 @@ t('EPUB body extracted', libs[1].chapters[0].body.includes('EPUB第一章正文'
 await p.evaluate(() => location.hash = '#shelf');
 await p.waitForTimeout(300);
 t('shelf shows 2 local books', (await p.$$eval('#shelf .book', els => els.length)) === 2);
-await p.click('#shelf [data-remove]');
+t('shelf card has no inline remove button', (await p.$$eval('#shelf [data-remove]', els => els.length)) === 0);
+// 移除书架书：长按出选项卡 → 点「移出书架」（本地书随之删除）
+const firstLocalId = await p.$eval('#shelf .book', el => el.getAttribute('data-shelf-card'));
+await p.evaluate((id) => window.openBookActions(id), firstLocalId);
+await p.waitForTimeout(150);
+t('long-press action sheet opens', await p.$eval('#bookActions', el => getComputedStyle(el).display !== 'none'));
+await p.click('#baRemove');
 await p.waitForTimeout(300);
 t('removed local book deleted from localbooks', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').length === 1));
 
