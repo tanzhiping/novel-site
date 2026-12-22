@@ -34,7 +34,13 @@ grant select on public.admins to authenticated;
 grant execute on function public.is_admin() to authenticated, anon;
 
 -- ============ 3) books 读取策略：已上架 / 自己的 / 管理员 ============
+-- ⚠️ 关键：先删掉一切旧的「宽松」策略！RLS 多条策略是 OR 关系，只要有一条 true 就放行全部。
+-- 若之前手动建过 read all / insert own / update own / delete own，必须删除，否则审核形同虚设。
 drop policy if exists "books are readable by everyone" on public.books;
+drop policy if exists "read all" on public.books;
+drop policy if exists "insert own" on public.books;
+drop policy if exists "update own" on public.books;
+drop policy if exists "delete own" on public.books;
 drop policy if exists "books readable by approved/owner/admin" on public.books;
 create policy "books readable by approved/owner/admin"
   on public.books for select
