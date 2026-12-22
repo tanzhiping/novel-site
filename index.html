@@ -238,7 +238,16 @@ body.hide-para .para-bubble { display: none !important; }
 .pc-auth-btns { display: flex; gap: 10px; margin-top: 14px; }
 .pc-auth-btns .btn { flex: 1; padding: 11px 0; }
 .pc-user { display: flex; align-items: center; gap: 12px; }
-.pc-avatar { width: 52px; height: 52px; border-radius: 50%; flex: none; background: linear-gradient(135deg,var(--accent),var(--accent2)); color: #fff; font-size: 22px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(91,141,239,.3); }
+/* 通用头像：有图显示图，无图为空心圆 */
+.avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; overflow: hidden; flex: none; background: var(--bg); box-sizing: border-box; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-empty { border: 1px dashed var(--line); background: transparent; }
+.pc-avatar-btn { position: relative; border: 0; background: none; padding: 0; cursor: pointer; flex: none; }
+.pc-avatar { box-shadow: 0 4px 12px rgba(91,141,239,.2); }
+.pc-avatar-cam { position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--card); }
+.pc-edit { border: 0; background: none; color: var(--accent); font-size: 14px; cursor: pointer; margin-left: 6px; padding: 2px 4px; }
+.name-with-avatar { display: inline-flex; align-items: center; gap: 5px; }
+.ava-inline { vertical-align: middle; border: 1px solid var(--line); }
 .pc-user-info { flex: 1; min-width: 0; }
 .pc-nick { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-email { font-size: 12px; color: var(--dim); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -627,18 +636,31 @@ body.hide-para .para-bubble { display: none !important; }
   <div class="nb-body" id="newBookForm"></div>
 </div>
 
+<!-- 头像上传（隐藏） -->
+<input type="file" id="avatarFile" accept="image/*" style="display:none">
+<!-- 昵称修改弹窗 -->
+<div id="nickMask" class="cmt-mask" style="display:none"></div>
+<div id="nickModal" class="nb-modal" style="display:none;width:min(380px,calc(100vw - 32px))">
+  <div class="nb-head"><b>修改昵称</b><button class="btn ghost" id="nickClose" style="flex:none;padding:6px 12px">关闭</button></div>
+  <div class="nb-body">
+    <input id="nickInputModal" placeholder="输入新昵称" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 13px;font-size:14px;background:var(--bg);color:var(--ink);box-sizing:border-box">
+    <p class="sub" style="margin:8px 0 16px">修改后，你已发布作品的作者名会同步更新。</p>
+    <button class="btn" id="nickSave" style="width:100%;padding:11px">保存</button>
+  </div>
+</div>
+
 <!-- 通知中心 -->
 <div id="notifyMask" class="cmt-mask" style="display:none"></div>
 <div id="notifyBox" class="notify-box" style="display:none">
   <div class="nb-head"><b>通知</b><div style="display:flex;gap:8px"><button class="btn ghost" id="notifyReadAll" style="padding:6px 10px;font-size:12px">全部已读</button><button class="btn ghost" id="notifyClose" style="padding:6px 12px">关闭</button></div></div>
   <div class="notify-list" id="notifyList"></div>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.1949-20a16887</div>
+<div class="buildver" id="buildVer">版本 20261222.2005-7716951c</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=2865ce645b"></script>
+<script src="app.js?v=e1d72044b8"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

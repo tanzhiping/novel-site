@@ -106,7 +106,26 @@ var session = store.get('session', null);
 var me = function() { return session && session.user ? session.user : null; };
 var myUid = function() { var u = me(); return u ? u.id : null; };
 var displayName = function() { return store.get('nick', '') || (me() ? me().email.split('@')[0] : '读者'); };
+var myAvatar = function() { return store.get('avatar', ''); }; // 本地头像 data URL，默认空
 var isAdmin = false; // 当前登录用户是否管理员（登录后从 admins 表判定）
+
+// 头像 HTML：有图显示图片，无图显示空占位圆（默认头像为空，不显示文字）
+function avatarHtml(size, extraClass) {
+  var av = myAvatar();
+  var cls = 'avatar' + (extraClass ? ' ' + extraClass : '');
+  var st = 'width:' + size + 'px;height:' + size + 'px';
+  if (av) return '<span class="' + cls + '" style="' + st + '"><img src="' + av + '" alt=""></span>';
+  return '<span class="' + cls + ' avatar-empty" style="' + st + '"></span>';
+}
+// 名字旁的头像+名字：仅当该名字就是"我"时附带我的头像（公版书作者等不显示）
+function myAvatarTag(name, opt) {
+  opt = opt || {};
+  var nm = esc(name || '');
+  if (name === displayName() && myAvatar()) {
+    return '<span class="name-with-avatar">' + avatarHtml(opt.size || 22, 'ava-inline') + '<span>' + nm + '</span></span>';
+  }
+  return nm;
+}
 
 // 从 admins 表判断当前用户是否管理员；未登录或读不到则视为非管理员
 async function sbCheckAdmin() {
@@ -348,7 +367,9 @@ function renderDeskUser() {
   var adminLink = isAdmin ? ' · <a href="#admin">管理后台</a>' : '';
   if (me()) {
     var nick = displayName();
-    box.innerHTML = '<span class="du-nick">' + esc(nick) + '</span> · <a href="#author">用户中心</a>' + adminLink;
+    box.innerHTML = (myAvatar()
+      ? '<span class="du-nick">' + avatarHtml(22, 'ava-inline') + esc(nick) + '</span>'
+      : '<span class="du-nick">' + esc(nick) + '</span>') + ' · <a href="#author">用户中心</a>' + adminLink;
   } else {
     box.innerHTML = '<a href="#author">登录 / 注册</a>';
   }
@@ -379,7 +400,7 @@ function bookCard(b, mode) {
   return '<div class="book"' + (mode === 'shelf' ? ' data-shelf-card="' + esc(b.id) + '"' : '') + '><a href="' + href + '">' +
     '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
     '<div class="bt">' + esc(b.title) + '</div>' +
-    '<div class="ba">' + esc(b.author) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
+    '<div class="ba">' + myAvatarTag(b.author, {size:18}) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
     '</a></div>';
 }
 
@@ -564,11 +585,12 @@ function openBook(id) {
   $('#bookMeta').innerHTML =
     '<div class="cover" style="' + cover(b) + '">' + esc(b.title) + '</div>' +
     '<div class="info"><h1>' + esc(b.title) + '</h1>' +
-      '<div class="sub">' + esc(b.author) + ' · ' + esc(b.status) + '</div>' +
+      '<div class="sub">' + myAvatarTag(b.author, {size:22}) + ' · ' + esc(b.status) + '</div>' +
       '<p class="sub" style="margin:8px 0">' + esc(b.summary) + '</p>' +
       '<div class="tags">' + (b.tags || []).map(function(t){ return '<span>' + esc(t) + '</span>'; }).join('') + '</div>' +
       bookDetailActs(b) +
     '</div>';
+  $('#bookMeta').setAttribute('data-id', b.id);
   $('#toc').innerHTML = sortChapters(visibleChapters(b)).map(function(c) {
     return '<a href="#reader/' + esc(b.id) + '/' + esc(c.id) + '"><span>' + esc(c.title) + '</span><span class="sub">' + c.words + ' 字</span></a>';
   }).join('');
@@ -597,7 +619,7 @@ function openContinue(bookId) {
 function fillReaderBookInfo(b) {
   var cv = $('#rpBkCover'); if (cv) { cv.style.cssText = cover(b); cv.textContent = b.title.slice(0, 2); }
   var bt = $('#rpBkTitle'); if (bt) bt.textContent = b.title;
-  var au = $('#rpBkAuthor'); if (au) au.textContent = b.author || (b.owner_name || '');
+  var au = $('#rpBkAuthor'); if (au) au.innerHTML = myAvatarTag(b.author || b.owner_name || '', {size:18});
   loadCommentCount(b.id, null, null, '#rpCmtCnt');
 }
 function openReader(bookId, chId, preview) {
@@ -1008,8 +1030,11 @@ function commentItemHtml(r) {
   var pending = r.approved === false ? '<span class="cmt-pending">待审核</span>' : '';
   var liked = !!myLikes[r.id];
   var likeBtn = '<button class="cmt-like' + (liked ? ' liked' : '') + '" data-like="' + esc(r.id) + '">' + (liked ? '👍' : '👍︎') + ' ' + (r.likes || 0) + '</button>';
+  var avHtml = (own && myAvatar())
+    ? avatarHtml(28, 'cmt-av')
+    : '<div class="cmt-av">' + esc(name.slice(0,1)) + '</div>';
   return '<div class="cmt-item"><div class="cmt-meta">' +
-    '<div class="cmt-av">' + esc(name.slice(0,1)) + '</div>' +
+    avHtml +
     '<span class="cmt-name">' + esc(name) + '</span><span class="cmt-time">' + esc(time) + '</span>' + pending +
     (own ? '<button class="cmt-del" data-del="' + esc(r.id) + '">删除</button>' : '') +
     '</div><div class="cmt-text">' + esc(r.content) + '</div>' + likeBtn + '</div>';
@@ -1177,7 +1202,7 @@ function renderAdmin() {
       '<div class="adm-cover" style="' + cover(b) + ';width:36px;height:50px;border-radius:5px;flex:none;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center">' + esc(b.title.slice(0,2)) + '</div>' +
       '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>' + esc(b.title) + '</b>' +
       (pendCnt ? '<span class="adm-badge off">' + pendCnt + ' 待审核</span>' : '<span class="adm-badge on">已审完</span>') + '</div>' +
-      '<div class="sub">' + esc(b.author) + ' · ' + chs.length + ' 章</div></div>' +
+      '<div class="sub">' + myAvatarTag(b.author, {size:18}) + ' · ' + chs.length + ' 章</div></div>' +
       '<span class="adm-fold-arrow" style="color:var(--dim);transition:transform .2s;transform:rotate(' + (open ? '180' : '0') + 'deg)">▾</span>' +
       '</div>' +
       '<button class="btn ghost danger" data-downbook="' + esc(b.id) + '" style="flex:none;padding:7px 10px;font-size:12px">下架整本</button>' +
@@ -1490,18 +1515,88 @@ function renderAuthUI() {
   } else {
     var nick = displayName(), email = me().email || '';
     box.innerHTML = '<div class="pc-user">' +
-      '<div class="pc-avatar">' + esc(nick.slice(0, 1)) + '</div>' +
-      '<div class="pc-user-info"><div class="pc-nick">' + esc(nick) + '</div><div class="pc-email">' + esc(email) + '</div></div>' +
+      '<button class="pc-avatar-btn" id="pcAvatarBtn" title="点击设置头像">' + avatarHtml(52, 'pc-avatar') + '<span class="pc-avatar-cam">📷</span></button>' +
+      '<div class="pc-user-info"><div class="pc-nick">' + esc(nick) + '<button class="pc-edit" id="pcEditName" title="修改昵称">✎</button></div><div class="pc-email">' + esc(email) + '</div></div>' +
       '<button class="btn ghost pc-logout" id="btnLogout">退出</button>' +
-      '</div>' +
-      '<div class="pc-nick-row"><input id="nickInput" placeholder="笔名（显示用）" value="' + esc(nick) + '"><button class="btn ghost" id="saveNick">保存</button></div>';
+      '</div>';
     $('#btnLogout').onclick = doLogout;
-    $('#saveNick').onclick = function() {
-      var v = $('#nickInput').value.trim();
-      if (v) { store.put('nick', v); alert('昵称已保存'); renderAuthUI(); renderAuthorBooks(); }
-    };
+    $('#pcAvatarBtn').onclick = function(){ var f = $('#avatarFile'); if (f) f.click(); };
+    $('#pcEditName').onclick = openNickModal;
   }
 }
+// 头像：正方形压缩存本地
+function compressAvatar(file, cb) {
+  var reader = new FileReader();
+  reader.onload = function() {
+    var img = new Image();
+    img.onload = function() {
+      var size = 160, w = img.width, h = img.height;
+      var s = Math.min(w, h), sx = (w - s) / 2, sy = (h - s) / 2;
+      var canvas = document.createElement('canvas');
+      canvas.width = size; canvas.height = size;
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(img, sx, sy, s, s, 0, 0, size, size);
+      cb(canvas.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = function(){ alert('图片读取失败'); };
+    img.src = reader.result;
+  };
+  reader.onerror = function(){ alert('图片读取失败'); };
+  reader.readAsDataURL(file);
+}
+function bindAvatarInput() {
+  var f = $('#avatarFile'); if (!f || f._bound) return;
+  f._bound = true;
+  f.onchange = function(e) {
+    var file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    compressAvatar(file, function(dataUrl) {
+      store.put('avatar', dataUrl);
+      renderAuthUI(); renderShelf(); renderCity(); renderAuthorBooks();
+      if (cur === 'book') openBook($('#bookMeta').getAttribute('data-id') || '');
+      alert('头像已设置');
+    });
+  };
+}
+// 昵称弹窗
+function openNickModal() {
+  var m = $('#nickMask'); if (!m) return;
+  $('#nickInputModal').value = displayName();
+  m.style.display = 'block';
+  $('#nickModal').style.display = 'block';
+}
+function closeNickModal() { $('#nickMask').style.display = 'none'; $('#nickModal').style.display = 'none'; }
+async function saveNickName() {
+  var v = ($('#nickInputModal').value || '').trim();
+  if (!v) return alert('昵称不能为空');
+  var old = displayName();
+  store.put('nick', v);
+  // 同步更新当前用户所有已发布书籍的作者名（数据库 + 本地内存）
+  try {
+    var mine = USER_BOOKS.filter(function(b){ return b.owner_id === myUid() && b.author === old; });
+    for (var i = 0; i < mine.length; i++) {
+      try {
+        await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(mine[i].id) + '&owner_id=eq.' + encodeURIComponent(myUid()), {
+          method: 'PATCH', headers: { 'Prefer': 'return=minimal' }, body: JSON.stringify({ author: v })
+        });
+      } catch(e){}
+      mine[i].author = v; // 本地内存同步
+    }
+    await sbLoadBooks();
+  } catch(e){}
+  closeNickModal();
+  renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+  if (cur === 'book' && $('#bookMeta').getAttribute('data-id')) openBook($('#bookMeta').getAttribute('data-id'));
+  alert('昵称已保存，你的作品作者名已同步更新');
+}
+(function bindNickUI(){
+  bindAvatarInput();
+  var m = $('#nickMask'); if (m) m.onclick = closeNickModal;
+  var c = $('#nickClose'); if (c) c.onclick = closeNickModal;
+  var s = $('#nickSave'); if (s) s.onclick = saveNickName;
+})();
+
 async function doLogin() {
   var email = $('#authEmail').value.trim(), pass = $('#authPass').value;
   if (!email || !pass) return alert('请填邮箱和密码');

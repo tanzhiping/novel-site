@@ -416,7 +416,29 @@ t('login stored refresh_token + expiry', await page.evaluate(() => {
   return s && s.refresh_token === 'jwt-refresh-token' && typeof s.expires_at === 'number' && s.expires_at > Date.now();
 }));
 t('author backend shows create button when logged in', !!(await page.$('#makeBook')));
-t('nick input present when logged in', !!(await page.$('#nickInput')));
+t('nick edit icon present when logged in', !!(await page.$('#pcEditName')));
+t('avatar button present when logged in', !!(await page.$('#pcAvatarBtn')));
+// 改名弹窗
+await page.click('#pcEditName');
+await page.waitForTimeout(200);
+t('nick modal opens', await page.$eval('#nickModal', e => getComputedStyle(e).display !== 'none'));
+await page.fill('#nickInputModal', '测试笔名');
+await page.click('#nickSave');
+await page.waitForTimeout(400);
+t('nick changed to new name', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-nick') || '""') === '测试笔名'));
+t('nick modal closed after save', await page.$eval('#nickModal', e => getComputedStyle(e).display === 'none'));
+// 头像：默认空，设置本地图片后显示
+t('avatar empty by default', await page.evaluate(() => !localStorage.getItem('yg-avatar')));
+await page.setInputFiles('#avatarFile', { name: 'av.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64') });
+await page.waitForTimeout(400);
+t('avatar set to data url', await page.evaluate(() => (localStorage.getItem('yg-avatar') || '').indexOf('data:image') >= 0));
+t('avatar img shown in profile', !!(await page.$('#authBox .avatar img')));
+// 还原昵称（避免影响后续 author 断言），保留头像测试头像跟随
+await page.click('#pcEditName');
+await page.waitForTimeout(150);
+await page.fill('#nickInputModal', 'author');
+await page.click('#nickSave');
+await page.waitForTimeout(300);
 
 // ---- 书架云同步：登录后从详情页加书同步到云端 ----
 await page.evaluate(() => location.hash = '#city');
@@ -457,6 +479,19 @@ t('new book saved custom summary', created && created.summary === '这是一本�
 t('new book parsed tags correctly', created && Array.isArray(created.tags) && created.tags.length === 3 && created.tags[0] === '玄幻');
 t('new book saved custom cover', typeof created.cover === 'string' && created.cover.indexOf('data:image/jpeg') === 0);
 t('new book appears in my list', (await page.textContent('#authorBooks')).includes('我的测试小说'));
+// 改名同步：发布过的书籍作者名更新为最新昵称
+await page.click('#pcEditName');
+await page.waitForTimeout(150);
+await page.fill('#nickInputModal', '新笔名X');
+await page.click('#nickSave');
+await page.waitForTimeout(500);
+t('rename syncs book author', (rows.find((r) => r.id === created.id) || {}).author === '新笔名X');
+// 改回原名
+await page.click('#pcEditName');
+await page.waitForTimeout(150);
+await page.fill('#nickInputModal', 'author');
+await page.click('#nickSave');
+await page.waitForTimeout(400);
 // 自定义封面要在书城正确渲染（回归：CSS url() 用双引号会截断 style 属性）
 // 书城现在依赖「有已上架章节」才显示，临时给该书插一个已上架章节来验证封面渲染，随后还原
 const coverRec = rows.find((r) => r.title === '我的测试小说');
