@@ -64,6 +64,7 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 #reader .pad { position: fixed; inset: 0; background: var(--reader-bg); color: var(--reader-ink); overflow: hidden; }
 #reader .sheet { position: absolute; inset: 0; overflow-y: auto; padding: 34px 22px 40px; font-size: 17px; line-height: 1.9; letter-spacing: .02em; white-space: pre-wrap; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
 body.reading, body.reading html { overscroll-behavior: none; }
+body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回箭头)，去掉那条空白带；返回用功能卡里的"返回书架" */
 #reader .sheet h3 { display: none; } /* 顶部章节条已显示章节名，正文不再重复标题，去掉那块空白带 */
 #reader .ribbon { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--reader-bg); border-top: 1px solid var(--line); }
 #reader .ribbon button { flex: 1; background: none; border: 1px solid var(--line); color: var(--reader-ink); border-radius: 8px; padding: 9px 0; font-size: 13px; }
@@ -317,7 +318,7 @@ body.reading, body.reading html { overscroll-behavior: none; }
     <div id="editor" class="editor" style="display:none"></div>
   </section>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.1056-1192f9bd</div>
+<div class="buildver" id="buildVer">版本 20261222.1102-ad90639b</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
