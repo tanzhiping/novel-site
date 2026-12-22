@@ -321,12 +321,12 @@ function go(name) {
   document.body.classList.toggle('reading', name === 'reader'); // 阅读器禁用浏览器 overscroll 下拉刷新
   for (var k in pages) pages[k].classList.toggle('on', k === name);
   $('#back').hidden = name === 'shelf' || name === 'city';
-  $('#topTitle').textContent = ({ shelf: '兔子', city: '书城', book: '', reader: '', author: '作者后台', admin: '管理后台' })[name];
+  $('#topTitle').textContent = ({ shelf: '兔子', city: '书城', book: '', reader: '', author: '用户中心', admin: '管理后台' })[name];
   var adminTab = isAdmin ? '<a href="#admin" class="' + (name === 'admin' ? 'on' : '') + '">管理</a>' : '';
   var tabs = '<div class="navtabs">' +
     '<a href="#shelf" class="' + (name === 'shelf' ? 'on' : '') + '">书架</a>' +
     '<a href="#city" class="' + (name === 'city' ? 'on' : '') + '">书城</a>' +
-    '<a href="#author" class="' + (name === 'author' ? 'on' : '') + '">作者</a>' +
+    '<a href="#author" class="' + (name === 'author' ? 'on' : '') + '">用户</a>' +
     adminTab + '</div>';
   $('#topRight').innerHTML = (name === 'shelf' || name === 'city' || name === 'author' || (isAdmin && name === 'admin')) ? tabs : '';
   // 桌面导航高亮
@@ -348,7 +348,7 @@ function renderDeskUser() {
   var adminLink = isAdmin ? ' · <a href="#admin">管理后台</a>' : '';
   if (me()) {
     var nick = displayName();
-    box.innerHTML = '<span class="du-nick">' + esc(nick) + '</span> · <a href="#author">作者中心</a>' + adminLink;
+    box.innerHTML = '<span class="du-nick">' + esc(nick) + '</span> · <a href="#author">用户中心</a>' + adminLink;
   } else {
     box.innerHTML = '<a href="#author">登录 / 注册</a>';
   }
@@ -1236,8 +1236,11 @@ function renderNotifications(rows) {
   if (!rows.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
   box.innerHTML = rows.map(function(n) {
     var time = n.created_at ? new Date(n.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
-    return '<div class="notify-item' + (n.is_read ? '' : ' unread') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(n.link || '') + '">' +
-      '<div class="nt-title">' + (n.is_read ? '' : '<span class="nt-dot"></span>') + esc(n.title || '通知') + '</div>' +
+    // 审核通过/上下架类通知：只标记已读，不跳转进书籍（避免误入未读完的内容）
+    var noJump = /^(chapter_on|book_on|chapter_off|book_off)$/.test(n.type || '');
+    var link = noJump ? '' : (n.link || '');
+    return '<div class="notify-item' + (n.is_read ? '' : ' unread') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
+      '<div class="nt-title">' + (n.is_read ? '' : '<span class="nt-dot"></span>') + esc(n.title || '通知') + (n.is_read ? '<span class="nt-read">已读</span>' : '') + '</div>' +
       '<div class="nt-body">' + esc(n.body || '') + '</div>' +
       '<div class="nt-time">' + esc(time) + '</div></div>';
   }).join('');
@@ -1249,6 +1252,8 @@ function renderNotifications(rows) {
         method: 'PATCH', auth: true, body: JSON.stringify({ is_read: true })
       }).then(function(){
         item.classList.remove('unread');
+        var title = item.querySelector('.nt-title');
+        if (title && !title.querySelector('.nt-read')) { var rd = document.createElement('span'); rd.className = 'nt-read'; rd.textContent = '已读'; title.appendChild(rd); }
         var b = document.getElementById('bellBadge'), bd = document.getElementById('bellBadgeDesk');
         [b,bd].forEach(function(x){ if (x && x.classList.contains('show')) { var v = (parseInt(x.textContent)||1) - 1; if (v>0) x.textContent=v; else { x.textContent=''; x.classList.remove('show'); } } });
         if (link) goLink(link);
@@ -1473,21 +1478,27 @@ function renderAuthUI() {
   var box = $('#authBox');
   if (!box) return;
   if (!me()) {
-    box.innerHTML = '<div class="authrow"><input id="authEmail" type="email" placeholder="邮箱"><input id="authPass" type="password" placeholder="密码">' +
-      '<button class="btn ghost" id="btnLogin" style="flex:none;padding:9px 14px">登录</button>' +
-      '<button class="btn ghost" id="btnSignup" style="flex:none;padding:9px 14px">注册</button></div>' +
-      '<p class="pub-note">注册登录即可写作发布，只能管理自己的书，不需要任何 token。</p>';
+    box.innerHTML = '<div class="pc-guest">' +
+      '<div class="pc-guest-avatar">👤</div>' +
+      '<div class="pc-guest-title">欢迎来到兔子小说</div>' +
+      '<div class="pc-guest-sub">登录后可写作发布、管理作品与评论</div>' +
+      '<div class="authrow"><input id="authEmail" type="email" placeholder="邮箱"><input id="authPass" type="password" placeholder="密码"></div>' +
+      '<div class="pc-auth-btns"><button class="btn" id="btnLogin">登录</button><button class="btn ghost" id="btnSignup">注册</button></div>' +
+      '</div>';
     $('#btnLogin').onclick = doLogin;
     $('#btnSignup').onclick = doSignup;
   } else {
-    box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
-      '<span style="font-size:13px">已登录：<b>' + esc(me().email) + '</b></span>' +
-      '<button class="btn ghost" id="btnLogout" style="flex:none;padding:8px 14px">退出</button></div>' +
-      '<div class="nick-row"><input id="nickInput" placeholder="笔名（显示用）" value="' + esc(displayName()) + '"><button class="btn ghost" id="saveNick" style="flex:none;padding:9px 14px">存笔名</button></div>';
+    var nick = displayName(), email = me().email || '';
+    box.innerHTML = '<div class="pc-user">' +
+      '<div class="pc-avatar">' + esc(nick.slice(0, 1)) + '</div>' +
+      '<div class="pc-user-info"><div class="pc-nick">' + esc(nick) + '</div><div class="pc-email">' + esc(email) + '</div></div>' +
+      '<button class="btn ghost pc-logout" id="btnLogout">退出</button>' +
+      '</div>' +
+      '<div class="pc-nick-row"><input id="nickInput" placeholder="笔名（显示用）" value="' + esc(nick) + '"><button class="btn ghost" id="saveNick">保存</button></div>';
     $('#btnLogout').onclick = doLogout;
     $('#saveNick').onclick = function() {
       var v = $('#nickInput').value.trim();
-      if (v) { store.put('nick', v); alert('笔名已保存'); renderAuthorBooks(); }
+      if (v) { store.put('nick', v); alert('昵称已保存'); renderAuthUI(); renderAuthorBooks(); }
     };
   }
 }

@@ -795,6 +795,9 @@ await page.click('#bellBtn');
 await page.waitForTimeout(300);
 t('notify center opens', await page.$eval('#notifyBox', e => getComputedStyle(e).display !== 'none'));
 t('notify lists new-comment notice', (await page.textContent('#notifyList')).includes('新评论') || (await page.textContent('#notifyList')).includes('评论'));
+// 审核通过类通知：渲染时去掉跳转链接（点击只标已读、不进书籍）
+await page.evaluate(() => renderNotifications([{ id: 'testappr', type: 'chapter_on', title: '章节上架', body: '《第一章》已通过审核上架', link: '#book/x', is_read: false, created_at: new Date().toISOString() }]));
+t('approval notice has no jump link', await page.$eval('#notifyList [data-notify="testappr"]', e => e.getAttribute('data-link') === ''));
 await page.click('#notifyReadAll');
 await page.waitForTimeout(300);
 t('read-all clears unread badge', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));

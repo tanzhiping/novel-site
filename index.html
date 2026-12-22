@@ -202,6 +202,7 @@ body.hide-para .para-bubble { display: none !important; }
 .notify-item .nt-title { font-size: 14px; font-weight: 700; }
 .notify-item .nt-body { font-size: 13px; color: var(--ink); margin-top: 3px; }
 .notify-item .nt-time { font-size: 11px; color: var(--dim); margin-top: 4px; }
+.notify-item .nt-read { font-size: 10px; color: var(--dim); font-weight: 400; margin-left: 6px; }
 .notify-item .nt-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #e74c3c; margin-right: 6px; }
 .notify-empty { text-align: center; color: var(--dim); font-size: 13px; padding: 40px 0; }
 /* 书详情页书评区 */
@@ -224,6 +225,27 @@ body.hide-para .para-bubble { display: none !important; }
 .tokenbox input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 14px; background: var(--bg); color: var(--ink); }
 .tokenbox .pub-note { margin-top: 8px; }
 .tokenbox .pub-note.ok { color: #2e8b57; }
+/* 用户资料卡 */
+.profile-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; margin-top: 12px; box-shadow: 0 4px 18px rgba(60,90,150,.06); }
+.profile-card input { border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; font-size: 14px; background: var(--bg); color: var(--ink); outline: none; width: 100%; box-sizing: border-box; }
+.profile-card input:focus { border-color: var(--accent); }
+.pc-guest { text-align: center; padding: 8px 0; }
+.pc-guest-avatar { width: 60px; height: 60px; border-radius: 50%; background: linear-gradient(135deg,var(--accent),var(--accent2)); color: #fff; font-size: 30px; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; box-shadow: 0 6px 16px rgba(91,141,239,.3); }
+.pc-guest-title { font-size: 16px; font-weight: 700; }
+.pc-guest-sub { font-size: 12px; color: var(--dim); margin: 6px 0 18px; }
+.profile-card .authrow { flex-direction: column; }
+.profile-card .authrow input { flex: none; width: 100%; }
+.pc-auth-btns { display: flex; gap: 10px; margin-top: 14px; }
+.pc-auth-btns .btn { flex: 1; padding: 11px 0; }
+.pc-user { display: flex; align-items: center; gap: 12px; }
+.pc-avatar { width: 52px; height: 52px; border-radius: 50%; flex: none; background: linear-gradient(135deg,var(--accent),var(--accent2)); color: #fff; font-size: 22px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(91,141,239,.3); }
+.pc-user-info { flex: 1; min-width: 0; }
+.pc-nick { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-email { font-size: 12px; color: var(--dim); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-logout { flex: none; padding: 8px 14px !important; }
+.pc-nick-row { display: flex; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.pc-nick-row input { flex: 1; min-width: 0; }
+.pc-nick-row .btn { flex: none; padding: 0 18px; }
 .buildver { display: none; } /* 隐藏版本号；文本保留在 DOM 供自动版本检测比对 */
 /* cover picker */
 .cover-picker { margin: 4px 0 10px; }
@@ -408,7 +430,7 @@ body.hide-para .para-bubble { display: none !important; }
   <h4>发现</h4>
   <a href="#shelf" data-side="shelf" class="on">📚 我的书架</a>
   <a href="#city" data-side="city">🛍️ 书城首页</a>
-  <a href="#author" data-side="author">✍️ 作者中心</a>
+  <a href="#author" data-side="author">👤 用户中心</a>
   <h4 class="dc-cat-title">分类浏览</h4>
   <div id="deskSideCats"></div>
 </aside>
@@ -419,7 +441,7 @@ body.hide-para .para-bubble { display: none !important; }
     <nav class="desk-nav" id="deskNav">
       <a href="#shelf" data-nav="shelf">书架</a>
       <a href="#city" data-nav="city">书城</a>
-      <a href="#author" data-nav="author">作者中心</a>
+      <a href="#author" data-nav="author">用户中心</a>
       <a href="#admin" data-nav="admin" id="deskAdminNav" style="display:none">管理后台</a>
     </nav>
     <div class="desk-search">
@@ -525,8 +547,8 @@ body.hide-para .para-bubble { display: none !important; }
 
   <!-- author -->
   <section class="page" id="p-author">
-    <h2>作者后台</h2><p class="sub">注册登录即可写作发布，只能管理自己的书（无需 token）</p>
-    <div id="authBox" class="tokenbox"></div>
+    <h2>用户中心</h2><p class="sub">登录后写作发布、管理自己的作品与评论</p>
+    <div id="authBox" class="profile-card"></div>
     <div id="authorBooks"></div>
     <div id="authorChapters" style="display:none;margin-top:16px"></div>
     <div id="importView" style="display:none;margin-top:16px"></div>
@@ -611,12 +633,12 @@ body.hide-para .para-bubble { display: none !important; }
   <div class="nb-head"><b>通知</b><div style="display:flex;gap:8px"><button class="btn ghost" id="notifyReadAll" style="padding:6px 10px;font-size:12px">全部已读</button><button class="btn ghost" id="notifyClose" style="padding:6px 12px">关闭</button></div></div>
   <div class="notify-list" id="notifyList"></div>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.1925-f3800916</div>
+<div class="buildver" id="buildVer">版本 20261222.1949-20a16887</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=3c139dba7a"></script>
+<script src="app.js?v=2865ce645b"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
