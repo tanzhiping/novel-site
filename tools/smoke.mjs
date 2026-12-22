@@ -500,44 +500,32 @@ cmtChs.forEach((c) => { c.approved = true; });
 cmtRow.chapters = cmtChs;
 const cmtChId = cmtChs[0].id;
 await page.evaluate(() => sbLoadBooks());
-// 书评：打开书页 → 点书评 → 发表
+// 书评：书页内嵌书评区发表
 await page.evaluate((id) => location.hash = '#book/' + id, created.id);
-await page.waitForTimeout(300);
-t('book page has book-comment button', !!(await page.$('#bookCmtBtn')));
-await page.click('#bookCmtBtn');
-await page.waitForTimeout(250);
-t('comment overlay opens', await page.$eval('#cmtBox', e => getComputedStyle(e).display !== 'none'));
-await page.fill('#cmtInput', '这是一条书评。');
-await page.click('#cmtPost');
+await page.waitForTimeout(350);
+t('book page has inline comment section', !!(await page.$('#bookCmtSection #bookCmtInput')));
+await page.fill('#bookCmtInput', '这是一条书评。');
+await page.click('#bookCmtPost');
 await page.waitForTimeout(400);
-t('book comment posted', (await page.textContent('#cmtList')).includes('这是一条书评。'));
-await page.click('#cmtClose');
-await page.waitForTimeout(150);
-// 章评：打开阅读器 → 功能卡点章评 → 发表
+t('book comment posted inline', (await page.textContent('#bookCmtSection')).includes('这是一条书评。'));
+// 章评：阅读器章末「本章说」按钮
 await page.evaluate((o) => location.hash = '#reader/' + o.b + '/' + o.c, { b: created.id, c: cmtChId });
 await page.waitForTimeout(400);
-await page.evaluate(() => togglePanel()); // 弹出功能卡
+t('reader has chapter-end button', !!(await page.$('.ch-end-btn')));
+await page.click('.ch-end-btn');
 await page.waitForTimeout(250);
-t('reader panel has chapter-comment button', !!(await page.$('#rpChapterCmt')));
-await page.click('#rpChapterCmt');
-await page.waitForTimeout(250);
-t('chapter comment overlay title', (await page.textContent('#cmtTitle')).includes('章评'));
+t('chapter comment overlay title', (await page.textContent('#cmtTitle')).includes('本章说'));
 await page.fill('#cmtInput', '这是一条章评。');
 await page.click('#cmtPost');
 await page.waitForTimeout(400);
 t('chapter comment posted', (await page.textContent('#cmtList')).includes('这是一条章评。'));
 await page.click('#cmtClose');
 await page.waitForTimeout(150);
-// 段评：功能卡点段评进入模式 → 点正文段落 → 发表
-// 确保功能卡处于打开状态（章评关闭后功能卡可能仍开着）
-await page.evaluate(() => { if (!$('#reader').classList.contains('panel-on')) openPanel(); });
-await page.waitForTimeout(200);
-await page.click('#rpParaCmt');
-await page.waitForTimeout(200);
-t('para mode tip shown', await page.$eval('#paraTip', e => getComputedStyle(e).display !== 'none'));
-await page.click('#sheet .ch-seg p');
+// 段评：正文段落末尾气泡（起点/番茄式）
+t('para bubbles exist in text', (await page.$$eval('.para-bubble', els => els.length)) > 0);
+await page.click('#sheet .ch-seg[data-ch="' + cmtChId + '"] p .para-bubble');
 await page.waitForTimeout(250);
-t('para comment overlay title', (await page.textContent('#cmtTitle')).includes('段落评'));
+t('para comment overlay title', (await page.textContent('#cmtTitle')).includes('段评'));
 await page.fill('#cmtInput', '这是一条段评。');
 await page.click('#cmtPost');
 await page.waitForTimeout(400);

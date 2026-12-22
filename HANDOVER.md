@@ -26,7 +26,7 @@ novel-site/
 ├── supabase/comments.sql # 三级评论表（书评/章评/段评）+ RLS
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（150 项，mock Supabase API，手机视口，含章节级审核+三级评论）
+├── tools/smoke.mjs       # 主无头测试（149 项，mock Supabase API，手机视口，含章节级审核+三级评论）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
@@ -84,7 +84,7 @@ novel-site/
 - **响应式双 UI（2026-12）**：同一套 DOM，用 `@media (min-width:900px)` 切换布局。手机端：移动式（顶部 simple bar + 3列网格 + 底部功能卡）；桌面端：高端布局——顶部 sticky 导航（logo/书架·书城·作者中心/搜索/用户区 `renderDeskUser()`）、hero 渐变横幅+统计、书网格 5 列+卡片 hover、书页两栏、阅读器正文居中(max820)+右侧 380 抽屉面板（阅读时隐藏顶部导航、面板打开正文左移让位）、作者后台两栏。新增元素：`#deskHeader/.desk-nav/#deskSearch/#deskUser`、`.desk-hero`、`.mob-only`、`.desk-crumb`。**坑**：桌面端给 `.page` 设 `display:grid` 会覆盖 `.page{display:none}` 导致所有页同时显示——必须写成 `#p-author.on{display:grid}`。测试 `tools/desk-test.mjs` 覆盖两套视口
 - **自动版本号**：`tools/version.mjs` 按内容 hash 给资源打 `?v=`（改了才变，破缓存），构建号写进 `#buildVer` 但 **CSS 隐藏不显示**（`display:none`，文本保留在 DOM 供自动版本检测比对），不用手动清浏览器缓存。**构建号摘要必须包含 index.html 自身**（计算时先把 buildVer 行归一化避免循环 hash），否则只改 index.html 的 CSS/脚本时构建号不变 → 自动版本检测误判无新版 → 用户看不到改动（踩过这个坑）
 - **自动版本检测（2026-12）**：index.html 自检脚本里加了一段——启动 1.5s 后 `fetch('/?_cv='+Date.now(),{cache:'no-store'})` 拉最新 HTML，正则提取构建号和当前 `#buildVer` 比对，不一致就 `location.replace(...?_refresh=)` 自动刷新一次（sessionStorage `tz-autoreloaded` 防循环）。**解决"上线了但用户看到旧缓存页"**：GitHub Pages 给 HTML 设 `cache-control:max-age=600`，普通浏览器/未激活 SW 时会缓存旧 HTML，此机制兜底自动跳新版
-- **三级评论（2026-12）**：书评/章评/段落评。数据库 `supabase/comments.sql`（需执行）——`comments` 表字段 `book_id`、`chapter_id`(null=书评)、`para`(null=章评/书评，≥0=段评)、`user_id`、`user_name`、`content`、`created_at`；RLS 所有人可读、登录用户只能插自己的/删自己的。前端：`cmtQuery()` 按三级构造 PostgREST 查询（null 用 `is.null`）；统一评论弹层 `#cmtMask/#cmtBox`（`openComment(type,bookId,chapterId,para)`/`renderComments`/`postComment`/`deleteComment`），`loadCommentCount()` 加载计数。入口：书页 `#bookCmtBtn`（书评）、功能卡 `#rpChapterCmt`(💬章评)/`#rpParaCmt`(✎段评)。段评：`toggleParaMode()` 给 body 加 `commenting`、显示 `#paraTip`，点正文 `.ch-seg p` 读 `data-i`+章 id 打开段评；pad 的翻段点击在段评模式下跳过。⚠️ 用户书待审核时读者端看不到，测试章/段评需先把 mock 章节设 approved=true 并在测后还原。
+- **三级评论（2026-12，模仿起点/番茄重构）**：书评/章评(本章说)/段落评。数据库 `supabase/comments.sql`——`comments` 表 `book_id`、`chapter_id`(null=书评)、`para`(null=章评/书评，≥0=段评)、`user_id`、`user_name`、`content`、`likes`、`created_at`；RLS 所有人可读、登录用户插自己的/删自己的；RPC `like_comment(p_id)` 原子点赞。**交互**：段评=正文每段末尾 `.para-bubble`（起点/番茄式，0条显示"＋"、有评论显示 💬N），点气泡开评论弹层；章评=每章末 `.ch-end-btn`「本章说」按钮；书评=书页内嵌 `#bookCmtSection`（列表+发表框，非弹层）。前端 `loadCmtCache(bookId)` 一次加载整书评论建索引(byChapter/byPara)，`chapterSegHtml()` 渲染气泡+章末区，`decorateComments()` 在 renderSheet 后刷新气泡/计数；`cmtCache` 全局缓存，发表/删除后 `afterCommentChange()` 刷新缓存+重渲染正文+书评区+计数。统一弹层 `#cmtMask/#cmtBox` 用于段评/章评（`openComment/renderComments/postComment/deleteComment`，`commentItemHtml` 带头像/时间/点赞/删除）。⚠️ 用户书待审核时读者端看不到，测试章/段评需先把 mock 章节设 approved=true 并在测后还原。
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
 ## 常见坑（都踩过）
@@ -122,7 +122,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：150 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：149 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

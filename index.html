@@ -154,14 +154,22 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
 .cmt-item .cmt-time { font-size: 11px; color: var(--dim); }
 .cmt-item .cmt-del { margin-left: auto; font-size: 12px; color: #c0392b; border: 0; background: none; cursor: pointer; }
 .cmt-item .cmt-text { font-size: 14px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+.cmt-item .cmt-like { margin-top: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--dim); border-radius: 14px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
 .cmt-empty { text-align: center; color: var(--dim); font-size: 13px; padding: 30px 0; }
 .cmt-post { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .cmt-post textarea { width: 100%; height: 62px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-size: 14px; background: var(--bg); color: var(--ink); resize: none; box-sizing: border-box; }
 .cmt-post-row { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
-.para-tip { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 9; background: var(--accent); color: #fff; font-size: 12px; padding: 8px 14px; border-radius: 20px; box-shadow: 0 4px 14px rgba(91,141,239,.4); white-space: nowrap; }
-.para-tip button { border: 0; background: rgba(255,255,255,.25); color: #fff; border-radius: 12px; padding: 2px 9px; font-size: 12px; cursor: pointer; }
-body.commenting #sheet .ch-seg p { cursor: pointer; border-radius: 6px; }
-body.commenting #sheet .ch-seg p:hover { background: rgba(91,141,239,.12); }
+/* 段评气泡（起点/番茄式：段落末尾） */
+.para-bubble { display: inline-block; margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 1.6; color: var(--accent); background: rgba(91,141,239,.1); border-radius: 10px; cursor: pointer; vertical-align: baseline; white-space: nowrap; }
+.para-bubble.zero { color: var(--dim); background: transparent; opacity: .5; }
+/* 章末「本章说」 */
+.ch-end { margin: 18px 0 6px; padding: 0 2px; }
+.ch-end-btn { width: 100%; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 11px 14px; font-size: 13px; cursor: pointer; text-align: left; }
+.ch-end-cnt { color: var(--dim); font-size: 12px; }
+/* 书详情页书评区 */
+.bookcmt-section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 14px; }
+.bookcmt-post textarea { width: 100%; height: 60px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-size: 14px; background: var(--bg); color: var(--ink); resize: none; box-sizing: border-box; }
+.bookcmt-list { margin-top: 10px; }
 @media (min-width:900px) {
   .cmt-box { left: 50%; right: auto; top: 50%; bottom: auto; width: 620px; max-width: 92vw; height: 80vh; border-radius: 16px; transform: translate(-50%,-50%); }
   .cmt-post { padding-bottom: 14px; }
@@ -420,6 +428,7 @@ body.commenting #sheet .ch-seg p:hover { background: rgba(91,141,239,.12); }
     <a class="desk-crumb" href="#city">‹ 返回书城</a>
     <div class="meta" id="bookMeta"></div>
     <div class="ch" id="toc"></div>
+    <div class="bookcmt-section" id="bookCmtSection"></div>
   </section>
 
   <!-- reader -->
@@ -445,8 +454,6 @@ body.commenting #sheet .ch-seg p:hover { background: rgba(91,141,239,.12); }
             <button id="rpTocToggle" title="目录">☰</button>
             <button id="rpPrevCh" title="上一章">‹</button>
             <button id="rpNextCh" title="下一章">›</button>
-            <button id="rpChapterCmt" title="本章评论">💬</button>
-            <button id="rpParaCmt" title="段落评论">✎</button>
             <button id="rpSettings" title="设置">⚙</button>
           </div>
         </div>
@@ -528,14 +535,12 @@ body.commenting #sheet .ch-seg p:hover { background: rgba(91,141,239,.12); }
     </div>
   </div>
 </div>
-<!-- 段评模式提示条 -->
-<div id="paraTip" class="para-tip" style="display:none">点正文任意段落写评论 · <button id="paraTipClose">退出</button></div>
-<div class="buildver" id="buildVer">版本 20261222.1640-81df1775</div>
+<div class="buildver" id="buildVer">版本 20261222.1707-c87ae4af</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=e3ff0b46df"></script>
+<script src="app.js?v=e5b66bedf7"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

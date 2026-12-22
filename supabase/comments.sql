@@ -10,6 +10,7 @@ create table if not exists public.comments (
   user_id     uuid not null references auth.users(id) on delete cascade,
   user_name   text not null default '',
   content     text not null,
+  likes       int not null default 0,
   created_at  timestamptz not null default now()
 );
 
@@ -35,3 +36,10 @@ create policy "users delete own comments" on public.comments for delete
 
 grant select on public.comments to anon, authenticated;
 grant insert, delete on public.comments to authenticated;
+
+-- 点赞：原子 +1（RPC，所有人可调用）
+create or replace function public.like_comment(p_id uuid)
+  returns void language sql security definer set search_path = public, pg_temp as $$
+    update public.comments set likes = likes + 1 where id = p_id;
+  $$;
+grant execute on function public.like_comment(uuid) to anon, authenticated;
