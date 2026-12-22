@@ -342,20 +342,14 @@ function bookCard(b, mode) {
   var p = progress[b.id];
   var done = visibleChapters(b).length;
   var pct = p ? Math.round(((b.chapters || []).findIndex(function(c){ return c.id === p.chId; }) + 1) / (b.chapters || []).length * 100) : 0;
-  var inShelf = shelfIds.indexOf(b.id) >= 0;
-  var act = mode === 'shelf'
-    ? '<button class="shelf-act" data-remove="' + esc(b.id) + '">移出书架</button>'
-    : (inShelf
-        ? '<button class="shelf-act added" data-remove="' + esc(b.id) + '">✓ 已在书架</button>'
-        : '<button class="shelf-act" data-add="' + esc(b.id) + '">＋ 加入书架</button>');
-  var cmtBtn = '<button class="shelf-act cmt-act" data-cmt="' + esc(b.id) + '">💬 书评</button>';
-  // 书城点书进书详情页（先看书籍信息+书评）；书架点书仍直接阅读
+  // 书城/书架书卡只显示封面+书名+信息，不再显示移除/加入书架和书评按钮
+  // 书城点书进书详情页（先看书籍信息+书评，详情里有开始阅读/加入书架）；书架点书仍直接阅读
   var href = mode === 'city' ? '#book/' + esc(b.id) : '#read/' + esc(b.id);
-  return '<div class="book"><a href="' + href + '">' +
+  return '<div class="book"' + (mode === 'shelf' ? ' data-shelf-card="' + esc(b.id) + '"' : '') + '><a href="' + href + '">' +
     '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
     '<div class="bt">' + esc(b.title) + '</div>' +
     '<div class="ba">' + esc(b.author) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
-    '</a>' + '<div class="book-acts">' + act + cmtBtn + '</div>' + '</div>';
+    '</a></div>';
 }
 
 // ---- 书架（我的收藏）----
@@ -451,19 +445,46 @@ function renderCity() {
   renderCityCats();
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
+// 书架书卡长按选项卡：移除 / 详情
+var sheetBookId = null;
+function openBookActions(id) {
+  sheetBookId = id;
+  var m = $('#bookActionsMask'); if (m) m.style.display = 'block';
+  var s = $('#bookActions'); if (s) s.style.display = 'block';
+}
+function closeBookActions() {
+  var m = $('#bookActionsMask'); if (m) m.style.display = 'none';
+  var s = $('#bookActions'); if (s) s.style.display = 'none';
+  sheetBookId = null;
+}
 function bindShelfActions(container) {
   if (!container) return;
+  // 长按书架书卡（500ms）弹出选项卡
+  var lpTimer = null, lpFired = false, lpCard = null;
+  container.addEventListener('touchstart', function(e) {
+    var card = e.target.closest('[data-shelf-card]');
+    if (!card) return;
+    lpCard = card; lpFired = false;
+    lpTimer = setTimeout(function(){ lpFired = true; openBookActions(card.getAttribute('data-shelf-card')); }, 500);
+  }, { passive: true });
+  function cancelLong() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } }
+  container.addEventListener('touchmove', cancelLong, { passive: true });
+  container.addEventListener('touchend', cancelLong, { passive: true });
+  container.addEventListener('touchcancel', cancelLong, { passive: true });
+  // 长按触发后，阻止随后的 click 跳转
   container.addEventListener('click', function(e) {
-    var add = e.target.closest('[data-add]');
-    var rm = e.target.closest('[data-remove]');
-    var cm = e.target.closest('[data-cmt]');
-    if (add) { e.preventDefault(); addToShelf(add.getAttribute('data-add')); }
-    else if (rm) { e.preventDefault(); removeFromShelf(rm.getAttribute('data-remove')); }
-    else if (cm) { e.preventDefault(); openComment('book', cm.getAttribute('data-cmt'), null, null); }
-  });
+    if (lpFired) { e.preventDefault(); e.stopPropagation(); lpFired = false; return; }
+  }, true);
 }
 bindShelfActions($('#shelf'));
 bindShelfActions($('#cityGrid'));
+// 选项卡按钮绑定（静态 DOM，绑定一次）
+(function(){
+  var m = $('#bookActionsMask'); if (m) m.onclick = closeBookActions;
+  var d = $('#baDetail'); if (d) d.onclick = function(){ var id = sheetBookId; closeBookActions(); if (id) openBook(id); };
+  var r = $('#baRemove'); if (r) r.onclick = function(){ var id = sheetBookId; closeBookActions(); if (id) removeFromShelf(id); };
+  var c = $('#baCancel'); if (c) c.onclick = closeBookActions;
+})();
 // 书架页的导入入口（给自己看）
 var shelfImpBtn = $('#shelfImportBtn');
 var shelfImpFile = $('#shelfImportFile');
@@ -495,6 +516,15 @@ if (deskSearch) {
 }
 var deskSearchGo = $('#deskSearchGo');
 if (deskSearchGo) deskSearchGo.onclick = deskSearchNow;
+function bookDetailActs(b) {
+  var inShelf = shelfIds.indexOf(b.id) >= 0;
+  return '<div class="book-detail-acts">' +
+    '<button class="btn" id="bookStartRead">📖 开始阅读</button>' +
+    (inShelf
+      ? '<button class="btn ghost" id="bookShelfBtn" data-in="1">✓ 已在书架 · 移出</button>'
+      : '<button class="btn ghost" id="bookShelfBtn" data-in="0">＋ 加入书架</button>') +
+    '</div>';
+}
 function openBook(id) {
   var b = bookById(id);
   if (!b) return go('shelf');
@@ -506,11 +536,17 @@ function openBook(id) {
       '<div class="sub">' + esc(b.author) + ' · ' + esc(b.status) + '</div>' +
       '<p class="sub" style="margin:8px 0">' + esc(b.summary) + '</p>' +
       '<div class="tags">' + (b.tags || []).map(function(t){ return '<span>' + esc(t) + '</span>'; }).join('') + '</div>' +
+      bookDetailActs(b) +
     '</div>';
   $('#toc').innerHTML = sortChapters(visibleChapters(b)).map(function(c) {
     return '<a href="#reader/' + esc(b.id) + '/' + esc(c.id) + '"><span>' + esc(c.title) + '</span><span class="sub">' + c.words + ' 字</span></a>';
   }).join('');
   var sec = $('#bookCmtSection'); if (sec) sec.setAttribute('data-book', b.id);
+  var sr = $('#bookStartRead'); if (sr) sr.onclick = function(){ openContinue(b.id); };
+  var bs = $('#bookShelfBtn'); if (bs) bs.onclick = function(){
+    if (bs.getAttribute('data-in') === '1') removeFromShelf(b.id); else addToShelf(b.id);
+    openBook(b.id); // 重渲染按钮状态
+  };
   go('book');
   cmtCtx = { type: 'book', bookId: b.id, chapterId: null, para: null };
   renderBookCmt();
@@ -542,6 +578,7 @@ function openReader(bookId, chId, preview) {
   fillReaderBookInfo(b);
   if ($('#reader').classList.contains('panel-on')) closePanel();
   renderSheet();
+  syncHash(); // 从书详情页按钮进阅读器时同步 hash（a href 进入时 hash 已正确）
   go('reader');
 }
 // 生成单个章节的 DOM 段（data-ch 用来在滚动时识别当前章）
@@ -750,7 +787,7 @@ function goChapter(d) { switchChapter(d); }
 
 // ---- 功能卡 ----
 function renderToc() {
-  var box = $('#rpToc');
+  var box = $('#rpTocList');
   if (!box || !state.book) return;
   box.innerHTML = sortChapters(state.book.chapters).map(function(c, i) {
     var cur = c.id === state.ch.id ? ' cur' : '';
@@ -819,6 +856,14 @@ $('#rpMode').onclick = function() {
   syncSettingLabels();
 };
 $('#rpNight').onclick = function() { document.body.classList.toggle('dark'); syncSettingLabels(); };
+$('#rpRemoveShelf').onclick = function() {
+  if (!state.book) return;
+  if (!confirm('确定把《' + state.book.title + '》移出书架？')) return;
+  var bid = state.book.id;
+  removeFromShelf(bid);
+  closePanel();
+  go('shelf');
+};
 $('#rpParaToggle').onclick = function() { showPara = !showPara; store.put('showpara', showPara); applyParaSetting(); };
 $('#rpFontDown').onclick = function() { state.font = Math.max(14, val(state.font, 17) - 1); $('#sheet').style.fontSize = state.font + 'px'; syncSettingLabels(); };
 $('#rpFontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; syncSettingLabels(); };
@@ -1294,7 +1339,8 @@ function renderAuthorBooks() {
       }).join('')
     : '<p class="sub" style="margin-top:14px">' + (me() ? '你还没有书，在下方创建一本即可开始写作。' : '登录后即可创建和管理自己的书。') + '</p>';
   $('#authorBooks').innerHTML = list +
-    (me() ? '<div class="bookform"><h3>＋ 创建新书</h3>' +
+    (me() ? '<button class="btn ghost" id="toggleNewBook" style="width:100%;margin-top:14px">＋ 创建新书</button>' +
+      '<div class="bookform" id="newBookForm" style="display:none"><h3>创建新书</h3>' +
       '<input id="newBookTitle" placeholder="书名">' +
       '<textarea id="newBookSummary" placeholder="简介：用一两句话介绍你的书，吸引读者"></textarea>' +
       '<input id="newBookTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级">' +
@@ -1304,6 +1350,11 @@ function renderAuthorBooks() {
       '<button class="btn" id="makeBook" style="width:100%">创建</button>' +
       '</div>' : '');
   $('#authorBooks').querySelectorAll('[data-book]').forEach(function(btn){ btn.onclick = function(){ openAuthorBook(btn.getAttribute('data-book')); }; });
+  var tnb = $('#toggleNewBook');
+  if (tnb) tnb.onclick = function(){
+    var form = $('#newBookForm');
+    if (form) { form.style.display = form.style.display === 'none' ? 'block' : 'none'; tnb.textContent = form.style.display === 'none' ? '＋ 创建新书' : '收起'; }
+  };
   var mk = $('#makeBook');
   if (mk) mk.onclick = makeBook;
   bindCoverPicker('nbCover');

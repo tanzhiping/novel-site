@@ -26,7 +26,7 @@ novel-site/
 ├── supabase/comments.sql # 三级评论表（书评/章评/段评）+ RLS
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（160 项，mock Supabase API，手机视口，含章节级审核+三级评论）
+├── tools/smoke.mjs       # 主无头测试（169 项，mock Supabase API，手机视口，含章节级审核+三级评论）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
@@ -84,7 +84,8 @@ novel-site/
 - **响应式双 UI（2026-12）**：同一套 DOM，用 `@media (min-width:900px)` 切换布局。手机端：移动式（顶部 simple bar + 3列网格 + 底部功能卡）；桌面端：高端布局——顶部 sticky 导航（logo/书架·书城·作者中心/搜索/用户区 `renderDeskUser()`）、hero 渐变横幅+统计、书网格 5 列+卡片 hover、书页两栏、阅读器正文居中(max820)+右侧 380 抽屉面板（阅读时隐藏顶部导航、面板打开正文左移让位）、作者后台两栏。新增元素：`#deskHeader/.desk-nav/#deskSearch/#deskUser`、`.desk-hero`、`.mob-only`、`.desk-crumb`。**坑**：桌面端给 `.page` 设 `display:grid` 会覆盖 `.page{display:none}` 导致所有页同时显示——必须写成 `#p-author.on{display:grid}`。测试 `tools/desk-test.mjs` 覆盖两套视口
 - **自动版本号**：`tools/version.mjs` 按内容 hash 给资源打 `?v=`（改了才变，破缓存），构建号写进 `#buildVer` 但 **CSS 隐藏不显示**（`display:none`，文本保留在 DOM 供自动版本检测比对），不用手动清浏览器缓存。**构建号摘要必须包含 index.html 自身**（计算时先把 buildVer 行归一化避免循环 hash），否则只改 index.html 的 CSS/脚本时构建号不变 → 自动版本检测误判无新版 → 用户看不到改动（踩过这个坑）
 - **自动版本检测（2026-12）**：index.html 自检脚本里加了一段——启动 1.5s 后 `fetch('/?_cv='+Date.now(),{cache:'no-store'})` 拉最新 HTML，正则提取构建号和当前 `#buildVer` 比对，不一致就 `location.replace(...?_refresh=)` 自动刷新一次（sessionStorage `tz-autoreloaded` 防循环）。**解决"上线了但用户看到旧缓存页"**：GitHub Pages 给 HTML 设 `cache-control:max-age=600`，普通浏览器/未激活 SW 时会缓存旧 HTML，此机制兜底自动跳新版
-- **评论（2026-12，最新：仅书评+段评，章评已删）**：书评/段落评（章评"本章说"已按用户要求删除）。变更：①删章评——去掉 `.ch-end` 区/`chapterCmtCount`/openComment chapter 分支；②段评气泡开关——设置页 `#rpParaToggle` 切换 `showPara`(存 `yg-showpara`)，body 加 `hide-para` class 隐藏 `.para-bubble`，`applyParaSetting()` 在 boot 初始化；③书城点书进书详情页(`#book/id`，显示书籍信息+书评)而非直接阅读——`bookCard` 的 href 按 mode：city→`#book/`、shelf→`#read/`；④功能卡顶部加书籍信息(`#rpBookInfo`：封面/书名/作者)+书评入口(`#rpCmtEntry`，在目录上方)，`fillReaderBookInfo()` 在 openReader 填充；工具卡里的 💬 书评按钮(`#rpBookCmt`)已删，统一用顶部书评入口。历史版本（章评/三级评论）实现如下供参考：数据库 `supabase/comments.sql`——`comments` 表 `book_id`、`chapter_id`(null=书评)、`para`(null=章评/书评，≥0=段评)、`user_id`、`user_name`、`content`、`likes`、`created_at`；RLS 所有人可读、登录用户插自己的/删自己的；RPC `like_comment(p_id)` 原子点赞。**交互**：段评=正文每段末尾 `.para-bubble`（起点/番茄式，0条显示"＋"、有评论显示 💬N），点气泡开评论弹层；章评=每章末 `.ch-end-btn`「本章说」按钮；书评=书页内嵌 `#bookCmtSection`（列表+发表框，非弹层）。前端 `loadCmtCache(bookId)` 一次加载整书评论建索引(byChapter/byPara)，`chapterSegHtml()` 渲染气泡+章末区，`decorateComments()` 在 renderSheet 后刷新气泡/计数；`cmtCache` 全局缓存，发表/删除后 `afterCommentChange()` 刷新缓存+重渲染正文+书评区+计数。统一弹层 `#cmtMask/#cmtBox` 用于段评/章评（`openComment/renderComments/postComment/deleteComment`，`commentItemHtml` 带头像/时间/点赞/删除）。⚠️ 用户书待审核时读者端看不到，测试章/段评需先把 mock 章节设 approved=true 并在测后还原。
+- **评论（2026-12，最新：仅书评+段评，章评已删）**：书评/段落评（章评"本章说"已按用户要求删除）。变更：①删章评——去掉 `.ch-end` 区/`chapterCmtCount`/openComment chapter 分支；②段评气泡开关——设置页 `#rpParaToggle` 切换 `showPara`(存 `yg-showpara`)，body 加 `hide-para` class 隐藏 `.para-bubble`，`applyParaSetting()` 在 boot 初始化；③书城点书进书详情页(`#book/id`，显示书籍信息+书评)而非直接阅读——`bookCard` 的 href 按 mode：city→`#book/`、shelf→`#read/`；④功能卡封面+书评入口(`#rpBookInfo` 封面/书名/作者 + `#rpCmtEntry`)放在**展开的目录 `#rpToc` 内部顶部**（折叠时不显示，符合用户"只在折叠起来的章节卡上面显示"）——`renderToc()` 写入 `#rpTocList` 而非整个 `#rpToc` 以保留 bookinfo；`fillReaderBookInfo()` 在 openReader 填充。历史版本（章评/三级评论）实现如下供参考：数据库 `supabase/comments.sql`——`comments` 表 `book_id`、`chapter_id`(null=书评)、`para`(null=章评/书评，≥0=段评)、`user_id`、`user_name`、`content`、`likes`、`created_at`；RLS 所有人可读、登录用户插自己的/删自己的；RPC `like_comment(p_id)` 原子点赞。**交互**：段评=正文每段末尾 `.para-bubble`（起点/番茄式，0条显示"＋"、有评论显示 💬N），点气泡开评论弹层；章评=每章末 `.ch-end-btn`「本章说」按钮；书评=书页内嵌 `#bookCmtSection`（列表+发表框，非弹层）。前端 `loadCmtCache(bookId)` 一次加载整书评论建索引(byChapter/byPara)，`chapterSegHtml()` 渲染气泡+章末区，`decorateComments()` 在 renderSheet 后刷新气泡/计数；`cmtCache` 全局缓存，发表/删除后 `afterCommentChange()` 刷新缓存+重渲染正文+书评区+计数。统一弹层 `#cmtMask/#cmtBox` 用于段评/章评（`openComment/renderComments/postComment/deleteComment`，`commentItemHtml` 带头像/时间/点赞/删除）。⚠️ 用户书待审核时读者端看不到，测试章/段评需先把 mock 章节设 approved=true 并在测后还原。
+- **书卡/详情页交互（2026-12 最新）**：书城和书架的书卡**只显示封面+书名+信息，无任何按钮**（移除/加入书架/书评按钮全删，`.book-acts` 不再渲染）。**书架书卡长按 500ms** 弹出选项卡 `#bookActions`（含 `#baDetail` 详情 / `#baRemove` 移出书架 / `#baCancel`），`bindShelfActions()` 用 touchstart 计时器实现、长按触发后 capture 阶段阻止 click 跳转；`openBookActions/closeBookActions` 控制 `#bookActionsMask`。**书详情页** `#bookMeta` 内加 `bookDetailActs()`：`#bookStartRead`（开始阅读→openContinue）+ `#bookShelfBtn`（加入/移出书架，点击后 openBook 重渲染按钮状态；带 data-in 标记）。**阅读器设置子页**加 `#rpRemoveShelf`（移出书架→removeFromShelf→回书架）。**创建书表单**默认折叠：作者后台只显示 `#toggleNewBook`「＋创建新书」，点击展开 `#newBookForm`（再点收起）；测试里填新书前要先点 toggle。⚠️ `openReader()` 加了 `syncHash()`：从书详情页按钮进阅读器时地址栏 hash 会从 `#book/id` 同步为 `#reader/id/ch`（a href 进入时本就正确）；测试断言 hash 用 `indexOf('#read')===0` 兼容 `#read/`、`#reader/` 两种。
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
 ## 常见坑（都踩过）
@@ -122,7 +123,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：160 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：169 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

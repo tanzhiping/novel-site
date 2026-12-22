@@ -50,6 +50,8 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .meta .cover { width: 92px; height: 124px; flex: none; font-size: 13px; }
 .meta .info { flex: 1; }
 .meta .info h1 { font-size: 19px; margin: 0 0 6px; }
+.book-detail-acts { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.book-detail-acts .btn { flex: 1; min-width: 120px; padding: 11px 12px; }
 .tags span { display: inline-block; font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 20px; padding: 1px 8px; margin: 0 4px 4px 0; }
 .ch { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 12px; overflow: hidden; }
 .ch a { display: flex; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -173,6 +175,13 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
 .para-bubble { display: inline-block; margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 1.6; color: var(--accent); background: rgba(91,141,239,.1); border-radius: 10px; cursor: pointer; vertical-align: baseline; white-space: nowrap; }
 .para-bubble.zero { color: var(--dim); background: transparent; opacity: .5; }
 body.hide-para .para-bubble { display: none !important; }
+/* 书架书卡长按选项卡 */
+.ba-mask { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 44; }
+.ba-sheet { position: fixed; left: 12px; right: 12px; bottom: 18px; z-index: 45; background: var(--card); border-radius: 16px; padding: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+.ba-title { text-align: center; font-size: 12px; color: var(--dim); padding: 10px 0 6px; }
+.ba-item { display: block; width: 100%; border: 0; background: var(--bg); color: var(--ink); border-radius: 12px; padding: 14px; font-size: 15px; margin-bottom: 8px; }
+.ba-item.danger { color: #c0392b; }
+.ba-cancel { display: block; width: 100%; border: 0; background: none; color: var(--dim); padding: 12px; font-size: 14px; }
 /* 书详情页书评区 */
 .bookcmt-section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 14px; }
 .bookcmt-post textarea { width: 100%; height: 60px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-size: 14px; background: var(--bg); color: var(--ink); resize: none; box-sizing: border-box; }
@@ -457,15 +466,16 @@ body.hide-para .para-bubble { display: none !important; }
     <div class="read-panel" id="readPanel">
       <!-- 主视图：极简图标工具卡 -->
       <div class="rp-view" id="rpMain">
-        <!-- 书籍信息（封面 + 书名 + 作者） -->
-        <div class="rp-bookinfo">
-          <div class="rp-bk-cover" id="rpBkCover"></div>
-          <div class="rp-bk-meta"><b id="rpBkTitle"></b><span class="sub" id="rpBkAuthor"></span></div>
-          <button class="rp-cmt-entry" id="rpCmtEntry" title="书评">💬 书评 <span id="rpCmtCnt"></span></button>
-        </div>
         <div class="rp-progress"><span id="rpProgressText"></span></div>
-        <!-- 目录列表（点☰展开） -->
-        <div class="rp-toc" id="rpToc" style="display:none"></div>
+        <!-- 目录列表（点☰展开）：封面+书评在目录顶部，折叠时不显示 -->
+        <div class="rp-toc" id="rpToc" style="display:none">
+          <div class="rp-bookinfo">
+            <div class="rp-bk-cover" id="rpBkCover"></div>
+            <div class="rp-bk-meta"><b id="rpBkTitle"></b><span class="sub" id="rpBkAuthor"></span></div>
+            <button class="rp-cmt-entry" id="rpCmtEntry" title="书评">💬 书评 <span id="rpCmtCnt"></span></button>
+          </div>
+          <div id="rpTocList"></div>
+        </div>
         <div class="rp-tools">
           <div class="rp-row">
             <button id="rpTocToggle" title="目录">☰</button>
@@ -484,6 +494,7 @@ body.hide-para .para-bubble { display: none !important; }
           <div class="rp-set-row"><span>阅读方式</span><div class="rp-set-ctrl"><button id="rpMode">滑屏连读</button></div></div>
           <div class="rp-set-row"><span>段评气泡</span><div class="rp-set-ctrl"><button id="rpParaToggle">显示</button></div></div>
           <div class="rp-set-row"><span>主题</span><div class="rp-set-ctrl"><button id="rpNight">夜间模式</button></div></div>
+          <div class="rp-set-row"><span>书架</span><div class="rp-set-ctrl"><button id="rpRemoveShelf" style="color:#c0392b">移出书架</button></div></div>
         </div>
       </div>
     </div>
@@ -553,12 +564,21 @@ body.hide-para .para-bubble { display: none !important; }
     </div>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.1745-b196ab3c</div>
+
+<!-- 书架书卡长按选项卡 -->
+<div id="bookActionsMask" class="ba-mask" style="display:none"></div>
+<div id="bookActions" class="ba-sheet" style="display:none">
+  <div class="ba-title">书籍操作</div>
+  <button class="ba-item" id="baDetail">📖 详情 · 书籍信息与书评</button>
+  <button class="ba-item danger" id="baRemove">🗑 移出书架</button>
+  <button class="ba-cancel" id="baCancel">取消</button>
+</div>
+<div class="buildver" id="buildVer">版本 20261222.1818-b2bfa70b</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=152a195c85"></script>
+<script src="app.js?v=c2d0cd539a"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

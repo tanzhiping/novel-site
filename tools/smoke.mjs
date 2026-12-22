@@ -176,12 +176,7 @@ t('shelf empty tip shown', await page.evaluate(() => getComputedStyle(document.q
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(350);
 t('city shows 5 public books', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
-t('book cards have comment button', (await page.$$eval('#cityGrid [data-cmt]', (bs) => bs.length)) === 5);
-await page.click('#cityGrid [data-cmt]');
-await page.waitForTimeout(250);
-t('book-card comment opens overlay', (await page.textContent('#cmtTitle')).includes('书评'));
-await page.click('#cmtClose');
-await page.waitForTimeout(150);
+t('book cards have no action buttons', (await page.$$eval('#cityGrid [data-cmt], #cityGrid [data-add], #cityGrid [data-remove]', (bs) => bs.length)) === 0);
 const cityTitles = await page.$$eval('#cityGrid .bt', (bs) => bs.map((b) => b.textContent));
 t('no demo book remains', !cityTitles.some((x) => x.includes('别人修仙我养鬼')));
 // 搜索：按书名
@@ -205,14 +200,17 @@ await page.click('#cityGrid .book a');
 await page.waitForTimeout(300);
 t('city book opens detail page', await page.evaluate(() => location.hash.indexOf('#book/') === 0 && document.querySelector('#p-book').classList.contains('on')));
 t('detail page shows book info + reviews', !!(await page.$('#bookMeta h1')) && !!(await page.$('#bookCmtSection')));
-await page.evaluate(() => location.hash = '#city');
-await page.waitForTimeout(250);
-
-// ---- 从书城加入书架 ----
-await page.click('#cityGrid [data-add]');
+t('detail page has start-read button', !!(await page.$('#bookStartRead')));
+t('detail page has add-shelf button', !!(await page.$('#bookShelfBtn')));
+// 从详情页加入书架
+await page.click('#bookShelfBtn');
 await page.waitForTimeout(250);
 t('add to shelf stored in localStorage', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-shelf') || '[]').length === 1));
-t('city button changes to added', (await page.textContent('#cityGrid .shelf-act')).includes('已在书架'));
+t('detail add button flips to added', (await page.textContent('#bookShelfBtn')).includes('已在书架'));
+// 详情页"开始阅读"进入阅读器
+await page.click('#bookStartRead');
+await page.waitForTimeout(350);
+t('detail start-read enters reader', await page.evaluate(() => document.querySelector('#reader').classList.contains('on') && location.hash.indexOf('#read') === 0));
 await page.evaluate(() => location.hash = '#shelf');
 await page.waitForTimeout(300);
 t('bookshelf shows added book', (await page.$$eval('#shelf .book', (bs) => bs.length)) === 1);
@@ -220,7 +218,7 @@ t('bookshelf shows added book', (await page.$$eval('#shelf .book', (bs) => bs.le
 // ---- 从书架点书直接进入阅读 ----
 await page.click('#shelf .book a');
 await page.waitForTimeout(350);
-t('shelf book opens reader directly', await page.evaluate(() => document.querySelector('#reader').classList.contains('on') && location.hash.indexOf('#read/') === 0));
+t('shelf book opens reader directly', await page.evaluate(() => document.querySelector('#reader').classList.contains('on') && location.hash.indexOf('#read') === 0));
 t('reader shows simplified text', (await page.textContent('#sheet')).includes('我要给阿'));
 t('reader title shown in chapter bar', (await page.textContent('#chapterBarText')).length > 0);
 t('scroll mode default', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-readmode') || '"scroll"') === 'scroll'));
@@ -238,14 +236,19 @@ await page.click('#reader .pad'); // 默认点中心 = 中间 1/3
 await page.waitForTimeout(300);
 t('panel opens on center tap', await page.evaluate(() => document.querySelector('#reader').classList.contains('panel-on')));
 t('panel main view shown', await page.$eval('#rpMain', e => getComputedStyle(e).display !== 'none'));
-t('reader panel has book info', (await page.textContent('#rpBkTitle')).length > 0);
-t('reader panel has book-comment entry', !!(await page.$('#rpCmtEntry')));
+t('panel toc collapsed by default', await page.$eval('#rpToc', e => getComputedStyle(e).display === 'none'));
+// 封面+书评在折叠目录内：展开目录后才显示
+await page.click('#rpTocToggle');
+await page.waitForTimeout(150);
+t('reader panel has book info in toc', (await page.textContent('#rpBkTitle')).length > 0);
+t('reader panel has book-comment entry in toc', !!(await page.$('#rpCmtEntry')));
 await page.click('#rpCmtEntry');
 await page.waitForTimeout(250);
 t('panel book-comment opens overlay', (await page.textContent('#cmtTitle')).includes('书评'));
 await page.click('#cmtClose');
 await page.waitForTimeout(150);
-t('panel toc collapsed by default', await page.$eval('#rpToc', e => getComputedStyle(e).display === 'none'));
+await page.click('#rpTocToggle'); // 收起目录
+await page.waitForTimeout(100);
 t('panel toc has chapters', (await page.$$eval('#rpToc a', (a) => a.length)) >= 4);
 t('panel shows progress', (await page.textContent('#rpProgressText')).includes('/'));
 // 极简工具卡：旧头部三按钮已移除、目录图标位于上一章左侧、按钮纯图标无文字
@@ -287,6 +290,8 @@ t('para toggle label hidden', (await page.textContent('#rpParaToggle')).trim() =
 await page.click('#rpParaToggle'); // 恢复显示
 await page.waitForTimeout(100);
 t('para toggle restores bubbles', await page.evaluate(() => !document.body.classList.contains('hide-para')));
+// 设置页有"移出书架"入口
+t('settings has remove-from-shelf', !!(await page.$('#rpRemoveShelf')) && (await page.textContent('#rpRemoveShelf')).includes('移出书架'));
 // 返回主视图，展开目录选第2章
 await page.click('#rpSettingsBack');
 await page.waitForTimeout(100);
@@ -326,10 +331,20 @@ t('current chapter stays in rendered segments', await page.evaluate(() => {
   return ids.indexOf(state.ch.id) >= 0;
 }));
 
-// ---- 从书架移出 ----
+// ---- 从书架长按选项卡移出 ----
 await page.evaluate(() => location.hash = '#shelf');
 await page.waitForTimeout(300);
-await page.click('#shelf [data-remove]');
+t('shelf card has no action buttons', (await page.$$eval('#shelf [data-remove], #shelf [data-cmt]', (bs) => bs.length)) === 0);
+// 派发 touchstart 触发长按（500ms）
+await page.evaluate(() => {
+  var card = document.querySelector('#shelf [data-shelf-card]');
+  var t = new Touch({ identifier: 1, target: card, clientX: 100, clientY: 200 });
+  card.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
+});
+await page.waitForTimeout(600);
+t('long-press opens book actions', await page.$eval('#bookActions', e => getComputedStyle(e).display !== 'none'));
+t('book actions has detail + remove', !!(await page.$('#baDetail')) && !!(await page.$('#baRemove')));
+await page.click('#baRemove');
 await page.waitForTimeout(250);
 t('remove from shelf cleared localStorage', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-shelf') || '[]').length === 0));
 t('bookshelf empty after removal', (await page.$$eval('#shelf .book', (bs) => bs.length)) === 0);
@@ -354,10 +369,12 @@ t('login stored refresh_token + expiry', await page.evaluate(() => {
 t('author backend shows create button when logged in', !!(await page.$('#makeBook')));
 t('nick input present when logged in', !!(await page.$('#nickInput')));
 
-// ---- 书架云同步：登录后加书同步到云端 ----
+// ---- 书架云同步：登录后从详情页加书同步到云端 ----
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
-await page.click('#cityGrid [data-add]');
+await page.click('#cityGrid .book a');
+await page.waitForTimeout(300);
+await page.click('#bookShelfBtn');
 await page.waitForTimeout(400);
 t('shelf synced to cloud after login', shelfRows.length === 1 && shelfRows[0].user_id === UID && shelfRows[0].book_ids.length === 1);
 t('local ids excluded from cloud', shelfRows[0].book_ids.every((id) => id.indexOf('local-') !== 0));
@@ -365,6 +382,10 @@ t('local ids excluded from cloud', shelfRows[0].book_ids.every((id) => id.indexO
 // ---- 创建书（含自定义简介与标签）----
 await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(300);
+t('new book form collapsed by default', await page.$eval('#newBookForm', e => getComputedStyle(e).display === 'none'));
+await page.click('#toggleNewBook');
+await page.waitForTimeout(150);
+t('new book form expands on click', await page.$eval('#newBookForm', e => getComputedStyle(e).display !== 'none'));
 t('new book form has summary and tags inputs', !!(await page.$('#newBookSummary')) && !!(await page.$('#newBookTags')));
 t('new book form has cover picker', !!(await page.$('[data-prefix="nbCover"]')) && !!(await page.$('#nbCoverFile')));
 await page.fill('#newBookTitle', '我的测试小说');
@@ -543,8 +564,9 @@ await page.waitForTimeout(400);
 t('chapter-end button removed', !(await page.$('.ch-end-btn')));
 await page.evaluate(() => togglePanel());
 await page.waitForTimeout(200);
-t('panel shows book cover + title', (await page.$eval('#rpBkCover', e => e.textContent.length)) > 0 && (await page.textContent('#rpBkTitle')).length > 0);
-t('panel has book-comment entry above toc', !!(await page.$('#rpCmtEntry')));
+t('panel shows book cover + title in toc', (await page.$eval('#rpBkCover', e => e.textContent.length)) > 0 && (await page.textContent('#rpBkTitle')).length > 0);
+t('book info sits inside collapsed toc', await page.evaluate(() => !!document.querySelector('#rpToc #rpCmtEntry') && !!document.querySelector('#rpToc #rpBkCover')));
+t('panel has book-comment entry', !!(await page.$('#rpCmtEntry')));
 await page.evaluate(() => closePanel());
 await page.waitForTimeout(150);
 // 段评：正文段落末尾气泡（起点/番茄式）
@@ -701,6 +723,7 @@ await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(250);
 const refreshBefore = refreshCalls;
 forceExpired = true; // 让下一次 POST /books 先返回 401 JWT expired
+if (await page.$eval('#newBookForm', e => getComputedStyle(e).display === 'none')) await page.click('#toggleNewBook');
 await page.fill('#newBookTitle', '过期刷新测试书');
 await page.click('#makeBook');
 await page.waitForTimeout(700);
