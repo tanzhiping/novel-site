@@ -29,6 +29,9 @@ let adminUids = []; // 模拟 admins 表：哪些 uid 是管理员（初始为�
 let reviewCalls = []; // 记录审核操作（set_book_approved 调用）
 let downBookCalls = []; // 记录整本下架操作（set_book_all_chapters 调用）
 let commentRows = []; // 模拟 comments 表
+let likeRows = []; // 模拟 comment_likes 表
+let notificationRows = []; // 模拟 notifications 表
+let commentReviewCalls = []; // 记录评论审核/删除操作
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -97,6 +100,34 @@ await page.route(SUPA + '/**', async (route) => {
     if (row) row.approved = body.p_approved;
     return json(200, null);
   }
+  // 点赞切换：每人每评论一次，可取消
+  if (url.includes('/rest/v1/rpc/toggle_comment_like')) {
+    const id = body.p_id;
+    const c = commentRows.find((r) => r.id === id);
+    const idx = likeRows.findIndex((l) => l.comment_id === id && l.user_id === UID);
+    let liked;
+    if (idx >= 0) { likeRows.splice(idx, 1); liked = false; }
+    else { likeRows.push({ comment_id: id, user_id: UID }); liked = true; }
+    if (c) c.likes = Math.max(0, (c.likes || 0) + (liked ? 1 : -1));
+    return json(200, { liked, likes: c ? c.likes : 0 });
+  }
+  // 评论审核/删除
+  if (url.includes('/rest/v1/rpc/set_comment_approved')) {
+    commentReviewCalls.push({ id: body.p_id, approved: body.p_approved });
+    const c = commentRows.find((r) => r.id === body.p_id);
+    if (c) c.approved = body.p_approved;
+    return json(200, null);
+  }
+  if (url.includes('/rest/v1/rpc/admin_delete_comment')) {
+    commentReviewCalls.push({ id: body.p_id, approved: 'delete' });
+    commentRows = commentRows.filter((r) => r.id !== body.p_id);
+    return json(200, null);
+  }
+  // 新评论通知作者
+  if (url.includes('/rest/v1/rpc/notify_new_comment')) {
+    notificationRows.unshift({ id: 'n' + Date.now(), user_id: UID, type: 'new_comment', title: '收到新评论', body: (body.p_name || '有人') + ' 评论了你的作品', book_id: body.p_book, link: '#book/' + body.p_book, is_read: false, created_at: new Date().toISOString() });
+    return json(200, null);
+  }
   if (url.includes('/rest/v1/books')) {
     if (method === 'GET') {
       // 模拟 RLS：公版书(owner_id null) + 已上架书(approved) + 当前用户自己的书（含待审核）
@@ -139,7 +170,10 @@ await page.route(SUPA + '/**', async (route) => {
       const chapterId = cp ? decodeURIComponent(cp[1]) : (url.includes('chapter_id=is.null') ? null : undefined);
       const pp = url.match(/para=eq\.(\d+)/);
       const para = pp ? Number(pp[1]) : (url.includes('para=is.null') ? null : undefined);
-      let list = commentRows.filter((r) => r.book_id === bookId);
+      // 管理后台查全部（无 book_id）；否则模拟 RLS：已通过/自己的/管理员可见
+      let list = bookId ? commentRows.filter((r) => r.book_id === bookId) : commentRows.slice();
+      const isAdmin = adminUids.indexOf(UID) >= 0;
+      if (bookId) list = list.filter((r) => r.approved === true || r.user_id === UID || isAdmin);
       if (chapterId === null) list = list.filter((r) => r.chapter_id === null);
       else if (chapterId !== undefined) list = list.filter((r) => r.chapter_id === chapterId);
       if (para === null) list = list.filter((r) => r.para === null);
@@ -147,7 +181,7 @@ await page.route(SUPA + '/**', async (route) => {
       return json(200, list);
     }
     if (method === 'POST') {
-      const rec = Object.assign({ id: 'c' + Date.now() + Math.random().toString(36).slice(2,6), created_at: new Date().toISOString() }, body);
+      const rec = Object.assign({ id: 'c' + Date.now() + Math.random().toString(36).slice(2,6), created_at: new Date().toISOString(), approved: false, likes: 0 }, body);
       commentRows.push(rec);
       return json(201, [rec]);
     }
@@ -155,6 +189,21 @@ await page.route(SUPA + '/**', async (route) => {
       const id = decodeURIComponent(url.split('id=eq.')[1].split('&')[0]);
       commentRows = commentRows.filter((r) => r.id !== id);
       return json(204, {});
+    }
+  }
+  if (url.includes('/rest/v1/comment_likes')) {
+    if (method === 'GET') {
+      const up = url.match(/user_id=eq\.([^&]+)/);
+      const uid = up ? decodeURIComponent(up[1]) : null;
+      return json(200, likeRows.filter((l) => l.user_id === uid));
+    }
+  }
+  if (url.includes('/rest/v1/notifications')) {
+    if (method === 'GET') return json(200, notificationRows.slice());
+    if (method === 'PATCH') {
+      // 全部已读：user_id=eq.X&is_read=eq.false
+      notificationRows.forEach((n) => { n.is_read = true; });
+      return json(200, []);
     }
   }
   return json(404, { message: 'unmocked' });
@@ -354,7 +403,7 @@ await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(300);
 t('author backend shows login form', !!(await page.$('#authEmail')) && !!(await page.$('#btnLogin')));
 t('no token box remains', !(await page.$('#ghToken')));
-t('no create button when logged out', !(await page.$('#makeBook')));
+t('no create button when logged out', !(await page.$('#toggleNewBook')));
 
 // ---- 注册/登录 ----
 await page.fill('#authEmail', 'author@test.com');
@@ -382,10 +431,10 @@ t('local ids excluded from cloud', shelfRows[0].book_ids.every((id) => id.indexO
 // ---- 创建书（含自定义简介与标签）----
 await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(300);
-t('new book form collapsed by default', await page.$eval('#newBookForm', e => getComputedStyle(e).display === 'none'));
+t('new book modal hidden by default', await page.$eval('#nbModal', e => getComputedStyle(e).display === 'none'));
 await page.click('#toggleNewBook');
 await page.waitForTimeout(150);
-t('new book form expands on click', await page.$eval('#newBookForm', e => getComputedStyle(e).display !== 'none'));
+t('new book modal opens on click', await page.$eval('#nbModal', e => getComputedStyle(e).display !== 'none'));
 t('new book form has summary and tags inputs', !!(await page.$('#newBookSummary')) && !!(await page.$('#newBookTags')));
 t('new book form has cover picker', !!(await page.$('[data-prefix="nbCover"]')) && !!(await page.$('#nbCoverFile')));
 await page.fill('#newBookTitle', '我的测试小说');
@@ -558,6 +607,20 @@ await page.fill('#bookCmtInput', '这是一条书评。');
 await page.click('#bookCmtPost');
 await page.waitForTimeout(400);
 t('book comment posted inline', (await page.textContent('#bookCmtSection')).includes('这是一条书评。'));
+// 新评论默认待审核（作者自己可见，带"待审核"标记）
+t('new comment shows pending badge', (await page.textContent('#bookCmtSection')).includes('待审核'));
+// 点赞：每人每评论一次，第二次点击取消
+t('comment has like button', !!(await page.$('#bookCmtSection .cmt-like')));
+const likeNum = async () => Number(((await page.textContent('#bookCmtSection .cmt-like')).match(/\d+/) || [0])[0]);
+t('like starts at 0', (await likeNum()) === 0);
+await page.click('#bookCmtSection .cmt-like');
+await page.waitForTimeout(300);
+t('first like increments to 1', (await likeNum()) === 1);
+t('like button highlighted', await page.$eval('#bookCmtSection .cmt-like', e => e.classList.contains('liked')));
+await page.click('#bookCmtSection .cmt-like');
+await page.waitForTimeout(300);
+t('second click cancels like back to 0', (await likeNum()) === 0);
+t('like button unhighlighted', await page.$eval('#bookCmtSection .cmt-like', e => !e.classList.contains('liked')));
 // 打开阅读器：章评已删除，功能卡显示书籍信息+书评入口
 await page.evaluate((o) => location.hash = '#reader/' + o.b + '/' + o.c, { b: created.id, c: cmtChId });
 await page.waitForTimeout(400);
@@ -696,6 +759,34 @@ t('down-book still pending (all chapters down)', (await page.textContent('#admin
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
 t('book hidden again after all chapters down', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+// ---- 评论管理（管理员）----
+await page.evaluate(() => location.hash = '#admin');
+await page.waitForTimeout(300);
+await page.click('.adm-tab[data-filter="comments"]');
+await page.waitForTimeout(400);
+t('comments tab active', await page.$eval('.adm-tab[data-filter="comments"]', e => e.classList.contains('on')));
+t('comment management lists comments', (await page.textContent('#adminList')).includes('这是一条书评。'));
+t('comment has approve button', !!(await page.$('#adminList [data-cmt-on]')));
+t('comment has delete button', !!(await page.$('#adminList [data-cmt-del]')));
+// 审核通过一条评论
+await page.click('#adminList [data-cmt-on]');
+await page.waitForTimeout(400);
+t('comment approve RPC called', commentReviewCalls.some(c => c.approved === true));
+// 删除一条评论
+await page.click('#adminList [data-cmt-del]');
+await page.waitForTimeout(400);
+t('comment delete RPC called', commentReviewCalls.some(c => c.approved === 'delete'));
+// ---- 通知中心（作者收到新评论通知）----
+t('bell button present', !!(await page.$('#bellBtn')));
+await page.click('#bellBtn');
+await page.waitForTimeout(300);
+t('notify center opens', await page.$eval('#notifyBox', e => getComputedStyle(e).display !== 'none'));
+t('notify lists new-comment notice', (await page.textContent('#notifyList')).includes('新评论') || (await page.textContent('#notifyList')).includes('评论'));
+await page.click('#notifyReadAll');
+await page.waitForTimeout(300);
+t('read-all clears unread badge', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
+await page.click('#notifyClose');
+await page.waitForTimeout(150);
 // 恢复为普通用户视角
 adminUids = [];
 await page.evaluate(() => location.hash = '#author');
@@ -723,7 +814,7 @@ await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(250);
 const refreshBefore = refreshCalls;
 forceExpired = true; // 让下一次 POST /books 先返回 401 JWT expired
-if (await page.$eval('#newBookForm', e => getComputedStyle(e).display === 'none')) await page.click('#toggleNewBook');
+if (await page.$eval('#nbModal', e => getComputedStyle(e).display === 'none')) await page.click('#toggleNewBook');
 await page.fill('#newBookTitle', '过期刷新测试书');
 await page.click('#makeBook');
 await page.waitForTimeout(700);

@@ -873,7 +873,10 @@ $('#rpLineUp').onclick = function() { state.line = Math.min(2.6, +(val(state.lin
 // ---- 评论（书评 / 章评 / 段评）—— 模仿起点/番茄 ----
 var cmtCtx = { type: 'book', bookId: null, chapterId: null, para: null };
 var cmtCache = { bookId: null, rows: [], byChapter: {}, byPara: {} };
+var myLikes = {}; // 当前用户已点赞的评论 id 集合
 
+// 评论查询是否带登录态：登录时带（RLS 放行"已通过/自己/管理员"），匿名只看已通过
+function cmtAuth() { return me() ? true : false; }
 function cmtQuery(bookId, chapterId, para) {
   var q = '/rest/v1/comments?book_id=eq.' + encodeURIComponent(bookId) + '&select=*&order=created_at.asc';
   if (chapterId === null || chapterId === undefined) q += '&chapter_id=is.null&para=is.null';
@@ -884,14 +887,36 @@ function cmtQuery(bookId, chapterId, para) {
   }
   return q;
 }
+// 加载当前用户已点赞的评论（用于点赞按钮高亮）
+async function loadMyLikes(cb) {
+  if (!SUPA_READY || !myUid()) { myLikes = {}; if (cb) cb(); return; }
+  try {
+    var rows = await supaFetch('/rest/v1/comment_likes?user_id=eq.' + encodeURIComponent(myUid()) + '&select=comment_id', { auth: true });
+    myLikes = {};
+    (rows || []).forEach(function(r){ myLikes[r.comment_id] = true; });
+  } catch(e) { myLikes = {}; }
+  if (cb) cb();
+}
+// 只更新已渲染点赞按钮的高亮/数字（不重新生成列表，避免渲染循环）
+function refreshLikeButtons() {
+  document.querySelectorAll('.cmt-like[data-like]').forEach(function(btn){
+    var id = btn.getAttribute('data-like');
+    var liked = !!myLikes[id];
+    btn.classList.toggle('liked', liked);
+    var m = btn.textContent.match(/\d+/);
+    var n = m ? m[0] : '0';
+    btn.textContent = (liked ? '👍' : '👍︎') + ' ' + n;
+  });
+}
 // 段评数 / 章评数（从缓存读，供 chapterSegHtml 用）
 function paraCmtCount(chId, para) { return (cmtCache.byPara[chId + ':' + para] || []).length; }
 // 一次加载整本书的评论，建立索引（段评）
 async function loadCmtCache(bookId) {
   if (!SUPA_READY) return;
   try {
-    var rows = await supaFetch('/rest/v1/comments?book_id=eq.' + encodeURIComponent(bookId) + '&select=*&order=created_at.asc', { auth: false });
+    var rows = await supaFetch('/rest/v1/comments?book_id=eq.' + encodeURIComponent(bookId) + '&select=*&order=created_at.asc', { auth: cmtAuth() });
     cmtCache = { bookId: bookId, rows: rows || [], byChapter: {}, byPara: {} };
+    loadMyLikes(function(){ refreshLikeButtons(); }); // 只更新已渲染的点赞按钮，不整体重渲染（避免循环）
     (rows || []).forEach(function(r) {
       if (!r.chapter_id) return;
       if (r.para === null || r.para === undefined) {
@@ -925,7 +950,7 @@ async function loadCommentCount(bookId, chapterId, para, sel) {
   var el = typeof sel === 'string' ? $(sel) : sel;
   if (!el || !SUPA_READY) return;
   try {
-    var rows = await supaFetch(cmtQuery(bookId, chapterId, para), { auth: false });
+    var rows = await supaFetch(cmtQuery(bookId, chapterId, para), { auth: cmtAuth() });
     el.textContent = '(' + (rows ? rows.length : 0) + ')';
   } catch(e) { el.textContent = ''; }
 }
@@ -949,12 +974,14 @@ function commentItemHtml(r) {
   var own = me() && r.user_id === myUid();
   var name = r.user_name || '读者';
   var time = r.created_at ? new Date(r.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+  var pending = r.approved === false ? '<span class="cmt-pending">待审核</span>' : '';
+  var liked = !!myLikes[r.id];
+  var likeBtn = '<button class="cmt-like' + (liked ? ' liked' : '') + '" data-like="' + esc(r.id) + '">' + (liked ? '👍' : '👍︎') + ' ' + (r.likes || 0) + '</button>';
   return '<div class="cmt-item"><div class="cmt-meta">' +
     '<div class="cmt-av">' + esc(name.slice(0,1)) + '</div>' +
-    '<span class="cmt-name">' + esc(name) + '</span><span class="cmt-time">' + esc(time) + '</span>' +
+    '<span class="cmt-name">' + esc(name) + '</span><span class="cmt-time">' + esc(time) + '</span>' + pending +
     (own ? '<button class="cmt-del" data-del="' + esc(r.id) + '">删除</button>' : '') +
-    '</div><div class="cmt-text">' + esc(r.content) + '</div>' +
-    '<button class="cmt-like" data-like="' + esc(r.id) + '">👍 ' + (r.likes || 0) + '</button></div>';
+    '</div><div class="cmt-text">' + esc(r.content) + '</div>' + likeBtn + '</div>';
 }
 async function renderComments() {
   var box = $('#cmtList'); if (!box) return;
@@ -962,7 +989,7 @@ async function renderComments() {
   try {
     var rows = null;
     if (cmtCtx.type === 'book') rows = cmtCache.bookId === cmtCtx.bookId ? cmtCache.rows.filter(function(r){ return !r.chapter_id; }) : null;
-    if (!rows) rows = await supaFetch(cmtQuery(cmtCtx.bookId, cmtCtx.chapterId, cmtCtx.para), { auth: false });
+    if (!rows) rows = await supaFetch(cmtQuery(cmtCtx.bookId, cmtCtx.chapterId, cmtCtx.para), { auth: cmtAuth() });
     if (!rows || !rows.length) { box.innerHTML = '<p class="cmt-empty">还没有评论，来抢沙发吧～</p>'; return; }
     box.innerHTML = rows.map(commentItemHtml).join('');
     bindCmtItemEvents(box);
@@ -972,10 +999,18 @@ function bindCmtItemEvents(box) {
   box.querySelectorAll('[data-del]').forEach(function(btn){ btn.onclick = function(){ deleteComment(btn.getAttribute('data-del')); }; });
   box.querySelectorAll('[data-like]').forEach(function(btn){
     btn.onclick = function(){
+      if (!requireLogin()) return;
       var id = btn.getAttribute('data-like');
-      supaFetch('/rest/v1/rpc/like_comment', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) })
-        .then(function(){ btn.textContent = '👍 ' + ((parseInt((btn.textContent.match(/\d+/)||[0])[0],10)||0) + 1); })
-        .catch(function(){});
+      btn.disabled = true;
+      supaFetch('/rest/v1/rpc/toggle_comment_like', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) })
+        .then(function(res){
+          var liked = !!(res && res.liked), likes = res && typeof res.likes === 'number' ? res.likes : 0;
+          if (liked) myLikes[id] = true; else delete myLikes[id];
+          btn.classList.toggle('liked', liked);
+          btn.textContent = (liked ? '👍' : '👍︎') + ' ' + likes;
+        })
+        .catch(function(e){ alert('操作失败：' + e.message); })
+        .finally(function(){ btn.disabled = false; });
     };
   });
 }
@@ -1001,8 +1036,11 @@ async function postComment() {
         user_id: myUid(), user_name: displayName(), content: content
       })
     });
+    // 通知作者有新评论（自己评论自己不通知）
+    try { await supaFetch('/rest/v1/rpc/notify_new_comment', { method:'POST', auth:true, body: JSON.stringify({ p_book: cmtCtx.bookId, p_name: displayName() }) }); } catch(e){}
     input.value = '';
     afterCommentChange();
+    alert('评论已发表，待管理员审核通过后显示。');
   } catch(e) { alert('发表失败：' + e.message); }
   finally { btn.disabled = false; }
 }
@@ -1026,9 +1064,14 @@ async function renderBookCmt() {
   var bp = $('#bookCmtPost'); if (bp) bp.onclick = function(){
     if (!requireLogin()) return;
     var v = $('#bookCmtInput').value.trim(); if (!v) return alert('内容不能为空');
+    var bid = cmtCtx.bookId || box.getAttribute('data-book');
     supaFetch('/rest/v1/comments', { method:'POST', auth:true, headers:{'Prefer':'return=representation'},
-      body: JSON.stringify({ book_id: cmtCtx.bookId || box.getAttribute('data-book'), chapter_id:null, para:null, user_id:myUid(), user_name:displayName(), content:v }) })
-      .then(function(){ $('#bookCmtInput').value=''; cmtCtx={type:'book',bookId:box.getAttribute('data-book'),chapterId:null,para:null}; afterCommentChange(); })
+      body: JSON.stringify({ book_id: bid, chapter_id:null, para:null, user_id:myUid(), user_name:displayName(), content:v }) })
+      .then(function(){
+        try { supaFetch('/rest/v1/rpc/notify_new_comment', { method:'POST', auth:true, body: JSON.stringify({ p_book: bid, p_name: displayName() }) }); } catch(e){}
+        $('#bookCmtInput').value=''; cmtCtx={type:'book',bookId:bid,chapterId:null,para:null}; afterCommentChange();
+        alert('评论已发表，待管理员审核通过后显示。');
+      })
       .catch(function(e){ alert('发表失败：'+e.message); });
   };
   bindCmtItemEvents(box);
@@ -1064,12 +1107,14 @@ var adminQuery = '';
 function bookHasPending(b) { return (b.chapters || []).some(function(c){ return c.approved === false; }); }
 function renderAdmin() {
   var box = $('#adminList'); if (!box) return;
+  // tab 高亮（所有分支通用）
+  document.querySelectorAll('.adm-tab').forEach(function(t){ t.classList.toggle('on', t.getAttribute('data-filter') === adminFilter); });
+  if (adminFilter === 'comments') { renderAdminComments(box); return; }
+  var hintEl = $('#adminHint'); if (hintEl) hintEl.textContent = '逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。';
   var allBooks = USER_BOOKS.slice();
   var pending = 0;
   allBooks.forEach(function(b){ (b.chapters || []).forEach(function(c){ if (c.approved === false) pending++; }); });
   var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
-  // tab 高亮
-  document.querySelectorAll('.adm-tab').forEach(function(t){ t.classList.toggle('on', t.getAttribute('data-filter') === adminFilter); });
   // 筛选：待审核/已审核 + 搜索（书名/作者/章节标题）
   var q = adminQuery.trim().toLowerCase();
   var books = allBooks.filter(function(b) {
@@ -1137,6 +1182,123 @@ function renderAdmin() {
   box.querySelectorAll('[data-downbook]').forEach(function(btn){ btn.onclick = function(){ downBookWhole(btn.getAttribute('data-downbook')); }; });
 }
 function splitKey(s) { var i = String(s).indexOf('|'); return [s.slice(0, i), s.slice(i + 1)]; }
+
+// ---- 通知中心 ----
+async function loadNotifications() {
+  if (!SUPA_READY || !me()) { updateBellBadge(0); return; }
+  try {
+    var rows = await supaFetch('/rest/v1/notifications?select=*&order=created_at.desc&limit=50', { auth: true });
+    var unread = (rows || []).filter(function(n){ return !n.is_read; }).length;
+    updateBellBadge(unread);
+    renderNotifications(rows || []);
+  } catch(e) { updateBellBadge(0); }
+}
+function updateBellBadge(n) {
+  ['bellBadge','bellBadgeDesk'].forEach(function(id){
+    var el = document.getElementById(id); if (!el) return;
+    if (n > 0) { el.textContent = n > 99 ? '99+' : n; el.classList.add('show'); }
+    else { el.textContent = ''; el.classList.remove('show'); }
+  });
+}
+function renderNotifications(rows) {
+  var box = $('#notifyList'); if (!box) return;
+  if (!rows.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
+  box.innerHTML = rows.map(function(n) {
+    var time = n.created_at ? new Date(n.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+    return '<div class="notify-item' + (n.is_read ? '' : ' unread') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(n.link || '') + '">' +
+      '<div class="nt-title">' + (n.is_read ? '' : '<span class="nt-dot"></span>') + esc(n.title || '通知') + '</div>' +
+      '<div class="nt-body">' + esc(n.body || '') + '</div>' +
+      '<div class="nt-time">' + esc(time) + '</div></div>';
+  }).join('');
+  box.querySelectorAll('[data-notify]').forEach(function(item){
+    item.onclick = function(){
+      var id = item.getAttribute('data-notify'), link = item.getAttribute('data-link');
+      if (!item.classList.contains('unread')) { if (link) goLink(link); return; }
+      supaFetch('/rest/v1/notifications?id=eq.' + encodeURIComponent(id), {
+        method: 'PATCH', auth: true, body: JSON.stringify({ is_read: true })
+      }).then(function(){
+        item.classList.remove('unread');
+        var b = document.getElementById('bellBadge'), bd = document.getElementById('bellBadgeDesk');
+        [b,bd].forEach(function(x){ if (x && x.classList.contains('show')) { var v = (parseInt(x.textContent)||1) - 1; if (v>0) x.textContent=v; else { x.textContent=''; x.classList.remove('show'); } } });
+        if (link) goLink(link);
+      }).catch(function(){});
+    };
+  });
+}
+function goLink(link) {
+  if (!link) return;
+  closeNotify();
+  location.hash = link;
+}
+function openNotify() { $('#notifyMask').style.display = 'block'; $('#notifyBox').style.display = 'flex'; loadNotifications(); }
+function closeNotify() { $('#notifyMask').style.display = 'none'; $('#notifyBox').style.display = 'none'; }
+(function bindNotify(){
+  ['bellBtn','bellBtnDesk'].forEach(function(id){
+    var el = document.getElementById(id); if (el) el.onclick = openNotify;
+  });
+  var m = $('#notifyMask'); if (m) m.onclick = closeNotify;
+  var c = $('#notifyClose'); if (c) c.onclick = closeNotify;
+  var ra = $('#notifyReadAll'); if (ra) ra.onclick = function(){
+    if (!me()) return;
+    supaFetch('/rest/v1/notifications?user_id=eq.' + encodeURIComponent(myUid()) + '&is_read=eq.false', {
+      method: 'PATCH', auth: true, body: JSON.stringify({ is_read: true })
+    }).then(function(){ updateBellBadge(0); loadNotifications(); }).catch(function(){});
+  };
+})();
+
+// ---- 评论管理：列出全部评论，审核通过/下架/删除 ----
+async function renderAdminComments(box) {
+  box.innerHTML = '<p class="sub">加载评论…</p>';
+  var pendingTip = $('#adminHint'); if (pendingTip) pendingTip.textContent = '评论管理：新评论默认待审核，通过后读者可见；可下架或删除任意评论。';
+  try {
+    var rows = await supaFetch('/rest/v1/comments?select=*&order=created_at.desc', { auth: true });
+    var q = adminQuery.trim().toLowerCase();
+    var list = (rows || []).filter(function(r){
+      if (!q) return true;
+      var b = bookById(r.book_id);
+      var hay = [r.content, r.user_name, b ? b.title : '', r.book_id].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    var pc = $('#adminPendingCount'); if (pc) pc.textContent = (rows || []).filter(function(r){ return r.approved === false; }).length;
+    if (!list.length) { box.innerHTML = '<p class="sub">' + (q ? '没有匹配的评论。' : '还没有评论。') + '</p>'; return; }
+    var html = '';
+    list.forEach(function(r) {
+      var b = bookById(r.book_id);
+      var approved = r.approved !== false;
+      var badge = approved ? '<span class="adm-badge on">已通过</span>' : '<span class="adm-badge off">待审核</span>';
+      var type = !r.chapter_id ? '书评' : (r.para === null || r.para === undefined ? '章评' : '段评');
+      var time = r.created_at ? new Date(r.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+      var act = approved
+        ? '<button class="btn ghost adm-btn" data-cmt-off="' + esc(r.id) + '" style="flex:none;padding:6px 10px">下架</button>'
+        : '<button class="btn adm-btn" data-cmt-on="' + esc(r.id) + '" style="flex:none;padding:6px 10px">通过</button>';
+      html += '<div class="adm-row" style="border:1px solid var(--line);border-radius:9px;padding:11px 12px;margin-top:8px">' +
+        '<div style="flex:1;min-width:0">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:13px">' + esc(b ? b.title : r.book_id) + '</b>' + badge + '<span class="adm-badge">' + type + '</span></div>' +
+        '<div class="sub">' + esc(r.user_name || '读者') + ' · ' + esc(time) + ' · 👍' + (r.likes || 0) + '</div>' +
+        '<div style="font-size:13px;line-height:1.6;margin-top:6px;word-break:break-word">' + esc(r.content) + '</div></div>' +
+        '<div style="display:flex;gap:6px;margin-top:8px">' + act +
+        '<button class="btn ghost danger" data-cmt-del="' + esc(r.id) + '" style="flex:none;padding:6px 10px">删除</button></div></div>';
+    });
+    box.innerHTML = html;
+    box.querySelectorAll('[data-cmt-on]').forEach(function(btn){ btn.onclick = function(){ adminReviewComment(btn.getAttribute('data-cmt-on'), true); }; });
+    box.querySelectorAll('[data-cmt-off]').forEach(function(btn){ btn.onclick = function(){ adminReviewComment(btn.getAttribute('data-cmt-off'), false); }; });
+    box.querySelectorAll('[data-cmt-del]').forEach(function(btn){ btn.onclick = function(){ adminDeleteComment(btn.getAttribute('data-cmt-del')); }; });
+  } catch(e) { box.innerHTML = '<p class="sub">评论加载失败：' + esc(e.message) + '</p>'; }
+}
+async function adminReviewComment(id, approved) {
+  if (!confirm('确定要' + (approved ? '通过' : '下架') + '这条评论？')) return;
+  try {
+    await supaFetch('/rest/v1/rpc/set_comment_approved', { method:'POST', auth:true, body: JSON.stringify({ p_id: id, p_approved: approved }) });
+    renderAdminComments($('#adminList'));
+  } catch(e) { alert('操作失败：' + e.message); }
+}
+async function adminDeleteComment(id) {
+  if (!confirm('确定删除这条评论？此操作不可恢复。')) return;
+  try {
+    await supaFetch('/rest/v1/rpc/admin_delete_comment', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) });
+    renderAdminComments($('#adminList'));
+  } catch(e) { alert('操作失败：' + e.message); }
+}
 
 // 整本下架：把该书所有章节设为已下架（读者不可见），管理员专用
 async function downBookWhole(bookId) {
@@ -1288,6 +1450,7 @@ async function doLogin() {
     await sbLoadShelf();
     await sbCheckAdmin();
     renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+    loadNotifications();
     if (cur === 'admin') { if (isAdmin) { go('admin'); renderAdmin(); } else go('shelf'); }
     else go(cur); // 重新走导航，刷新管理入口
     alert('登录成功');
@@ -1305,6 +1468,7 @@ async function doSignup() {
       await sbLoadShelf();
       await sbCheckAdmin();
       renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+      loadNotifications();
       go(cur);
       alert('注册成功，已自动登录');
     } else {
@@ -1316,6 +1480,7 @@ async function doLogout() {
   await sbLogout();
   isAdmin = false;
   USER_BOOKS = []; rebuildBooks();
+  updateBellBadge(0);
   renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
   go(cur === 'admin' ? 'shelf' : cur);
   alert('已退出');
@@ -1339,26 +1504,44 @@ function renderAuthorBooks() {
       }).join('')
     : '<p class="sub" style="margin-top:14px">' + (me() ? '你还没有书，在下方创建一本即可开始写作。' : '登录后即可创建和管理自己的书。') + '</p>';
   $('#authorBooks').innerHTML = list +
-    (me() ? '<button class="btn ghost" id="toggleNewBook" style="width:100%;margin-top:14px">＋ 创建新书</button>' +
-      '<div class="bookform" id="newBookForm" style="display:none"><h3>创建新书</h3>' +
-      '<input id="newBookTitle" placeholder="书名">' +
-      '<textarea id="newBookSummary" placeholder="简介：用一两句话介绍你的书，吸引读者"></textarea>' +
-      '<input id="newBookTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级">' +
-      '<div class="hint">标签用中文或英文逗号分隔，最多 6 个</div>' +
-      coverPickerHtml('nbCover', DEFAULT_COVER) +
-      '<div class="hint">新书发布后需管理员审核通过才会在书城显示，创建后为「待审核」状态。</div>' +
-      '<button class="btn" id="makeBook" style="width:100%">创建</button>' +
-      '</div>' : '');
+    (me() ? '<button class="btn ghost" id="toggleNewBook" style="width:100%;margin-top:14px">＋ 创建新书</button>' : '');
   $('#authorBooks').querySelectorAll('[data-book]').forEach(function(btn){ btn.onclick = function(){ openAuthorBook(btn.getAttribute('data-book')); }; });
   var tnb = $('#toggleNewBook');
-  if (tnb) tnb.onclick = function(){
-    var form = $('#newBookForm');
-    if (form) { form.style.display = form.style.display === 'none' ? 'block' : 'none'; tnb.textContent = form.style.display === 'none' ? '＋ 创建新书' : '收起'; }
-  };
-  var mk = $('#makeBook');
-  if (mk) mk.onclick = makeBook;
-  bindCoverPicker('nbCover');
+  if (tnb) tnb.onclick = openNewBookModal;
+  if (me()) initNewBookForm();
 }
+// 创建书弹窗：表单只初始化一次，每次打开重置字段
+var nbInited = false;
+function initNewBookForm() {
+  if (nbInited) return;
+  var form = $('#newBookForm'); if (!form) return;
+  form.innerHTML = '<div class="bookform">' +
+    '<input id="newBookTitle" placeholder="书名">' +
+    '<textarea id="newBookSummary" placeholder="简介：用一两句话介绍你的书，吸引读者"></textarea>' +
+    '<input id="newBookTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级">' +
+    '<div class="hint">标签用中文或英文逗号分隔，最多 6 个</div>' +
+    coverPickerHtml('nbCover', DEFAULT_COVER) +
+    '<div class="hint">新书发布后需管理员审核通过才会在书城显示，创建后为「待审核」状态。</div>' +
+    '<button class="btn" id="makeBook" style="width:100%">创建</button>' +
+    '</div>';
+  bindCoverPicker('nbCover');
+  var mk = $('#makeBook'); if (mk) mk.onclick = makeBook;
+  nbInited = true;
+}
+function openNewBookModal() {
+  initNewBookForm();
+  // 每次打开重置表单
+  var t = $('#newBookTitle'), s = $('#newBookSummary'), tg = $('#newBookTags');
+  if (t) t.value = ''; if (s) s.value = ''; if (tg) tg.value = '';
+  var nd = $('#nbCoverData'); if (nd) nd.value = DEFAULT_COVER;
+  $('#nbMask').style.display = 'block';
+  $('#nbModal').style.display = 'block';
+}
+function closeNewBookModal() { $('#nbMask').style.display = 'none'; $('#nbModal').style.display = 'none'; }
+(function bindNewBookModal(){
+  var m = $('#nbMask'); if (m) m.onclick = closeNewBookModal;
+  var c = $('#nbClose'); if (c) c.onclick = closeNewBookModal;
+})();
 // 解析标签字符串为数组
 function parseTags(str) {
   return String(str || '').split(/[,，]/).map(function(s){ return s.trim(); }).filter(Boolean).slice(0, 6);
@@ -1653,6 +1836,7 @@ async function makeBook() {
   try {
     await supaFetch('/rest/v1/books', { method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(rec) });
     await sbLoadBooks();
+    closeNewBookModal();
     alert('新书已创建！现在可以为它写章节了。');
     renderAuthorBooks(); renderShelf(); renderCity();
   } catch(e) {
@@ -1893,6 +2077,7 @@ function boot() {
   if (SUPA_READY) {
     sbLoadBooks().then(function(){ return sbLoadShelf(); }).then(function(){ return sbCheckAdmin(); }).then(function(){
       renderShelf(); renderCity(); renderDeskUser();
+      loadNotifications();
       if (cur === 'author') renderAuthorBooks();
       // 直接访问 #admin：检测完成后，管理员渲染列表，非管理员踢回书架
       if (cur === 'admin') { if (isAdmin) renderAdmin(); else go('shelf'); }

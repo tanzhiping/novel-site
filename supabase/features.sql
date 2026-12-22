@@ -1,0 +1,161 @@
+-- 兔子 · 点赞/评论审核/通知（2026-12）
+-- 幂等，可重复执行。前置：schema.sql + admin.sql + comments.sql 已执行。
+-- 用法：Supabase SQL Editor → 新建查询 → 整段粘贴执行。
+
+-- ==================== 1) 点赞：每人每条评论只能赞一次，可取消 ====================
+create table if not exists public.comment_likes (
+  comment_id uuid not null references public.comments(id) on delete cascade,
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (comment_id, user_id)
+);
+alter table public.comment_likes enable row level security;
+drop policy if exists "likes readable by everyone" on public.comment_likes;
+create policy "likes readable by everyone" on public.comment_likes for select using (true);
+drop policy if exists "users insert own likes" on public.comment_likes;
+create policy "users insert own likes" on public.comment_likes for insert with check (auth.uid() = user_id);
+drop policy if exists "users delete own likes" on public.comment_likes;
+create policy "users delete own likes" on public.comment_likes for delete using (auth.uid() = user_id);
+grant select on public.comment_likes to anon, authenticated;
+grant insert, delete on public.comment_likes to authenticated;
+
+-- 切换点赞：已赞则取消(likes-1)，未赞则点赞(likes+1)，返回 {liked, likes}
+create or replace function public.toggle_comment_like(p_id uuid)
+  returns json language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_liked boolean;
+  v_likes int;
+begin
+  if auth.uid() is null then
+    raise exception '请先登录';
+  end if;
+  if exists(select 1 from public.comment_likes where comment_id = p_id and user_id = auth.uid()) then
+    delete from public.comment_likes where comment_id = p_id and user_id = auth.uid();
+    v_liked := false;
+  else
+    insert into public.comment_likes(comment_id, user_id) values (p_id, auth.uid());
+    v_liked := true;
+  end if;
+  update public.comments set likes = greatest(0, likes + (case when v_liked then 1 else -1 end)) where id = p_id returning likes into v_likes;
+  return json_build_object('liked', v_liked, 'likes', coalesce(v_likes, 0));
+end $$;
+grant execute on function public.toggle_comment_like(uuid) to authenticated;
+
+-- ==================== 2) 评论审核：approved 默认 false ====================
+alter table public.comments add column if not exists approved boolean not null default false;
+-- 历史评论迁移（只执行一次！）：把升级前已有的评论设为已通过，避免老评论突然消失。
+-- 重复执行会把之后的待审核评论也上架，故默认注释；首次升级时手动取消注释跑一次即可。
+-- update public.comments set approved = true where approved = false;
+
+-- 读取策略：已通过 / 自己 / 管理员（评论者能看到自己待审核的，管理员看全部）
+drop policy if exists "comments readable by everyone" on public.comments;
+drop policy if exists "comments readable by approved/owner/admin" on public.comments;
+create policy "comments readable by approved/owner/admin" on public.comments for select
+  using (approved = true or user_id = auth.uid() or public.is_admin());
+
+-- 管理员审核评论：通过/下架
+create or replace function public.set_comment_approved(p_id uuid, p_approved boolean)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not public.is_admin() then raise exception '只有管理员可以审核评论'; end if;
+  update public.comments set approved = p_approved where id = p_id;
+end $$;
+grant execute on function public.set_comment_approved(uuid, boolean) to authenticated;
+
+-- 管理员删除任意评论
+create or replace function public.admin_delete_comment(p_id uuid)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not public.is_admin() then raise exception '只有管理员可以删除评论'; end if;
+  delete from public.comments where id = p_id;
+end $$;
+grant execute on function public.admin_delete_comment(uuid) to authenticated;
+
+-- ==================== 3) 通知表 ====================
+create table if not exists public.notifications (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  type       text not null default 'system',   -- book_on/book_off/chapter_on/chapter_off/new_comment
+  title      text not null default '',
+  body       text not null default '',
+  book_id    text,
+  link       text,
+  is_read    boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists notifications_user_idx on public.notifications(user_id, created_at desc);
+alter table public.notifications enable row level security;
+drop policy if exists "users read own notifications" on public.notifications;
+create policy "users read own notifications" on public.notifications for select using (user_id = auth.uid());
+drop policy if exists "users update own notifications" on public.notifications;
+create policy "users update own notifications" on public.notifications for update
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, update on public.notifications to authenticated;
+
+-- 内部：给书作者写通知（作者自己的操作不通知自己）
+create or replace function public._notify_book_owner(p_book text, p_type text, p_title text, p_body text, p_link text)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_owner uuid;
+begin
+  select owner_id into v_owner from public.books where id = p_book;
+  if v_owner is not null and v_owner <> auth.uid() then
+    insert into public.notifications(user_id, type, title, body, book_id, link)
+      values (v_owner, p_type, p_title, p_body, p_book, p_link);
+  end if;
+end $$;
+
+-- 新评论 → 通知作者（由前端发表评论后调用）
+create or replace function public.notify_new_comment(p_book text, p_name text)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform public._notify_book_owner(p_book, 'new_comment', '收到新评论', p_name || ' 评论了你的作品', '#book/' || p_book);
+end $$;
+grant execute on function public.notify_new_comment(text, text) to authenticated;
+
+-- 覆盖章节审核 RPC：加入上下架通知
+create or replace function public.set_chapter_approved(p_book text, p_ch text, p_approved boolean)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  chs jsonb; i int; ctitle text;
+begin
+  if not public.is_admin() then raise exception '只有管理员可以审核章节'; end if;
+  select chapters into chs from public.books where id = p_book;
+  if chs is null then raise exception '书不存在'; end if;
+  for i in 0..jsonb_array_length(chs) - 1 loop
+    if chs->i->>'id' = p_ch then
+      ctitle := chs->i->>'title';
+      chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(p_approved));
+      update public.books set chapters = chs, updated_at = now() where id = p_book;
+      if p_approved then
+        perform public._notify_book_owner(p_book, 'chapter_on', '章节上架', '《' || coalesce(ctitle,'章节') || '》已通过审核上架', '#reader/' || p_book || '/' || p_ch);
+      else
+        perform public._notify_book_owner(p_book, 'chapter_off', '章节下架', '《' || coalesce(ctitle,'章节') || '》已下架', '#book/' || p_book);
+      end if;
+      return;
+    end if;
+  end loop;
+  raise exception '章节不存在';
+end $$;
+grant execute on function public.set_chapter_approved(text, text, boolean) to authenticated;
+
+-- 覆盖整本上下架 RPC：加入通知
+create or replace function public.set_book_all_chapters(p_book text, p_approved boolean)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  chs jsonb; i int; btitle text;
+begin
+  if not public.is_admin() then raise exception '只有管理员可以操作整本书'; end if;
+  select chapters, title into chs, btitle from public.books where id = p_book;
+  if chs is null then raise exception '书不存在'; end if;
+  for i in 0..jsonb_array_length(chs) - 1 loop
+    chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(p_approved));
+  end loop;
+  update public.books set chapters = chs, approved = p_approved, updated_at = now() where id = p_book;
+  if p_approved then
+    perform public._notify_book_owner(p_book, 'book_on', '作品上架', '《' || coalesce(btitle,'作品') || '》已上架', '#book/' || p_book);
+  else
+    perform public._notify_book_owner(p_book, 'book_off', '作品下架', '《' || coalesce(btitle,'作品') || '》已下架', '#book/' || p_book);
+  end if;
+end $$;
+grant execute on function public.set_book_all_chapters(text, boolean) to authenticated;
