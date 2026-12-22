@@ -352,6 +352,29 @@ function renderShelf() {
   $('#shelf').style.display = list.length ? 'grid' : 'none';
   var dc = $('#deskShelfCount'); if (dc) dc.textContent = list.length;
   var dt = $('#deskBookTotal'); if (dt) dt.textContent = BOOKS.length;
+  renderContinueCard(list);
+}
+// 书架顶部「继续阅读」卡片：取有阅读进度且有已上架章节的书
+function renderContinueCard(list) {
+  var card = $('#continueCard'); if (!card) return;
+  var pick = null, pct = 0;
+  for (var i = 0; i < list.length; i++) {
+    var b = list[i], p = progress[b.id];
+    var vis = visibleChapters(b);
+    if (!p || !p.chId || !vis.length) continue;
+    var idx = vis.findIndex(function(c){ return c.id === p.chId; });
+    if (idx < 0) idx = 0;
+    pick = b; pct = Math.round((idx + 1) / vis.length * 100);
+    break;
+  }
+  if (!pick) { card.style.display = 'none'; return; }
+  var idx2 = visibleChapters(pick).findIndex(function(c){ return c.id === progress[pick.id].chId; });
+  var ch = visibleChapters(pick)[idx2 < 0 ? 0 : idx2];
+  $('#ccTitle').textContent = '继续读《' + pick.title + '》';
+  $('#ccMeta').textContent = '第 ' + (idx2 + 1) + ' 章' + (ch && ch.title ? ' · ' + ch.title : '');
+  $('#ccBar').style.width = pct + '%';
+  card.style.display = 'flex';
+  card.onclick = function(){ openContinue(pick.id); }; // 点卡片任意处接着读
 }
 function addToShelf(id) {
   if (shelfIds.indexOf(id) < 0) { shelfIds.push(id); store.put('shelf', shelfIds); sbSaveShelf(); }
@@ -366,14 +389,33 @@ function removeFromShelf(id) {
   renderShelf(); renderCity();
 }
 
-// ---- 书城（全部小说 + 搜索）----
+// ---- 书城（全部小说 + 搜索 + 分类）----
 var cityQuery = '';
+var cityCat = '全部'; // 当前分类（手机端分类标签用）
 function openCity() { go('city'); renderCity(); }
+// 从当前可见书里提取高频标签作为分类（最多 6 个）
+function renderCityCats() {
+  var box = $('#catChips'); if (!box) return;
+  var count = {};
+  PUBLIC_BOOKS.concat(USER_BOOKS).forEach(function(b){
+    (b.tags || []).forEach(function(t){ if (t) count[t] = (count[t] || 0) + 1; });
+  });
+  var cats = Object.keys(count).sort(function(a, b){ return count[b] - count[a]; }).slice(0, 6);
+  var all = ['全部'].concat(cats);
+  if (all.indexOf(cityCat) < 0) cityCat = '全部';
+  box.innerHTML = all.map(function(c){
+    return '<button class="cat-chip' + (cityCat === c ? ' on' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+  }).join('');
+  box.querySelectorAll('[data-cat]').forEach(function(btn){
+    btn.onclick = function(){ cityCat = btn.getAttribute('data-cat'); renderCityCats(); renderCity(); };
+  });
+}
 function renderCity() {
   var q = cityQuery.trim().toLowerCase();
   // 书城只展示有已上架章节的书（公版书 + 至少一章 approved 的用户书）；待审核/全下架的用户书不出现；本机导入书不在书城
   var list = PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b) {
     if (b.owner_id && visibleChapters(b).length === 0) return false; // 用户书没有已上架章节则对外隐藏
+    if (cityCat !== '全部' && (b.tags || []).indexOf(cityCat) < 0) return false; // 分类过滤
     if (!q) return true;
     var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
     return hay.indexOf(q) >= 0;
@@ -382,6 +424,7 @@ function renderCity() {
   $('#cityEmpty').style.display = list.length ? 'none' : 'block';
   $('#cityGrid').style.display = list.length ? 'grid' : 'none';
   var cc = $('#deskCityCount'); if (cc) cc.textContent = list.length; // 与实际展示数量一致（已过滤无上架章的书）
+  renderCityCats();
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
 function bindShelfActions(container) {
