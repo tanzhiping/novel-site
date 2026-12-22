@@ -1238,6 +1238,41 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(500);
 t('realtime book update reloads books live', calls.filter((c) => c.url.includes('/rest/v1/books') && c.method === 'GET').length > booksLoadBefore);
+// Realtime 收到 comments 变更：书详情页即时刷新评论
+await page.evaluate((bid) => { location.hash = '#book/' + bid; }, rows[0].id);
+await page.waitForTimeout(400);
+const cmtCallsBefore = calls.filter((c) => c.url.includes('/rest/v1/comments') && c.method === 'GET').length;
+await page.evaluate((u) => {
+  window.startSessionRealtime();
+  window.sessionRealtime.ws.onmessage({ data: JSON.stringify({
+    event: 'postgres_changes',
+    payload: { data: { table: 'comments', record: { id: 'x', book_id: 'b1', user_id: u, approved: true } } }
+  }) });
+}, uidNow);
+await page.waitForTimeout(600);
+t('realtime comment change refreshes book reviews live', calls.filter((c) => c.url.includes('/rest/v1/comments') && c.method === 'GET').length > cmtCallsBefore);
+// Realtime 收到 shelf 变更：即时重拉云书架
+const shelfCallsBefore = calls.filter((c) => c.url.includes('/rest/v1/shelf') && c.method === 'GET').length;
+await page.evaluate((u) => {
+  window.startSessionRealtime();
+  window.sessionRealtime.ws.onmessage({ data: JSON.stringify({
+    event: 'postgres_changes',
+    payload: { data: { table: 'shelf', record: { user_id: u, book_ids: [] } } }
+  }) });
+}, uidNow);
+await page.waitForTimeout(500);
+t('realtime shelf change reloads shelf live', calls.filter((c) => c.url.includes('/rest/v1/shelf') && c.method === 'GET').length > shelfCallsBefore);
+// Realtime 收到 profiles 变更：即时重拉资料
+const profCallsBefore = calls.filter((c) => c.url.includes('/rest/v1/profiles') && c.method === 'GET').length;
+await page.evaluate((u) => {
+  window.startSessionRealtime(); // 测试环境 WS 会反复重连，确保订阅对象存在
+  window.sessionRealtime.ws.onmessage({ data: JSON.stringify({
+    event: 'postgres_changes',
+    payload: { data: { table: 'profiles', record: { user_id: u, nick: '跨端笔名A' } } }
+  }) });
+}, uidNow);
+await page.waitForTimeout(500);
+t('realtime profile change reloads profile live', calls.filter((c) => c.url.includes('/rest/v1/profiles') && c.method === 'GET').length > profCallsBefore);
 await page.waitForTimeout(400); // 等防抖回调落地，避免与挤下线断言交错
 await page.evaluate(() => window.startSessionRealtime()); // 测试环境 WS 连不上会触发重连，确保订阅对象存在
 t('realtime message with new sid kicks out', await page.evaluate(() => {

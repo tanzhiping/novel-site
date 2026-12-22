@@ -291,3 +291,16 @@ begin
     end if;
   end loop;
 end $$;
+
+-- 把 comments / shelf / profiles 也加入 Realtime publication，实现评论审核/点赞、书架、资料即时刷新
+do $$
+declare t text;
+begin
+  foreach t in array array['comments', 'shelf', 'profiles'] loop
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+-- 评论 UPDATE/DELETE 事件带上旧行，便于前端按 approved 变化/删除过滤
+alter table public.comments replica identity full;

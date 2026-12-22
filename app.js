@@ -568,8 +568,8 @@ if (typeof document !== 'undefined') {
     }
   });
 }
-// ---- Realtime 触发的即时刷新（审核结果 / 新通知）----
-var rtNotifyTimer = null, rtBookTimer = null;
+// ---- Realtime 触发的即时刷新（审核结果 / 新通知 / 评论 / 书架 / 资料）----
+var rtNotifyTimer = null, rtBookTimer = null, rtCmtTimer = null, rtShelfTimer = null, rtProfileTimer = null;
 function onRealtimeNotify(rec) {
   // 轻提示新通知标题（避免与多次连续通知刷屏，简单节流）
   if (rec && rec.title) toast('🔔 ' + rec.title);
@@ -587,6 +587,48 @@ function onRealtimeBookUpdate() {
       if (cur === 'admin' && isAdmin) renderAdmin();
       loadNotifications(); // 顺带刷新审核结果通知
     }).catch(function(e){ console.error('实时刷新书籍失败', e); });
+  }, 300);
+}
+// 评论变更（新评论/审核通过/下架/删除/点赞）：按当前页面刷新对应视图
+function onRealtimeCommentChange() {
+  if (rtCmtTimer) clearTimeout(rtCmtTimer);
+  rtCmtTimer = setTimeout(function(){
+    rtCmtTimer = null;
+    if (!session || !session.user) return;
+    if (cur === 'admin' && isAdmin && adminFilter === 'comments') renderAdminComments($('#adminList'));
+    if (cur === 'book' && $('#bookMeta') && $('#bookMeta').getAttribute('data-id')) renderBookCmt();
+    if (cur === 'reader' && state.book) decorateComments(state.book.id);
+    if ($('#cmtBox') && $('#cmtBox').style.display !== 'none' && cmtCtx.bookId) afterCommentChange();
+    refreshLikeButtons(); // 点赞数即时更新
+  }, 300);
+}
+// 书架云同步变更（同账号另一设备收藏/移出）
+function onRealtimeShelfChange() {
+  if (rtShelfTimer) clearTimeout(rtShelfTimer);
+  rtShelfTimer = setTimeout(function(){
+    rtShelfTimer = null;
+    if (!session || !session.user) return;
+    // 云端书架是权威列表：先按云端重建本机线上书收藏，再重渲染
+    supaFetch('/rest/v1/shelf?user_id=eq.' + encodeURIComponent(myUid()), { auth: true })
+      .then(function(rows){
+        var cloud = rows && rows[0] ? (rows[0].book_ids || []) : [];
+        var locals = shelfIds.filter(function(id){ return id.indexOf('local-') === 0; });
+        shelfIds = locals.concat(cloud.filter(function(id){ return locals.indexOf(id) < 0; }));
+        store.put('shelf', shelfIds);
+        renderShelf(); renderCity();
+      }).catch(function(e){ console.error('实时刷新书架失败', e); });
+  }, 300);
+}
+// 资料变更（同账号另一设备改昵称/头像）
+function onRealtimeProfileChange() {
+  if (rtProfileTimer) clearTimeout(rtProfileTimer);
+  rtProfileTimer = setTimeout(function(){
+    rtProfileTimer = null;
+    if (!session || !session.user) return;
+    sbLoadProfile().then(function(){
+      renderAuthUI(); renderDeskUser(); renderAuthorBooks(); renderShelf(); renderCity();
+      if (cur === 'book' && $('#bookMeta') && $('#bookMeta').getAttribute('data-id')) openBook($('#bookMeta').getAttribute('data-id'));
+    }).catch(function(e){ console.error('实时刷新资料失败', e); });
   }, 300);
 }
 // ---- Realtime：订阅本人会话/通知/书籍变更，即时挤下线 + 即时收通知与审核结果（心跳轮询作兜底）----
@@ -613,15 +655,24 @@ function startSessionRealtime() {
     rt.retry = 0;
     // 带用户 JWT 订阅相关表的变更（RLS 保证只读有权访问的行）：
     //   user_sessions UPDATE → 挤下线；notifications INSERT → 新通知；
-    //   books → 普通用户仅本人 owner_id 的 UPDATE（审核状态）；管理员全表 INSERT/UPDATE（收其他作者新发布/更新的章节）
+    //   books → 普通用户本人 UPDATE + 全表已上架 UPDATE（书城新书上架）；管理员全表 INSERT/UPDATE
+    //   comments → 管理员全表 *（收新待审核评论）；普通用户 approved=true 的 * + 本人 *（审核/点赞/删除）
+    //   shelf / profiles → 本人 *（书架云同步 / 资料变更）
     var bookChanges = isAdmin
       ? [ { event: 'INSERT', schema: 'public', table: 'books' },
           { event: 'UPDATE', schema: 'public', table: 'books' } ]
-      : [ { event: 'UPDATE', schema: 'public', table: 'books', filter: 'owner_id=eq.' + uid } ];
+      : [ { event: 'UPDATE', schema: 'public', table: 'books', filter: 'owner_id=eq.' + uid },
+          { event: 'UPDATE', schema: 'public', table: 'books', filter: 'approved=eq.true' } ];
+    var cmtChanges = isAdmin
+      ? [ { event: '*', schema: 'public', table: 'comments' } ]
+      : [ { event: '*', schema: 'public', table: 'comments', filter: 'approved=eq.true' },
+          { event: '*', schema: 'public', table: 'comments', filter: 'user_id=eq.' + uid } ];
     var changes = [
       { event: 'UPDATE', schema: 'public', table: 'user_sessions', filter: 'user_id=eq.' + uid },
-      { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + uid }
-    ].concat(bookChanges);
+      { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + uid },
+      { event: '*', schema: 'public', table: 'shelf', filter: 'user_id=eq.' + uid },
+      { event: '*', schema: 'public', table: 'profiles', filter: 'user_id=eq.' + uid }
+    ].concat(bookChanges, cmtChanges);
     ws.send(JSON.stringify({
       topic: 'realtime:session', event: 'phx_join', ref: '1',
       payload: { access_token: session ? session.access_token : token, config: { postgres_changes: changes } }
@@ -644,8 +695,14 @@ function startSessionRealtime() {
         onRealtimeNotify(rec);
       }
     } else if (tbl === 'books') {
-      // 本人书籍被审核，或管理员收到其他作者新发布/更新的章节：即时刷新书籍与后台列表
-      if (isAdmin || rec.owner_id === uid) onRealtimeBookUpdate();
+      // 本人书籍被审核 / 书城新书上架 / 管理员收到其他作者新发布章节：即时刷新
+      if (isAdmin || rec.owner_id === uid || rec.approved === true) onRealtimeBookUpdate();
+    } else if (tbl === 'comments') {
+      onRealtimeCommentChange();
+    } else if (tbl === 'shelf') {
+      if (rec.user_id === uid) onRealtimeShelfChange();
+    } else if (tbl === 'profiles') {
+      if (rec.user_id === uid) onRealtimeProfileChange();
     }
   };
   ws.onclose = function() {
