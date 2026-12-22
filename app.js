@@ -1612,19 +1612,25 @@ function renderAdmin() {
 function splitKey(s) { var i = String(s).indexOf('|'); return [s.slice(0, i), s.slice(i + 1)]; }
 
 // ---- 通知中心 ----
+// 视觉高亮集合：openNotify 打开时数据库已立即全标已读，但把当时未读的 id 记在这里，
+// 让本次打开仍保留未读视觉（高亮/红点/未读标签/置顶），下次打开清空即变已读样式。
+var notifyVisualUnread = {};
+var notifyRowsCache = [];
+function notifyVisuallyUnread(n) { return !n.is_read || !!notifyVisualUnread[n.id]; }
 function notifyItemHtml(n) {
   var time = n.created_at ? new Date(n.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
   var noJump = /^(chapter_on|book_on|chapter_off|book_off|chapter_reject)$/.test(n.type || '');
   var link = noJump ? '' : (n.link || '');
-  // 已读通知的 30 天删除倒计时
+  // 已读通知的 30 天删除倒计时（按真实 read_at，打开即已读后即开始倒计时）
   var countdown = '';
   if (n.is_read && n.read_at) {
     var del = new Date(new Date(n.read_at).getTime() + 30 * 86400000);
     var days = Math.max(0, Math.ceil((del.getTime() - Date.now()) / 86400000));
     countdown = '<span class="nt-countdown">' + days + ' 天后删除</span>';
   }
-  return '<div class="notify-item ' + (n.is_read ? 'read' : 'unread') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
-    '<div class="nt-title">' + (n.is_read ? '' : '<span class="nt-dot"></span>') + esc(n.title || '通知') + (n.is_read ? '' : '<span class="nt-unread-tag">未读</span>') + '</div>' +
+  var visUnread = notifyVisuallyUnread(n);
+  return '<div class="notify-item ' + (visUnread ? 'unread' : 'read') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
+    '<div class="nt-title">' + (visUnread ? '<span class="nt-dot"></span>' : '') + esc(n.title || '通知') + (visUnread ? '<span class="nt-unread-tag">未读</span>' : '') + '</div>' +
     '<div class="nt-body">' + esc(n.body || '') + '</div>' +
     '<div class="nt-time">' + esc(time) + countdown + '</div></div>';
 }
@@ -1633,13 +1639,21 @@ function bindNotifyItems(box) {
     item.onclick = function(){
       var id = item.getAttribute('data-notify'), link = item.getAttribute('data-link');
       if (item.classList.contains('unread')) {
-        // 单条标已读（兼容未读场景），记录 read_at
-        supaFetch('/rest/v1/rpc/mark_notification_read', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) })
-          .then(function(){
-            item.classList.remove('unread');
-            var cnt = box.querySelectorAll('.notify-item.unread').length;
-            updateBellBadge(cnt);
-          }).catch(function(){});
+        if (notifyVisualUnread[id]) {
+          // 仅视觉高亮（数据库已读）：取消视觉高亮，不动角标
+          delete notifyVisualUnread[id];
+          renderNotifications(notifyRowsCache);
+        } else {
+          // 真实未读：标已读并记录 read_at
+          supaFetch('/rest/v1/rpc/mark_notification_read', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) })
+            .then(function(){
+              var n = notifyRowsCache.find(function(x){ return x.id === id; });
+              if (n) { n.is_read = true; n.read_at = new Date().toISOString(); }
+              var cnt = box.querySelectorAll('.notify-item.unread').length - 1;
+              renderNotifications(notifyRowsCache);
+              updateBellBadge(cnt);
+            }).catch(function(){});
+        }
       }
       if (link) goLink(link);
     };
@@ -1647,10 +1661,11 @@ function bindNotifyItems(box) {
 }
 function renderNotifications(rows) {
   var box = $('#notifyList'); if (!box) return;
-  if (!rows.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
+  notifyRowsCache = rows || [];
+  if (!notifyRowsCache.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
   // 未读置顶、已读不折叠全部列出，视觉区分未读（高亮+红点+未读标签）与已读（淡化）
-  var unread = rows.filter(function(n){ return !n.is_read; });
-  var read = rows.filter(function(n){ return n.is_read; });
+  var unread = notifyRowsCache.filter(notifyVisuallyUnread);
+  var read = notifyRowsCache.filter(function(n){ return !notifyVisuallyUnread(n); });
   var html = '';
   if (unread.length) {
     html += '<div class="nt-group-label nt-group-unread">未读 (' + unread.length + ')</div>';
@@ -1688,25 +1703,22 @@ function goLink(link) {
 }
 async function openNotify() {
   $('#notifyMask').style.display = 'block'; $('#notifyBox').style.display = 'flex';
+  notifyVisualUnread = {}; // 每次打开重置视觉高亮集合
   if (SUPA_READY && me()) {
-    var uid = myUid();
-    // 延迟一次打开再标已读：本次先把「上次打开时看到的未读」标为已读
-    var seen = store.get('notify-seen-' + uid, []);
-    store.put('notify-seen-' + uid, []);
-    if (Array.isArray(seen) && seen.length) {
-      await Promise.all(seen.map(function(id){
-        return supaFetch('/rest/v1/rpc/mark_notification_read', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) }).catch(function(){});
-      }));
-    }
-  }
-  var rows = await loadNotifications();
-  // 记录本次看到的未读 id，供下次打开时标为已读（未读视觉效果保留到下次打开）
-  if (SUPA_READY && me()) {
-    var ids = (rows || []).filter(function(n){ return !n.is_read; }).map(function(n){ return n.id; });
-    store.put('notify-seen-' + myUid(), ids);
+    // 先拉当前真实状态，记录打开瞬间的未读 id（本次仍保留未读视觉效果）
+    var rows = await loadNotifications();
+    (rows || []).forEach(function(n){ if (!n.is_read) notifyVisualUnread[n.id] = true; });
+    // 数据库立即全部标已读、角标清零、read_at 开始 30 天倒计时
+    try { await supaFetch('/rest/v1/rpc/mark_all_notifications_read', { method:'POST', auth:true, body: JSON.stringify({}) }); } catch(e){}
+    updateBellBadge(0);
+    var now = new Date().toISOString();
+    (rows || []).forEach(function(n){ if (notifyVisualUnread[n.id]) { n.is_read = true; n.read_at = now; } });
+    renderNotifications(rows || []); // 视觉高亮靠 notifyVisualUnread 保留，数据已是已读
+  } else {
+    loadNotifications();
   }
 }
-function closeNotify() { $('#notifyMask').style.display = 'none'; $('#notifyBox').style.display = 'none'; }
+function closeNotify() { notifyVisualUnread = {}; $('#notifyMask').style.display = 'none'; $('#notifyBox').style.display = 'none'; }
 (function bindNotify(){
   ['bellBtn','bellBtnDesk'].forEach(function(id){
     var el = document.getElementById(id); if (el) el.onclick = openNotify;

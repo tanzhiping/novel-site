@@ -1087,19 +1087,24 @@ await page.click('#bellBtn');
 await page.waitForTimeout(300);
 t('notify center opens', await page.$eval('#notifyBox', e => getComputedStyle(e).display !== 'none'));
 t('notify lists new-comment notice', (await page.textContent('#notifyList')).includes('新评论') || (await page.textContent('#notifyList')).includes('评论'));
-// 审核通过类通知：渲染时去掉跳转链接（点击只标已读、不进书籍）
-await page.evaluate(() => renderNotifications([{ id: 'testappr', type: 'chapter_on', title: '章节上架', body: '《第一章》已通过审核上架', link: '#book/x', is_read: false, created_at: new Date().toISOString() }]));
-t('approval notice has no jump link', await page.$eval('#notifyList [data-notify="testappr"]', e => e.getAttribute('data-link') === ''));
 t('no read-all button', !(await page.$('#notifyReadAll')));
-// 延迟一次打开再标已读：首次打开保留未读视觉与角标，下次打开才把上次看到的未读标已读
-t('first open keeps unread badge', await page.$eval('#bellBadge', e => e.classList.contains('show')));
-t('first open keeps unread visual', !!(await page.$('#notifyList .notify-item.unread')));
+// 打开即真实已读：数据库全标已读、角标清零、开始倒计时；但保留未读视觉高亮到下次打开
+t('first open clears unread badge immediately', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
+t('first open marks all notifications read', notificationRows.every((n) => n.is_read === true));
+t('first open keeps unread visual highlight', !!(await page.$('#notifyList .notify-item.unread')));
+t('visually unread item shows countdown (already read in db)', await page.evaluate(() => {
+  var el = document.querySelector('#notifyList .notify-item.unread');
+  return !!el && !!el.querySelector('.nt-countdown');
+}));
 await page.click('#notifyClose');
 await page.waitForTimeout(150);
 await page.click('#bellBtn');
 await page.waitForTimeout(450);
-t('second open clears unread badge', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
 t('second open has no unread visual', !(await page.$('#notifyList .notify-item.unread')));
+t('second open badge stays clear', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
+// 审核通过类通知：渲染时去掉跳转链接（点击只标已读、不进书籍）
+await page.evaluate(() => renderNotifications([{ id: 'testappr', type: 'chapter_on', title: '章节上架', body: '《第一章》已通过审核上架', link: '#book/x', is_read: false, created_at: new Date().toISOString() }]));
+t('approval notice has no jump link', await page.$eval('#notifyList [data-notify="testappr"]', e => e.getAttribute('data-link') === ''));
 // 通知：已读不折叠、未读置顶、视觉区分未读/已读 + 30天倒计时
 await page.evaluate(() => renderNotifications([
   { id: 'rd1', type: 'new_comment', title: '已读通知', body: '内容', link: '#book/x', is_read: true, read_at: new Date().toISOString(), created_at: new Date().toISOString() },
