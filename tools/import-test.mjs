@@ -12,6 +12,7 @@ const t = (n, c) => console.log((c ? 'PASS' : 'FAIL') + '  ' + n);
 const SUPA = 'https://test.supabase.co', UID = 'u-1', TOKEN = 'jwt-1';
 let rows = [];
 await p.route('**/config.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: `window.__SUPA_URL__='${SUPA}';window.__SUPA_ANON__='anon';` }));
+await p.route('**/data/novels.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: 'window.__NOVELS__ = [];' }));
 await p.route(SUPA + '/**', r => {
   const u = r.request().url(), m = r.request().method();
   const json = (s, o) => r.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(o) });

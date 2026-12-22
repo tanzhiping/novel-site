@@ -69,6 +69,9 @@ await page.route('**/config.js*', async (route) => {
     body: `window.__SUPA_URL__='${SUPA}';window.__SUPA_ANON__='${ANON}';` });
 });
 
+// 隔离真实静态公版书库，保证测试用自造的 5 本 mock 书精确计数
+await page.route('**/data/novels.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: 'window.__NOVELS__ = [];' }));
+
 // mock Supabase REST
 await page.route(SUPA + '/**', async (route) => {
   const url = route.request().url();

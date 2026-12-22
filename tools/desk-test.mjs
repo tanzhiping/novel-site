@@ -10,6 +10,7 @@ async function makePage(width, height) {
   p.on('pageerror', e => errs.push(e.message));
   p.on('dialog', d => d.dismiss());
   await p.route('**/config.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: "window.__SUPA_URL__='https://x.supabase.co';window.__SUPA_ANON__='a';" }));
+await p.route('**/data/novels.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: 'window.__NOVELS__ = [];' }));
   await p.route('https://x.supabase.co/**', r => {
     const url = r.request().url();
     if (url.includes('/rest/v1/books')) {

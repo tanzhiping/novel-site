@@ -848,8 +848,8 @@ var cityQuery = '';
 function openCity() { go('city'); renderCity(); }
 function renderCity() {
   var q = cityQuery.trim().toLowerCase();
-  // 书城只展示有已上架章节的用户书（待审核/全下架的用户书不出现；本机导入书不在书城）
-  var list = USER_BOOKS.filter(function(b) {
+  // 书城展示公版书 + 有已上架章节的用户书（待审核/全下架的用户书不出现；本机导入书不在书城）
+  var list = PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b) {
     if (visibleChapters(b).length === 0) return false; // 没有已上架章节则对外隐藏
     if (!q) return true;
     var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
