@@ -2212,10 +2212,12 @@ function myBooks() {
 // 书的实际审核状态：按章节判断（书级 approved 只作应急整本下架，不代表日常状态）
 function bookApproval(b) {
   var chs = b.chapters || [];
-  if (!chs.length) return { total: 0, approved: 0, pending: 0, status: 'empty' };
+  if (!chs.length) return { total: 0, approved: 0, pending: 0, rejected: 0, status: 'empty' };
   var approved = chs.filter(function(c){ return c.approved !== false; }).length;
-  var pending = chs.length - approved;
-  return { total: chs.length, approved: approved, pending: pending, status: pending ? 'pending' : 'approved' };
+  var pending = chs.filter(chAwaitingReview).length; // 仅"正在等待审核"，已驳回不算待审核
+  var rejected = chs.filter(function(c){ return c.approved === false && c.rejected; }).length;
+  var status = pending ? 'pending' : (rejected ? 'rejected' : 'approved');
+  return { total: chs.length, approved: approved, pending: pending, rejected: rejected, status: status };
 }
 function renderAuthorBooks() {
   var mine = myBooks();
@@ -2227,8 +2229,10 @@ function renderAuthorBooks() {
         var badge = st.status === 'approved'
           ? '<span class="adm-badge on">已上架</span>'
           : (st.status === 'pending'
-            ? '<span class="adm-badge off">' + st.pending + ' 章待审核</span>'
-            : '<span class="adm-badge">暂无章节</span>');
+            ? '<span class="adm-badge off">' + st.pending + ' 章待审核</span>' + (st.rejected ? '<span class="adm-badge reject" style="margin-left:6px">' + st.rejected + ' 章已驳回</span>' : '')
+            : (st.status === 'rejected'
+              ? '<span class="adm-badge reject">' + st.rejected + ' 章已驳回</span>'
+              : '<span class="adm-badge">暂无章节</span>'));
         return '<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px">' +
           '<div><div style="display:flex;align-items:center;gap:8px"><b>' + esc(b.title) + '</b>' + badge + '</div><div class="sub">共 ' + (b.chapters || []).length + ' 章 · ' + n + ' 篇草稿</div></div>' +
           '<button class="btn ghost" style="flex:none;padding:8px 16px" data-book="' + esc(b.id) + '">管理章节</button></div>';

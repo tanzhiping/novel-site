@@ -979,6 +979,14 @@ t('book removed from pending tab when no awaiting chapter', !(await page.textCon
 await page.click('.adm-tab[data-filter="approved"]');
 await page.waitForTimeout(250);
 t('rejected badge shown in approved tab', (await page.textContent('#adminList')).includes('已驳回'));
+// 作者后台书籍列表：已驳回章节不再算作"待审核"（只显示驳回标记）
+await page.evaluate(() => { location.hash = '#author'; renderAuthorBooks(); });
+await page.waitForTimeout(250);
+const authorBadge = await page.textContent('#authorBooks');
+t('author book badge excludes rejected from pending', !authorBadge.includes('章待审核'));
+t('author book badge shows rejected count', authorBadge.includes('章已驳回'));
+await page.evaluate(() => location.hash = '#admin');
+await page.waitForTimeout(250);
 // 只上架1章，书城即可见
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
