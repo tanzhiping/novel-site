@@ -92,14 +92,17 @@ create policy "users update own notifications" on public.notifications for updat
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 grant select, update on public.notifications to authenticated;
 
--- 内部：给书作者写通知（作者自己的操作不通知自己）
-create or replace function public._notify_book_owner(p_book text, p_type text, p_title text, p_body text, p_link text)
+-- 内部：给书作者写通知
+-- p_notify_self=true 时即使作者本人操作也通知（用于审核结果：管理员审核自己的书也要收到通知）
+-- 先删旧的 5 参数版本，避免与新的 6 参数版本重载导致调用歧义
+drop function if exists public._notify_book_owner(text, text, text, text, text);
+create or replace function public._notify_book_owner(p_book text, p_type text, p_title text, p_body text, p_link text, p_notify_self boolean default false)
   returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_owner uuid;
 begin
   select owner_id into v_owner from public.books where id = p_book;
-  if v_owner is not null and v_owner <> auth.uid() then
+  if v_owner is not null and (p_notify_self or v_owner <> auth.uid()) then
     insert into public.notifications(user_id, type, title, body, book_id, link)
       values (v_owner, p_type, p_title, p_body, p_book, p_link);
   end if;
@@ -128,9 +131,9 @@ begin
       chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(p_approved));
       update public.books set chapters = chs, updated_at = now() where id = p_book;
       if p_approved then
-        perform public._notify_book_owner(p_book, 'chapter_on', '章节上架', '《' || coalesce(ctitle,'章节') || '》已通过审核上架', '#reader/' || p_book || '/' || p_ch);
+        perform public._notify_book_owner(p_book, 'chapter_on', '章节上架', '《' || coalesce(ctitle,'章节') || '》已通过审核上架', '#reader/' || p_book || '/' || p_ch, true);
       else
-        perform public._notify_book_owner(p_book, 'chapter_off', '章节下架', '《' || coalesce(ctitle,'章节') || '》已下架', '#book/' || p_book);
+        perform public._notify_book_owner(p_book, 'chapter_off', '章节下架', '《' || coalesce(ctitle,'章节') || '》已下架', '#book/' || p_book, true);
       end if;
       return;
     end if;
@@ -153,9 +156,9 @@ begin
   end loop;
   update public.books set chapters = chs, approved = p_approved, updated_at = now() where id = p_book;
   if p_approved then
-    perform public._notify_book_owner(p_book, 'book_on', '作品上架', '《' || coalesce(btitle,'作品') || '》已上架', '#book/' || p_book);
+    perform public._notify_book_owner(p_book, 'book_on', '作品上架', '《' || coalesce(btitle,'作品') || '》已上架', '#book/' || p_book, true);
   else
-    perform public._notify_book_owner(p_book, 'book_off', '作品下架', '《' || coalesce(btitle,'作品') || '》已下架', '#book/' || p_book);
+    perform public._notify_book_owner(p_book, 'book_off', '作品下架', '《' || coalesce(btitle,'作品') || '》已下架', '#book/' || p_book, true);
   end if;
 end $$;
 grant execute on function public.set_book_all_chapters(text, boolean) to authenticated;

@@ -1489,15 +1489,26 @@ function myBooks() {
   var uid = myUid();
   return USER_BOOKS.filter(function(b){ return uid && b.owner_id === uid; });
 }
+// 书的实际审核状态：按章节判断（书级 approved 只作应急整本下架，不代表日常状态）
+function bookApproval(b) {
+  var chs = b.chapters || [];
+  if (!chs.length) return { total: 0, approved: 0, pending: 0, status: 'empty' };
+  var approved = chs.filter(function(c){ return c.approved !== false; }).length;
+  var pending = chs.length - approved;
+  return { total: chs.length, approved: approved, pending: pending, status: pending ? 'pending' : 'approved' };
+}
 function renderAuthorBooks() {
   var mine = myBooks();
   var list = mine.length
     ? mine.map(function(b) {
         var ds = obj(drafts[b.id]);
         var n = Object.keys(ds).length;
-        var badge = b.approved
+        var st = bookApproval(b);
+        var badge = st.status === 'approved'
           ? '<span class="adm-badge on">已上架</span>'
-          : '<span class="adm-badge off">待审核</span>';
+          : (st.status === 'pending'
+            ? '<span class="adm-badge off">' + st.pending + ' 章待审核</span>'
+            : '<span class="adm-badge">暂无章节</span>');
         return '<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px">' +
           '<div><div style="display:flex;align-items:center;gap:8px"><b>' + esc(b.title) + '</b>' + badge + '</div><div class="sub">共 ' + (b.chapters || []).length + ' 章 · ' + n + ' 篇草稿</div></div>' +
           '<button class="btn ghost" style="flex:none;padding:8px 16px" data-book="' + esc(b.id) + '">管理章节</button></div>';
@@ -1530,9 +1541,10 @@ function initNewBookForm() {
 }
 function openNewBookModal() {
   initNewBookForm();
-  // 每次打开重置表单
+  // 每次打开重置表单（含按钮状态：上次创建成功后按钮停留在 disabled）
   var t = $('#newBookTitle'), s = $('#newBookSummary'), tg = $('#newBookTags');
   if (t) t.value = ''; if (s) s.value = ''; if (tg) tg.value = '';
+  var mk = $('#makeBook'); if (mk) { mk.disabled = false; mk.textContent = '创建'; }
   var nd = $('#nbCoverData'); if (nd) nd.value = DEFAULT_COVER;
   $('#nbMask').style.display = 'block';
   $('#nbModal').style.display = 'block';

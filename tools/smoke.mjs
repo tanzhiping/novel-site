@@ -599,6 +599,9 @@ cmtChs.forEach((c) => { c.approved = true; });
 cmtRow.chapters = cmtChs;
 const cmtChId = cmtChs[0].id;
 await page.evaluate(() => sbLoadBooks());
+// 作者后台书徽标基于章节状态：章节全通过→显示"已上架"（不再用书级 approved）
+await page.evaluate(() => renderAuthorBooks());
+t('author book badge based on chapters', (await page.textContent('#authorBooks')).includes('已上架'));
 // 书评：书页内嵌书评区发表
 await page.evaluate((id) => location.hash = '#book/' + id, created.id);
 await page.waitForTimeout(350);
