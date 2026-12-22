@@ -39,6 +39,7 @@ let refreshCalls = 0; // 统计刷新令牌请求次数
 let adminUids = []; // 模拟 admins 表：哪些 uid 是管理员（初始为空，测试用户是普通作者）
 let reviewCalls = []; // 记录审核操作（set_book_approved 调用）
 let downBookCalls = []; // 记录整本下架操作（set_book_all_chapters 调用）
+let rejectBookCalls = []; // 记录按书全部驳回操作（reject_book_pending 调用）
 // 模拟数据库 _sync_book_approved：书级 approved = 是否有任意已上架章节
 function syncApproved(row) {
   if (!row) return;
@@ -134,17 +135,19 @@ await page.route(SUPA + '/**', async (route) => {
     }
     return json(200, null);
   }
-  // 模拟一键驳回全部待审核 RPC reject_all_pending
-  if (url.includes('/rest/v1/rpc/reject_all_pending')) {
+  // 模拟一键驳回指定书待审核 RPC reject_book_pending
+  if (url.includes('/rest/v1/rpc/reject_book_pending')) {
+    rejectBookCalls.push({ book: body.p_book, reason: body.p_reason });
     let n = 0;
-    rows.forEach((row) => {
+    const row = rows.find((r) => r.id === body.p_book);
+    if (row) {
       let chs = typeof row.chapters === 'string' ? JSON.parse(row.chapters) : (row.chapters || []);
-      let changed = false;
       chs.forEach((c) => {
-        if (c.approved === false && !c.rejected) { c.rejected = true; c.reject_reason = body.p_reason || ''; n++; changed = true; }
+        if (c.approved === false && !c.rejected) { c.rejected = true; c.reject_reason = body.p_reason || ''; n++; }
       });
-      if (changed) { row.chapters = chs; syncApproved(row); }
-    });
+      row.chapters = chs;
+      syncApproved(row);
+    }
     return json(200, n);
   }
   // 模拟整本下架 RPC set_book_all_chapters
@@ -1005,21 +1008,22 @@ t('down-book still pending (all chapters down)', (await page.textContent('#admin
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
 t('book hidden again after all chapters down', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
-// ---- 全部驳回（管理员）----
+// ---- 全部驳回（管理员，按书粒度，与下架整本一致）----
 await page.evaluate(() => location.hash = '#admin');
 await page.waitForTimeout(300);
 await page.click('.adm-tab[data-filter="pending"]');
 await page.waitForTimeout(250);
-t('reject-all button visible in pending tab', await page.$eval('#adminRejectAll', e => getComputedStyle(e).display !== 'none'));
-await page.click('#adminRejectAll');
+const rejectAllSel = '#adminList [data-rejectall="' + created.id + '"]';
+t('reject-all button on current book head', !!(await page.$(rejectAllSel)));
+await page.click(rejectAllSel);
 await page.waitForTimeout(200);
 t('reject-all opens reason dialog', await page.$eval('#uiDialog', e => getComputedStyle(e).display !== 'none'));
 await page.fill('#uiDialogInput', '内容需修改');
 await page.click('#uiDialogOk');
 await page.waitForTimeout(700);
-t('reject_all_pending RPC called', calls.some((c) => c.url.includes('/rest/v1/rpc/reject_all_pending')));
+t('reject_book_pending RPC called for this book', rejectBookCalls.some((c) => c.book === created.id && c.reason === '内容需修改'));
 t('reject-all clears pending count', (await page.textContent('#adminPendingCount')).trim() === '0');
-t('reject-all button hidden when no pending', await page.$eval('#adminRejectAll', e => getComputedStyle(e).display === 'none'));
+t('reject-all button gone after no pending', !(await page.$('#adminList [data-rejectall]')));
 // ---- 评论管理（管理员）----
 await page.evaluate(() => location.hash = '#admin');
 await page.waitForTimeout(300);
