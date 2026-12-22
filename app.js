@@ -178,6 +178,36 @@ async function refreshSession() {
   })();
   return refreshing;
 }
+// fetch 网络层容错：超时 + 网络错误重试（最多 2 次）。解决跨地区/移动网络偶发 "Failed to fetch"
+async function fetchWithRetry(url, opts) {
+  var attempts = 0, maxAttempts = 3, lastErr = null;
+  while (attempts < maxAttempts) {
+    attempts++;
+    var controller = null, timer = null, signal = null;
+    try {
+      if (typeof AbortController !== 'undefined') {
+        controller = new AbortController();
+        signal = controller.signal;
+        timer = setTimeout(function(){ try { controller.abort(); } catch(e){} }, 20000); // 20s 超时
+      }
+      var merged = opts;
+      if (signal) merged = Object.assign({}, opts, { signal: signal });
+      var r = await fetch(url, merged);
+      if (timer) clearTimeout(timer);
+      return r;
+    } catch(e) {
+      if (timer) clearTimeout(timer);
+      lastErr = e;
+      // 只在网络错误（TypeError / Failed to fetch / abort）时重试；HTTP 错误不会走到这里
+      var netErr = (e && e.name === 'TypeError') || /Failed to fetch|NetworkError|abort/i.test(e && e.message || '');
+      if (!netErr || attempts >= maxAttempts) break;
+      await new Promise(function(res){ setTimeout(res, 500 * attempts); });
+    }
+  }
+  // 重试耗尽：抛友好错误
+  throw Object.assign(new Error('网络连接失败，请检查网络后重试'), { networkError: true });
+}
+
 async function supaFetch(path, opts) {
   opts = opts || {};
   var withAuth = opts.auth !== false;
@@ -186,13 +216,14 @@ async function supaFetch(path, opts) {
     await refreshSession();
   }
   opts.headers = Object.assign(supaHeaders(withAuth), opts.headers || {});
-  var r = await fetch(SUPA_URL + path, opts);
+  // 网络层容错：跨地区/移动网络偶发 "Failed to fetch"，带超时 + 重试（网络错误多因请求未发出，重试安全）
+  var r = await fetchWithRetry(SUPA_URL + path, opts);
   // 401 且带鉴权：token 可能已过期，刷新后重试一次
   if (r.status === 401 && withAuth) {
     var ok = await refreshSession();
     if (ok) {
       opts.headers = Object.assign(supaHeaders(true), opts.headers || {});
-      r = await fetch(SUPA_URL + path, opts);
+      r = await fetchWithRetry(SUPA_URL + path, opts);
     } else {
       session = null; store.del('session');
       throw Object.assign(new Error('登录已过期，请重新登录'), { status: 401, authExpired: true });
