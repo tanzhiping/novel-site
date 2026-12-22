@@ -859,6 +859,26 @@ await page.evaluate(() => location.hash = '#admin');
 await page.waitForTimeout(350);
 t('admin panel opened', await page.evaluate(() => document.querySelector('#p-admin').classList.contains('on')));
 t('admin lists book chapters', (await page.textContent('#adminList')).includes('第 1 章'));
+// 管理员订阅全表 books：其他作者新发布待审核章节时，无需刷新即出现在管理后台
+t('admin realtime subscription uses full books', await page.evaluate(() => !!(window.sessionRealtime && window.sessionRealtime.isAdmin)));
+rows.push({
+  id: 'rt-new-book', title: '实时新书', author: '别的作者', tags: [], status: '连载中', summary: '',
+  cover: JSON.stringify(['#2c4a6e', '#4a8f8f']),
+  chapters: JSON.stringify([{ id: 'rtc1', title: '新章', body: '正文', words: 2, draft: false, approved: false }]),
+  owner_id: OTHER_UID, owner_name: '别的作者', approved: false
+});
+await page.evaluate((otherUid) => {
+  var rt = window.sessionRealtime;
+  if (!rt || !rt.ws || !rt.ws.onmessage) return;
+  rt.ws.onmessage({ data: JSON.stringify({
+    event: 'postgres_changes',
+    payload: { data: { table: 'books', record: { id: 'rt-new-book', owner_id: otherUid, approved: false } } }
+  }) });
+}, OTHER_UID);
+await page.waitForTimeout(700);
+t('admin sees other author new pending chapter live', (await page.textContent('#adminList')).includes('实时新书') && (await page.textContent('#adminList')).includes('新章'));
+rows = rows.filter((r) => r.id !== 'rt-new-book'); // 清理测试书
+await page.evaluate(() => sbLoadBooks().then(function(){ renderAdmin(); })); // 复位内存列表，避免影响后续断言
 t('admin chapters folded under book', !!(await page.$('#adminList [data-fold]')) && !!(await page.$('#adminList [data-body]')));
 // 有待审核章节的书默认展开
 t('book with pending chapters expanded by default', await page.$eval('#adminList [data-body]', e => getComputedStyle(e).display !== 'none'));

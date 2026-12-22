@@ -221,6 +221,10 @@ async function sbCheckAdmin() {
     var rows = await supaFetch('/rest/v1/admins?user_id=eq.' + encodeURIComponent(uid) + '&select=user_id');
     isAdmin = Array.isArray(rows) && rows.length > 0;
   } catch(e) { isAdmin = false; }
+  // 管理员需要订阅全表 books（收其他作者新发布/更新的章节）；身份判定后若订阅模式不同则重建
+  if (typeof sessionRealtime !== 'undefined' && sessionRealtime && sessionRealtime.isAdmin !== isAdmin) {
+    stopSessionRealtime(); startSessionRealtime();
+  }
   return isAdmin;
 }
 
@@ -600,25 +604,27 @@ function startSessionRealtime() {
   if (typeof WebSocket === 'undefined') return; // 老浏览器不支持则纯靠心跳
   var uid = session.user.id, sid = session.sid, token = session.access_token;
   var wsUrl = SUPA_URL.replace(/^http/, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(SUPA_ANON) + '&vsn=1.0.0';
-  var rt = { ws: null, hb: null, retry: 0, closed: false };
+  var rt = { ws: null, hb: null, retry: 0, closed: false, isAdmin: isAdmin };
   sessionRealtime = rt;
   var ws;
   try { ws = new WebSocket(wsUrl); } catch(e) { sessionRealtime = null; return; }
   rt.ws = ws;
   ws.onopen = function() {
     rt.retry = 0;
-    // 带用户 JWT 订阅本人相关三张表的变更（RLS 确保只收到自己的行）：
-    //   user_sessions UPDATE → 挤下线；notifications INSERT → 新通知；books UPDATE → 审核状态变化
+    // 带用户 JWT 订阅相关表的变更（RLS 保证只读有权访问的行）：
+    //   user_sessions UPDATE → 挤下线；notifications INSERT → 新通知；
+    //   books → 普通用户仅本人 owner_id 的 UPDATE（审核状态）；管理员全表 INSERT/UPDATE（收其他作者新发布/更新的章节）
+    var bookChanges = isAdmin
+      ? [ { event: 'INSERT', schema: 'public', table: 'books' },
+          { event: 'UPDATE', schema: 'public', table: 'books' } ]
+      : [ { event: 'UPDATE', schema: 'public', table: 'books', filter: 'owner_id=eq.' + uid } ];
+    var changes = [
+      { event: 'UPDATE', schema: 'public', table: 'user_sessions', filter: 'user_id=eq.' + uid },
+      { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + uid }
+    ].concat(bookChanges);
     ws.send(JSON.stringify({
       topic: 'realtime:session', event: 'phx_join', ref: '1',
-      payload: {
-        access_token: session ? session.access_token : token,
-        config: { postgres_changes: [
-          { event: 'UPDATE', schema: 'public', table: 'user_sessions', filter: 'user_id=eq.' + uid },
-          { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + uid },
-          { event: 'UPDATE', schema: 'public', table: 'books', filter: 'owner_id=eq.' + uid }
-        ] }
-      }
+      payload: { access_token: session ? session.access_token : token, config: { postgres_changes: changes } }
     }));
     // Phoenix 心跳保活（每 25s）
     rt.hb = setInterval(function(){
@@ -638,8 +644,8 @@ function startSessionRealtime() {
         onRealtimeNotify(rec);
       }
     } else if (tbl === 'books') {
-      // 本人书籍被审核（章节/整本/评论状态联动）：即时刷新书籍与通知
-      if (rec.owner_id === uid) onRealtimeBookUpdate();
+      // 本人书籍被审核，或管理员收到其他作者新发布/更新的章节：即时刷新书籍与后台列表
+      if (isAdmin || rec.owner_id === uid) onRealtimeBookUpdate();
     }
   };
   ws.onclose = function() {
