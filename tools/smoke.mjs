@@ -145,7 +145,7 @@ t('scroll mode default', await page.evaluate(() => JSON.parse(localStorage.getIt
 // 顶部常驻章节条：显示第几章 + 章节名
 t('chapter bar visible', await page.$eval('#chapterBar', e => getComputedStyle(e).display !== 'none'));
 t('chapter bar shows chapter no + title', /第\s*\d+\s*\/\s*\d+\s*章/.test(await page.textContent('#chapterBarText')) && (await page.textContent('#chapterBarText')).length > 8);
-t('chapter bar is narrow (not full width)', await page.$eval('#chapterBar', e => e.getBoundingClientRect().width < window.innerWidth * 0.8));
+t('chapter bar restored to full width', await page.$eval('#chapterBar', e => e.getBoundingClientRect().width >= window.innerWidth * 0.95));
 t('build version hidden but text kept in DOM', await page.evaluate(() => {
   var v = document.getElementById('buildVer');
   return v && getComputedStyle(v).display === 'none' && /版本\s*\d/.test(v.textContent);
