@@ -162,8 +162,10 @@ var LOCAL_BOOKS = store.get('localbooks', []); // 本机导入的书（只给自
 var session = store.get('session', null);
 var me = function() { return session && session.user ? session.user : null; };
 var myUid = function() { var u = me(); return u ? u.id : null; };
-var displayName = function() { return store.get('nick', '') || (me() ? me().email.split('@')[0] : '读者'); };
-var myAvatar = function() { return store.get('avatar', ''); }; // 本地头像 data URL，默认空
+// 用户资料：昵称/头像按账户绑定（云端 profiles 表）。登录后由 sbLoadProfile() 填充。
+var profile = { nick: '', avatar: '' };
+var displayName = function() { return profile.nick || (me() ? me().email.split('@')[0] : '读者'); };
+var myAvatar = function() { return profile.avatar || ''; }; // 当前账户头像 data URL，默认空
 var isAdmin = false; // 当前登录用户是否管理员（登录后从 admins 表判定）
 
 // 头像 HTML：有图显示图片，无图显示空占位圆（默认头像为空，不显示文字）
@@ -194,6 +196,49 @@ async function sbCheckAdmin() {
     isAdmin = Array.isArray(rows) && rows.length > 0;
   } catch(e) { isAdmin = false; }
   return isAdmin;
+}
+
+// ---- 用户资料：昵称/头像按账户绑定（云端 profiles 表）----
+// 从云端加载当前账户资料；本地缓存按 uid 存，离线时降级读取；旧版本地 nick/avatar 首次登录自动迁移。
+async function sbLoadProfile() {
+  var uid = myUid();
+  if (!SUPA_READY || !uid) { profile = { nick: '', avatar: '' }; return; }
+  try {
+    var rows = await supaFetch('/rest/v1/profiles?user_id=eq.' + encodeURIComponent(uid) + '&select=nick,avatar', { auth: true });
+    var row = rows && rows[0];
+    if (row) {
+      profile = { nick: row.nick || '', avatar: row.avatar || '' };
+      store.del('nick'); store.del('avatar'); // 云端有权威记录，清理旧键避免串到别的账户
+    } else {
+      // 云端无记录：迁移旧版本机数据（yg-nick / yg-avatar 仅作一次性来源），或读本地按 uid 缓存
+      var oldNick = store.get('nick', ''), oldAvatar = store.get('avatar', '');
+      var cached = store.get('profile-' + uid, null);
+      profile = {
+        nick: oldNick || (cached && cached.nick) || '',
+        avatar: oldAvatar || (cached && cached.avatar) || ''
+      };
+      store.del('nick'); store.del('avatar'); // 迁移后清除旧键，切换账户不再误读
+      if (profile.nick || profile.avatar) await sbSaveProfile(); // 上传迁移
+    }
+    store.put('profile-' + uid, profile); // 按 uid 缓存，避免多账户串味
+  } catch(e) {
+    // 网络失败：用本机按 uid 缓存降级
+    var c = store.get('profile-' + uid, null);
+    profile = c ? { nick: c.nick || '', avatar: c.avatar || '' } : { nick: store.get('nick', ''), avatar: store.get('avatar', '') };
+  }
+}
+// 保存当前账户资料到云端 + 本地缓存
+async function sbSaveProfile() {
+  var uid = myUid();
+  if (uid) store.put('profile-' + uid, profile); // 只写按 uid 隔离的缓存，不再写旧全局键
+  if (!SUPA_READY || !uid) return;
+  try {
+    await supaFetch('/rest/v1/profiles', {
+      method: 'POST', auth: true,
+      headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ user_id: uid, nick: profile.nick, avatar: profile.avatar, updated_at: new Date().toISOString() })
+    });
+  } catch(e) { console.error('保存用户资料失败', e); }
 }
 
 // ---- 数据：静态公版书 + Supabase 用户书 ----
@@ -406,6 +451,7 @@ async function sbLogout() {
 // 被其他设备挤下线时的统一清理
 function forceLogoutLocal() {
   session = null; store.del('session');
+  profile = { nick: '', avatar: '' }; // 清空账户资料，避免串到下一个账户
   isAdmin = false;
   USER_BOOKS = []; rebuildBooks();
   try { updateBellBadge(0); } catch(e) {}
@@ -1711,8 +1757,9 @@ function bindAvatarInput() {
     e.target.value = '';
     if (!file) return;
     compressAvatar(file, function(dataUrl) {
-      store.put('avatar', dataUrl);
-      renderAuthUI(); renderShelf(); renderCity(); renderAuthorBooks();
+      profile.avatar = dataUrl;
+      sbSaveProfile(); // 按账户同步到云端，其他浏览器登录后可见
+      renderAuthUI(); renderDeskUser(); renderShelf(); renderCity(); renderAuthorBooks();
       if (cur === 'book') openBook($('#bookMeta').getAttribute('data-id') || '');
       toast('头像已设置');
     });
@@ -1730,7 +1777,8 @@ async function saveNickName() {
   var v = ($('#nickInputModal').value || '').trim();
   if (!v) return toast('昵称不能为空');
   var old = displayName();
-  store.put('nick', v);
+  profile.nick = v;
+  sbSaveProfile(); // 按账户同步到云端，其他浏览器登录后可见
   // 同步更新当前用户所有已发布书籍的作者名（数据库 + 本地内存）
   try {
     var mine = USER_BOOKS.filter(function(b){ return b.owner_id === myUid() && b.author === old; });
@@ -1745,7 +1793,7 @@ async function saveNickName() {
     await sbLoadBooks();
   } catch(e){}
   closeNickModal();
-  renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+  renderAuthUI(); renderDeskUser(); renderAuthorBooks(); renderShelf(); renderCity();
   if (cur === 'book' && $('#bookMeta').getAttribute('data-id')) openBook($('#bookMeta').getAttribute('data-id'));
   toast('昵称已保存，你的作品作者名已同步更新');
 }
@@ -1762,6 +1810,7 @@ async function doLogin() {
   try {
     await sbLogin(email, pass);
     await sbClaimSession(); // 上报本次会话，挤掉该账号在其他设备的登录
+    await sbLoadProfile(); // 按账户加载昵称/头像
     await sbLoadBooks();
     await sbLoadShelf();
     await sbCheckAdmin();
@@ -1782,6 +1831,7 @@ async function doSignup() {
     if (d && d.access_token) {
       setSession(d);
       await sbClaimSession();
+      await sbLoadProfile(); // 按账户加载昵称/头像
       await sbLoadBooks();
       await sbLoadShelf();
       await sbCheckAdmin();
@@ -1814,6 +1864,7 @@ async function doSignup() {
 }
 async function doLogout() {
   await sbLogout();
+  profile = { nick: '', avatar: '' }; // 清空账户资料
   isAdmin = false;
   USER_BOOKS = []; rebuildBooks();
   updateBellBadge(0);
@@ -2518,8 +2569,8 @@ function boot() {
   var rec = parseRecoveryHash();
   if (rec) { renderAuthUI(); openResetModal(rec); return; }
   if (SUPA_READY) {
-    sbLoadBooks().then(function(){ return sbLoadShelf(); }).then(function(){ return sbCheckAdmin(); }).then(function(){
-      renderShelf(); renderCity(); renderDeskUser();
+    sbLoadProfile().then(function(){ return sbLoadBooks(); }).then(function(){ return sbLoadShelf(); }).then(function(){ return sbCheckAdmin(); }).then(function(){
+      renderShelf(); renderCity(); renderDeskUser(); renderAuthUI();
       loadNotifications();
       if (cur === 'author') renderAuthorBooks();
       // 直接访问 #admin：检测完成后，管理员渲染列表，非管理员踢回书架

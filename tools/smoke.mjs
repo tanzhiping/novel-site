@@ -32,6 +32,7 @@ let rows = testTitles.map((title, i) => ({
 }));
 const calls = [];
 let shelfRows = []; // 模拟云书架
+let profileRows = []; // 模拟云端用户资料 profiles 表（昵称/头像按账户绑定）
 let forceExpired = false; // 测试用：让下一次带鉴权请求返回 401 JWT expired
 let refreshCalls = 0; // 统计刷新令牌请求次数
 let adminUids = []; // 模拟 admins 表：哪些 uid 是管理员（初始为空，测试用户是普通作者）
@@ -54,6 +55,7 @@ let recoverCalls = []; // 找回密码邮件
 let resendCalls = []; // 重发验证邮件
 let resetPasswordCalls = []; // 设置新密码
 let signupNoSession = false; // 测试用：模拟开启邮箱验证（注册不直接返回 session）
+let loginAccount = { uid: UID, email: 'author@test.com' }; // 测试用：password 登录返回的账户（切换账户验证资料不串）
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -83,7 +85,7 @@ await page.route(SUPA + '/**', async (route) => {
   if (url.includes('/rest/v1/rpc/claim_session')) { claimCalls.push(body); return json(200, null); }
   if (url.includes('/rest/v1/rpc/check_session')) { checkCalls.push(body); return json(200, sessionReject ? false : true); }
   if (url.includes('/auth/v1/token')) {
-    return json(200, { access_token: TOKEN, refresh_token: 'jwt-refresh-token', expires_in: 3600, user: { id: UID, email: 'author@test.com' } });
+    return json(200, { access_token: TOKEN, refresh_token: 'jwt-refresh-token', expires_in: 3600, user: { id: loginAccount.uid, email: loginAccount.email } });
   }
   // 测试用：带鉴权的写请求可强制返回 401（模拟 JWT 过期），刷新后应重试成功
   if (forceExpired && url.includes('/rest/v1/books') && method === 'POST') {
@@ -215,6 +217,19 @@ await page.route(SUPA + '/**', async (route) => {
       const rec = Object.assign({}, body);
       shelfRows = shelfRows.filter((r) => r.user_id !== rec.user_id);
       shelfRows.push(rec);
+      return json(201, []);
+    }
+  }
+  if (url.includes('/rest/v1/profiles')) {
+    if (method === 'GET') {
+      const m = url.match(/user_id=eq\.([^&]+)/);
+      const uid = m ? decodeURIComponent(m[1]) : null;
+      return json(200, profileRows.filter((r) => r.user_id === uid));
+    }
+    if (method === 'POST') {
+      const rec = Object.assign({}, body);
+      profileRows = profileRows.filter((r) => r.user_id !== rec.user_id);
+      profileRows.push(rec);
       return json(201, []);
     }
   }
@@ -504,13 +519,16 @@ t('nick modal opens', await page.$eval('#nickModal', e => getComputedStyle(e).di
 await page.fill('#nickInputModal', '测试笔名');
 await page.click('#nickSave');
 await page.waitForTimeout(400);
-t('nick changed to new name', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-nick') || '""') === '测试笔名'));
+t('nick changed to new name (UI)', await page.evaluate(() => (document.querySelector('#authBox .pc-nick') || {}).textContent.indexOf('测试笔名') >= 0));
+t('nick synced to cloud profile', profileRows.some((r) => r.user_id === UID && r.nick === '测试笔名'));
+t('nick cached per account', await page.evaluate((uid) => { var p = JSON.parse(localStorage.getItem('yg-profile-' + uid) || '{}'); return p.nick === '测试笔名'; }, UID));
 t('nick modal closed after save', await page.$eval('#nickModal', e => getComputedStyle(e).display === 'none'));
-// 头像：默认空，设置本地图片后显示
-t('avatar empty by default', await page.evaluate(() => !localStorage.getItem('yg-avatar')));
+// 头像：默认空，设置本地图片后显示 + 同步云端
+t('avatar empty by default', await page.evaluate((uid) => !JSON.parse(localStorage.getItem('yg-profile-' + uid) || '{}').avatar, UID));
 await page.setInputFiles('#avatarFile', { name: 'av.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64') });
 await page.waitForTimeout(400);
-t('avatar set to data url', await page.evaluate(() => (localStorage.getItem('yg-avatar') || '').indexOf('data:image') >= 0));
+t('avatar set to data url', await page.evaluate((uid) => (JSON.parse(localStorage.getItem('yg-profile-' + uid) || '{}').avatar || '').indexOf('data:image') >= 0, UID));
+t('avatar synced to cloud profile', profileRows.some((r) => r.user_id === UID && (r.avatar || '').indexOf('data:image') >= 0));
 t('avatar img shown in profile', !!(await page.$('#authBox .avatar img')));
 // 还原昵称（避免影响后续 author 断言），保留头像测试头像跟随
 await page.click('#pcEditName');
@@ -1051,6 +1069,54 @@ t('password update called', resetPasswordCalls.length > 0 && resetPasswordCalls[
 t('reset clears hash', await page.evaluate(() => location.hash === ''));
 t('reset modal closed', await page.$eval('#resetModal', e => getComputedStyle(e).display === 'none'));
 t('reset clears session', await page.evaluate(() => localStorage.getItem('yg-session') === null));
+
+// ---- 昵称/头像按账户绑定：跨浏览器加载 + 多账户不串味 ----
+loginAccount = { uid: UID, email: 'author@test.com' };
+await page.evaluate(() => window.openAuthor());
+await page.waitForTimeout(200);
+await page.fill('#authEmail', 'author@test.com');
+await page.fill('#authPass', 'secret123');
+await page.click('#btnLogin');
+await page.waitForTimeout(500);
+// 账户 A 设置昵称（云端已有头像，从前面测试带过来）
+await page.click('#pcEditName');
+await page.waitForTimeout(150);
+await page.fill('#nickInputModal', '跨端笔名A');
+await page.click('#nickSave');
+await page.waitForTimeout(400);
+t('account A nickname in cloud', profileRows.some((r) => r.user_id === UID && r.nick === '跨端笔名A'));
+// 模拟另一台浏览器：清空本机全部 localStorage（含 session/资料缓存），再重新登录账户 A
+// 登录后应从云端 profiles 恢复昵称/头像 —— 这是跨浏览器一致的核心路径
+await page.evaluate(() => { localStorage.clear(); });
+await page.evaluate(() => window.doLogout()); // 同时清空内存 profile，确保后续只从云端加载
+await page.waitForTimeout(250);
+await page.evaluate(() => window.openAuthor());
+await page.waitForTimeout(200);
+await page.fill('#authEmail', 'author@test.com');
+await page.fill('#authPass', 'secret123');
+await page.click('#btnLogin');
+await page.waitForTimeout(600);
+t('cross-browser nickname restored from cloud', await page.evaluate(() => { var el = document.querySelector('#authBox .pc-nick'); return !!el && el.textContent.indexOf('跨端笔名A') >= 0; }));
+t('cross-browser avatar restored from cloud', !!(await page.$('#authBox .avatar img')));
+// 切到账户 B（不同 uid）：不应显示 A 的昵称/头像，应回退到 B 的 email 前缀
+await page.evaluate(() => window.doLogout());
+await page.waitForTimeout(300);
+const B_UID = '22222222-2222-2222-2222-222222222222';
+loginAccount = { uid: B_UID, email: 'readerB@test.com' };
+await page.evaluate(() => window.openAuthor());
+await page.waitForTimeout(200);
+await page.fill('#authEmail', 'readerB@test.com');
+await page.fill('#authPass', 'secret123');
+await page.click('#btnLogin');
+await page.waitForTimeout(500);
+t('account B nickname is own email prefix (no leak)', await page.evaluate(() => { var el = document.querySelector('#authBox .pc-nick'); return !!el && el.textContent.indexOf('readerB') >= 0; }));
+t('account B has no avatar (no leak from A)', !(await page.$('#authBox .avatar img')));
+t('account B cache separate from A', await page.evaluate(function(o) {
+  var pb = JSON.parse(localStorage.getItem('yg-profile-' + o.b) || '{}');
+  var pa = JSON.parse(localStorage.getItem('yg-profile-' + o.a) || '{}');
+  return !pb.nick && pa.nick === '跨端笔名A';
+}, { b: B_UID, a: UID }));
+loginAccount = { uid: UID, email: 'author@test.com' }; // 还原
 
 console.log('errors:', errors.length ? errors : 'none');
 await browser.close();
