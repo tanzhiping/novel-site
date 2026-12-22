@@ -297,6 +297,11 @@ function go(name) {
   if (dn) dn.querySelectorAll('[data-nav]').forEach(function(a) {
     a.classList.toggle('on', a.getAttribute('data-nav') === name);
   });
+  // 桌面左侧栏高亮（书架/书城/作者中心）
+  var dside = $('#deskSide');
+  if (dside) dside.querySelectorAll('[data-side]').forEach(function(a) {
+    a.classList.toggle('on', a.getAttribute('data-side') === name);
+  });
   renderDeskUser();
   window.scrollTo(0, 0);
 }
@@ -409,6 +414,16 @@ function renderCityCats() {
   box.querySelectorAll('[data-cat]').forEach(function(btn){
     btn.onclick = function(){ cityCat = btn.getAttribute('data-cat'); renderCityCats(); renderCity(); };
   });
+  // 桌面端左侧栏分类（复用同一份分类）
+  var side = $('#deskSideCats');
+  if (side) {
+    side.innerHTML = cats.length
+      ? cats.map(function(c){ return '<a href="#city" data-cat="' + esc(c) + '" class="' + (cityCat === c ? 'on' : '') + '">' + esc(c) + '</a>'; }).join('')
+      : '';
+    side.querySelectorAll('[data-cat]').forEach(function(a){
+      a.onclick = function(){ cityCat = a.getAttribute('data-cat'); renderCityCats(); renderCity(); };
+    });
+  }
 }
 function renderCity() {
   var q = cityQuery.trim().toLowerCase();

@@ -40,12 +40,21 @@ t('desktop: only one page visible', (await d.$$eval('.page.on', e => e.length)) 
 t('desktop: nav has 3 visible items', (await d.$$eval('.desk-nav a', (els) => els.filter(e => getComputedStyle(e).display !== 'none').length)) === 3);
 t('desktop: user area present', !!(await d.$('#deskUser')));
 
-// 书城：5列 + 导航高亮
+// 书城：自适应列数 + 导航高亮 + 左侧分类栏
 await d.evaluate(() => location.hash = '#city');
 await d.waitForTimeout(300);
-t('desktop: city grid 5 columns', await d.$eval('#cityGrid', e => getComputedStyle(e).gridTemplateColumns.split(' ').length === 5));
+t('desktop: city grid auto-fill columns >=3', await d.$eval('#cityGrid', e => getComputedStyle(e).gridTemplateColumns.split(' ').length >= 3));
+t('desktop: left side nav visible', await d.$eval('#deskSide', e => getComputedStyle(e).display !== 'none'));
+t('desktop: side category chips filled', (await d.$$eval('#deskSideCats a', els => els.length)) >= 1);
 t('desktop: nav highlights city', await d.$eval('.desk-nav a[data-nav="city"]', e => e.classList.contains('on')));
 t('desktop: city stat filled', await d.$eval('#deskCityCount', e => Number(e.textContent) >= 5));
+// 自适应：更宽的视口列数不少于更窄视口
+const wide = await makePage(1680, 900);
+await wide.evaluate(() => location.hash = '#city'); await wide.waitForTimeout(250);
+const colsNarrow = await d.$eval('#cityGrid', e => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+const colsWide = await wide.$eval('#cityGrid', e => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+t('desktop: wider screen >= columns', colsWide >= colsNarrow);
+await wide.close();
 
 // 桌面搜索：输入后跳书城并过滤
 await d.fill('#deskSearch', '鲁迅');

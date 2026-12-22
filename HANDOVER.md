@@ -29,7 +29,7 @@ novel-site/
 ├── icons/                # PWA 图标（192/512/maskable/apple-touch，"兔"字渐变）
 ├── tools/smoke.mjs       # 主无头测试（141 项，mock Supabase API，手机视口，含章节级审核流程）
 ├── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
-├── tools/desk-test.mjs   # 响应式双 UI 测试（22 项，手机+桌面视口切换）
+├── tools/desk-test.mjs   # 响应式双 UI 测试（25 项，手机+桌面视口切换）
 └── tools/pwa-test.mjs    # PWA 测试（13 项，manifest/SW注册/预缓存/安装卡）
 ```
 
@@ -81,6 +81,7 @@ novel-site/
 - 章节按序排列：`chapterNo(title)` 提取"第N章"（支持中文/阿拉伯数字，如第十二章/第 12 章），`sortChapters()` 排序；作者列表、读者目录、存储数组都按序（无章节号的置后）
 - **自定义封面（本地图片）**：通用选择器 `coverPickerHtml/bindCoverPicker/compressImage`（上传本地图片→canvas 压缩成 300×420 JPEG data URL），接入创建新书(nbCover)/编辑书籍信息(biCover)/导入本地书(impCover)；封面存 data URL 字符串，兼容旧渐变数组（`cover()`/`parseCover()` 双兼容）。作者后台已取消上传入口（导入只在书架页，给自己看）。草稿覆盖线上章时列表显示"有未发布修改"徽标
 - 站名：**兔子**（改名 2026-12）；favicon 为"兔"字
+- **桌面端清新卡片式 UI（2026-12）**：桌面 `@media (min-width:900px)` 配色由番茄红改清新蓝绿（`--accent:#5b8def`、`--accent2:#38c6b4`），`body{padding-left:210px}` 给左侧栏让位；新增 `#deskSide` 左侧固定分类栏（发现:书架/书城/作者中心 + 分类浏览:复用 `renderCityCats` 生成的 tags，`data-side` 高亮在 `go()` 里同步，`data-cat` 点击复用 `cityCat` 过滤）；顶栏圆形渐变 logo、导航圆角高亮、搜索框浅底；`.desk-hero` 蓝绿浅渐变；书卡圆角无边框+立体封面(`.cover::after`)+柔和阴影+hover 上浮。**网格改自适应列数** `.grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}`——1000px→3列/1280px→4列/1600px→5列，随浏览器宽度变化（用户明确要求）。⚠️ 因此 desk-test 旧断言"5列"已改为"≥3列"+ 宽屏列数不减少。手机端样式(另一 media 块)不受影响。
 - **手机端清新卡片式 UI（2026-12）**：在 `@media (max-width:899px)` 块（放 `</style>` 前、桌面 media 之后）覆盖手机端样式，**桌面端不受影响**。配色从番茄红改清新蓝绿：`--accent:#5b8def`、浅蓝灰底 `#f6f8fc`、白卡、圆角 16px + 柔和阴影；书卡无边框圆角+渐变立体封面（`.cover::after` 渐变遮罩）；顶栏白底柔和阴影；书页/目录卡圆角阴影；空状态 `::before` 用 emoji 📚 图标。**所有图标用 CSS/字符/emoji，无图片文件**。新增 DOM：`#continueCard`（书架顶部继续阅读大卡片，由 `renderContinueCard()` 取书架里有进度的书，点整卡 `openContinue`）、`#catChips`（书城分类标签，`renderCityCats()` 从 tags 提取高频前6个 + 全部，`cityCat` 状态过滤 renderCity）。桌面端 media 里 `#continueCard/#catChips{display:none!important}` 保持桌面原样（桌面 UI 后续再定）。手机书城仍 3 列（desk-test 断言）。
 - **响应式双 UI（2026-12）**：同一套 DOM，用 `@media (min-width:900px)` 切换布局。手机端：移动式（顶部 simple bar + 3列网格 + 底部功能卡）；桌面端：高端布局——顶部 sticky 导航（logo/书架·书城·作者中心/搜索/用户区 `renderDeskUser()`）、hero 渐变横幅+统计、书网格 5 列+卡片 hover、书页两栏、阅读器正文居中(max820)+右侧 380 抽屉面板（阅读时隐藏顶部导航、面板打开正文左移让位）、作者后台两栏。新增元素：`#deskHeader/.desk-nav/#deskSearch/#deskUser`、`.desk-hero`、`.mob-only`、`.desk-crumb`。**坑**：桌面端给 `.page` 设 `display:grid` 会覆盖 `.page{display:none}` 导致所有页同时显示——必须写成 `#p-author.on{display:grid}`。测试 `tools/desk-test.mjs` 覆盖两套视口
 - **自动版本号**：`tools/version.mjs` 按内容 hash 给资源打 `?v=`（改了才变，破缓存），构建号写进 `#buildVer` 但 **CSS 隐藏不显示**（`display:none`，文本保留在 DOM 供自动版本检测比对），不用手动清浏览器缓存。**构建号摘要必须包含 index.html 自身**（计算时先把 buildVer 行归一化避免循环 hash），否则只改 index.html 的 CSS/脚本时构建号不变 → 自动版本检测误判无新版 → 用户看不到改动（踩过这个坑）
