@@ -34,6 +34,9 @@ drop policy if exists "users delete own comments" on public.comments;
 create policy "users delete own comments" on public.comments for delete
   using (auth.uid() = user_id);
 
+-- 兼容已存在的表：补充 likes 列（幂等）
+alter table public.comments add column if not exists likes int not null default 0;
+
 grant select on public.comments to anon, authenticated;
 grant insert, delete on public.comments to authenticated;
 
