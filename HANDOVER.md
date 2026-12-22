@@ -27,7 +27,7 @@ novel-site/
 ├── supabase/features.sql # 点赞(每人一次可取消)+评论审核+通知（在 admin.sql/comments.sql 之后执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（206 项，mock Supabase API，手机视口，含章节级审核+三级评论）
+├── tools/smoke.mjs       # 主无头测试（209 项，mock Supabase API，手机视口，含章节级审核+三级评论）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
@@ -90,6 +90,7 @@ novel-site/
 - **点赞/评论审核/通知（2026-12）**：①**点赞**——`supabase/features.sql` 建 `comment_likes`(comment_id+user_id 联合主键) + RPC `toggle_comment_like(p_id)` 返回 `{liked,likes}`（已赞则删+likes-1，未赞则插+likes+1）；前端 `myLikes` 集合(`loadMyLikes`)、点赞按钮高亮、点两次可取消，`refreshLikeButtons()` 轻量更新 DOM 避免重渲染循环。②**评论审核**——comments 加 `approved`(默认 false，历史评论已迁 true)，RLS 读策略改为「已通过/自己/管理员」，RPC `set_comment_approved`/`admin_delete_comment`；新评论默认待审核，作者可见自己待审核的(带"待审核"标记)，读者只看已通过；管理后台新增第三个 tab「评论管理」(`adminFilter==='comments'` 走 `renderAdminComments`，列出全部评论可审核/下架/删除)。③**通知**——`notifications` 表 + RLS(用户读自己的)，RPC `notify_new_comment`(新评论通知作者)、`_notify_book_owner`；`set_chapter_approved`/`set_book_all_chapters` 在 features.sql 里覆盖(加上下架通知)；前端顶栏铃铛(手机+桌面 `#bellBtn`/`#bellBtnDesk`)+未读角标、通知弹层 `#notifyBox`、全部已读、点通知跳转 link；`loadNotifications()` 在 boot/login/signup 调用，logout 清零角标。④**创建书弹窗**——作者后台只留 `#toggleNewBook` 按钮，点开全局弹窗 `#nbModal`（表单 `#newBookForm` 由 `initNewBookForm()` 幂等初始化，每次打开重置），替代原内联折叠；makeBook 成功后关闭弹窗。⚠️ 测试里未登录时 `#makeBook` 不存在(表单在弹窗且只在登录后初始化)，断言用 `#toggleNewBook`；弹窗用 `#nbModal` 的 display 判断开关。
 - **用户资料卡/头像/昵称（2026-12）**：导航入口「作者」统一改名「用户」(用户中心)。资料卡 `#authBox` class 从 `tokenbox` 改 `profile-card`，未登录=圆形头像+欢迎文案+登录/注册；已登录=可点击头像(📷角标)+昵称+邮箱+退出，昵称旁 ✎ 编辑图标 `#pcEditName` → 弹窗 `#nickModal` 改昵称(替代原内联 `#nickInput`/`#saveNick`)。**头像**：`myAvatar()` 从 localStorage `yg-avatar` 读 data URL，`#avatarFile` 选图→`compressAvatar()` 正方形压缩(160px)→存本地→刷新各处；默认头像为空(空心圆，不显示首字)。辅助 `avatarHtml(size,cls)`/`myAvatarTag(name,opt)`——仅当 name===displayName() 才附我的头像(公版书作者不显示)。**头像跟随名字展示**：书卡作者、书页 meta、评论头像(自己的评论)、桌面用户区、功能卡作者、管理后台书列表都用 `myAvatarTag`/`avatarHtml`。**改名同步书籍作者名**：`saveNickName()` 改昵称后遍历 USER_BOOKS 中 owner_id=我 且 author=旧名 的书，PATCH `/books?id=eq.X&owner_id=eq.UID` 更新 author + 本地内存同步 + `sbLoadBooks()`（RLS 只允许改自己的书）。⚠️ 空头像时 `avatarHtml` 生成 `.avatar-empty` 空心圆；data URL 存 localStorage 有体积限制，头像压到 160px JPEG 0.8。
 - **书城精简/通知改造（2026-12）**：①**书城去分类标签**：删除 `#catChips`（手机）和桌面侧栏分类浏览（`renderCityCats` 整个删除），`renderCity()` 移除 cityCat 过滤、只显示 USER_BOOKS。②**搜索按钮**：书城搜索框旁 `#searchClear` 文案从"清除"改"搜索"，点击执行搜索（输入仍实时过滤）。③**通知改造**：打开通知弹窗 `openNotify()` 即调 RPC `mark_all_notifications_read` 把新通知全标已读(记录 read_at)、角标清零、删除"全部已读"按钮；已读通知折叠在 `#ntFoldHead`（默认收起，可点展开，`notifyReadExpanded` 控制）；已读通知显示"X 天后删除"倒计时(read_at+30天)；`loadNotifications()` 每次先调 `cleanup_old_notifications` 清理 30 天前已读。④**点赞通知**：`toggle_comment_like` RPC 点赞时给评论作者插 `comment_like` 类型通知(不通知自己)。⑤**段评审核带原文**：管理后台评论管理里段评项取 `book.chapters[].body.split('\n')[para]` 显示"原文：…"(`.cmt-original`)。数据库改动在 `supabase/features.sql`（notifications 加 read_at、mark_notification_read/mark_all_notifications_read/cleanup_old_notifications RPC、点赞通知）。⚠️ 审核类通知(chapter_on/book_on/off)仍不跳转书籍。
+- **章节驳回（2026-12）**：管理后台待审核章节在「通过」旁新增「驳回」按钮（`data-reject`），审阅弹层也加 `#revReject`；点驳回弹 `prompt` 填理由（可空）→ RPC `reject_chapter(p_book,p_ch,p_reason)` 设 `approved=false, rejected=true, reject_reason`，通知作者 `chapter_reject`「审核未通过」(不跳转书籍)。`set_chapter_approved` 通过时用 `(chs -> i) - 'rejected' - 'reject_reason'` 清除驳回标记（⚠️ 必须给 `chs -> i` 加括号，否则 `-` 优先级高于 `->` 报 22P02）。徽标 `.adm-badge.reject`（红色"已驳回"）+ 理由显示，管理后台/审阅弹层/作者后台章节列表三处同步。作者改内容重新发布时 entry 新建不含 rejected → 自动清除驳回标记重新待审核。⚠️ `bookHasPending` 用 `approved===false`，驳回章仍计入待审核数。
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
 ## 常见坑（都踩过）
@@ -129,7 +130,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：206 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：209 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

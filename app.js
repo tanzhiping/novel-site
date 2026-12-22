@@ -1179,15 +1179,21 @@ function renderAdmin() {
       '<div class="adm-book-body" data-body="' + esc(b.id) + '" style="display:' + (open ? 'block' : 'none') + '">';
     chs.forEach(function(c) {
       var badge = c.approved === false
-        ? '<span class="adm-badge off">待审核</span>'
+        ? (c.rejected
+            ? '<span class="adm-badge reject">已驳回</span>'
+            : '<span class="adm-badge off">待审核</span>')
         : '<span class="adm-badge on">已上架</span>';
       var act = c.approved === false
-        ? '<button class="btn adm-btn" data-on="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">通过</button>'
+        ? '<button class="btn adm-btn" data-on="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">通过</button>' +
+          '<button class="btn ghost danger adm-btn" data-reject="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">驳回</button>'
         : '<button class="btn ghost adm-btn" data-off="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">下架</button>';
+      var reason = (c.approved === false && c.rejected && c.reject_reason)
+        ? '<div class="sub" style="color:#c0392b;margin-top:3px">驳回理由：' + esc(c.reject_reason) + '</div>' : '';
       html += '<div class="adm-row" style="display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:10px 12px">' +
         '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:13px">' + esc(c.title) + '</b>' + badge + '</div>' +
-        '<div class="sub">' + val(c.words, (c.body || '').length) + ' 字</div></div>' +
-        '<button class="btn ghost adm-review" data-review="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">审阅</button>' + act + '</div>';
+        '<div class="sub">' + val(c.words, (c.body || '').length) + ' 字</div>' + reason + '</div>' +
+        '<button class="btn ghost adm-review" data-review="' + esc(b.id) + '|' + esc(c.id) + '" style="flex:none;padding:7px 12px">审阅</button>' +
+        '<div style="display:flex;gap:6px">' + act + '</div></div>';
     });
     html += '</div></div>';
   });
@@ -1212,7 +1218,7 @@ function splitKey(s) { var i = String(s).indexOf('|'); return [s.slice(0, i), s.
 var notifyReadExpanded = false; // 已读通知分组是否展开（默认折叠）
 function notifyItemHtml(n) {
   var time = n.created_at ? new Date(n.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
-  var noJump = /^(chapter_on|book_on|chapter_off|book_off)$/.test(n.type || '');
+  var noJump = /^(chapter_on|book_on|chapter_off|book_off|chapter_reject)$/.test(n.type || '');
   var link = noJump ? '' : (n.link || '');
   // 已读通知的 30 天删除倒计时
   var countdown = '';
@@ -1411,6 +1417,7 @@ var reviewCtx = { list: [], idx: 0 };
 function bindAdminReview(box) {
   box.querySelectorAll('[data-on]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-on')); reviewChapter(p[0], p[1], true); }; });
   box.querySelectorAll('[data-off]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-off')); reviewChapter(p[0], p[1], false); }; });
+  box.querySelectorAll('[data-reject]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-reject')); rejectChapter(p[0], p[1]); }; });
   box.querySelectorAll('[data-review]').forEach(function(btn){ btn.onclick = function(){ var p = splitKey(btn.getAttribute('data-review')); openReview(p[0], p[1]); }; });
 }
 // 收集所有用户书章节作为审阅序列（按书分组顺序 + 章节序号），方便上下翻章
@@ -1442,12 +1449,13 @@ function renderReview() {
   $('#revBody').textContent = c.body || '';
   $('#revBody').style.fontSize = val(state.font, 17) + 'px';
   var badge = $('#revBadge');
-  badge.textContent = approved ? '已上架' : '待审核';
-  badge.className = 'adm-badge ' + (approved ? 'on' : 'off');
-  var on = $('#revApprove'), off = $('#revTakeDown');
+  badge.textContent = approved ? '已上架' : (c.rejected ? '已驳回' : '待审核');
+  badge.className = 'adm-badge ' + (approved ? 'on' : (c.rejected ? 'reject' : 'off'));
+  var on = $('#revApprove'), off = $('#revTakeDown'), rj = $('#revReject');
   on.textContent = '通过上架';
   on.style.display = approved ? 'none' : ''; // 已上架章节不再显示"重新通过"（无实质作用）
   off.style.display = approved ? '' : 'none';
+  if (rj) rj.style.display = approved ? 'none' : '';
   $('#revPrev').disabled = reviewCtx.idx <= 0;
   $('#revNext').disabled = reviewCtx.idx >= reviewCtx.list.length - 1;
   $('#reviewBox').scrollTop = 0;
@@ -1466,6 +1474,23 @@ async function reviewChapter(bookId, chId, approved) {
     await sbLoadBooks();
     renderAdmin(); renderCity(); renderShelf();
     alert('《' + name + '》已' + (approved ? '上架' : '下架') + '。');
+  } catch(e) { alert('操作失败：' + e.message); }
+}
+// 驳回章节（审核不通过）：可填理由，作者会收到通知
+async function rejectChapter(bookId, chId) {
+  var b = bookById(bookId);
+  var c = b && (b.chapters || []).find(function(x){ return x.id === chId; });
+  var name = c ? c.title : '这一章';
+  var reason = (window.prompt('驳回《' + name + '》的理由（可留空，将提示作者修改后重新提交）：', '') || '').trim();
+  try {
+    await supaFetch('/rest/v1/rpc/reject_chapter', {
+      method: 'POST', auth: true,
+      body: JSON.stringify({ p_book: bookId, p_ch: chId, p_reason: reason })
+    });
+    await sbLoadBooks();
+    renderAdmin();
+    if ($('#reviewBox') && $('#reviewBox').style.display !== 'none') renderReview(); // 审阅弹层若开着则刷新状态
+    alert('《' + name + '》已驳回，作者会收到审核未通过通知。');
   } catch(e) { alert('操作失败：' + e.message); }
 }
 // 审阅弹层里的审核操作：调 RPC 后刷新列表 + 弹层状态
@@ -1496,6 +1521,9 @@ async function reviewCurrent(approved) {
   var next = $('#revNext'); if (next) next.onclick = function(){ if (reviewCtx.idx < reviewCtx.list.length - 1) { reviewCtx.idx++; renderReview(); } };
   var on = $('#revApprove'); if (on) on.onclick = function(){ reviewCurrent(true); };
   var off = $('#revTakeDown'); if (off) off.onclick = function(){ reviewCurrent(false); };
+  var rj = $('#revReject'); if (rj) rj.onclick = function(){
+    var x = reviewCtx.list[reviewCtx.idx]; if (x) rejectChapter(x.book, x.ch);
+  };
   var fs = $('#revFontUp'), fd = $('#revFontDown');
   if (fs) fs.onclick = function(){ state.font = Math.min(26, val(state.font,17)+1); $('#revBody').style.fontSize = state.font+'px'; };
   if (fd) fd.onclick = function(){ state.font = Math.max(14, val(state.font,17)-1); $('#revBody').style.fontSize = state.font+'px'; };
@@ -2098,7 +2126,7 @@ function renderAuthorChapters() {
   var list = sortChapters(
     (aBook.chapters || []).map(function(c){
       var hasDraft = !!ds[c.id];
-      return { id: c.id, title: hasDraft ? ds[c.id].title : c.title, words: hasDraft ? (ds[c.id].body || '').length : c.words, mine: true, draft: false, hasDraft: hasDraft, approved: c.approved !== false };
+      return { id: c.id, title: hasDraft ? ds[c.id].title : c.title, words: hasDraft ? (ds[c.id].body || '').length : c.words, mine: true, draft: false, hasDraft: hasDraft, approved: c.approved !== false, rejected: !!c.rejected, reject_reason: c.reject_reason || '' };
     })
     // 独立草稿（id 不在线上章节里）
     .concat(Object.keys(ds).filter(function(id){ return !onlineIds[id]; }).map(function(id){ var d = ds[id]; return { id: id, title: d.title, words: (d.body || '').length, mine: true, draft: true }; }))
@@ -2111,9 +2139,11 @@ function renderAuthorChapters() {
     list.map(function(c) {
       var badge = c.draft ? '' : (c.approved
         ? '<span class="adm-badge on">已上架</span>'
-        : '<span class="adm-badge off">待审核</span>');
+        : (c.rejected ? '<span class="adm-badge reject">已驳回</span>' : '<span class="adm-badge off">待审核</span>'));
+      var reason = (!c.draft && c.rejected && c.reject_reason)
+        ? '<div class="sub" style="color:#c0392b;margin-top:3px">驳回理由：' + esc(c.reject_reason) + '</div>' : '';
       return '<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:8px">' +
-        '<div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>' + esc(c.title) + '</b>' + badge + (c.draft ? '<span class="draft-tag">草稿</span>' : '') + (c.hasDraft ? '<span class="draft-tag">有未发布修改</span>' : '') + '</div><div class="sub">' + c.words + ' 字</div></div>' +
+        '<div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>' + esc(c.title) + '</b>' + badge + (c.draft ? '<span class="draft-tag">草稿</span>' : '') + (c.hasDraft ? '<span class="draft-tag">有未发布修改</span>' : '') + '</div><div class="sub">' + c.words + ' 字</div>' + reason + '</div>' +
         '<div style="display:flex;gap:6px">' +
           '<button class="btn ghost" style="flex:none;padding:7px 12px" data-edit="' + esc(c.id) + '">改</button>' +
           (!c.draft ? '<button class="btn ghost" style="flex:none;padding:7px 12px" data-read="' + esc(c.id) + '">看</button>' : '') +

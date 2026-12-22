@@ -167,6 +167,10 @@ begin
     if chs->i->>'id' = p_ch then
       ctitle := chs->i->>'title';
       chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(p_approved));
+      -- 通过时清除驳回标记/理由
+      if p_approved then
+        chs := jsonb_set(chs, ARRAY[i::text], (chs -> i) - 'rejected' - 'reject_reason');
+      end if;
       update public.books set chapters = chs, updated_at = now() where id = p_book;
       if p_approved then
         perform public._notify_book_owner(p_book, 'chapter_on', '章节上架', '《' || coalesce(ctitle,'章节') || '》已通过审核上架', '#reader/' || p_book || '/' || p_ch, true);
@@ -179,6 +183,32 @@ begin
   raise exception '章节不存在';
 end $$;
 grant execute on function public.set_chapter_approved(text, text, boolean) to authenticated;
+
+-- 驳回章节（审核不通过）：approved=false + rejected=true + 理由，并通知作者
+create or replace function public.reject_chapter(p_book text, p_ch text, p_reason text default '')
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  chs jsonb; i int; ctitle text;
+begin
+  if not public.is_admin() then raise exception '只有管理员可以驳回章节'; end if;
+  select chapters into chs from public.books where id = p_book;
+  if chs is null then raise exception '书不存在'; end if;
+  for i in 0..jsonb_array_length(chs) - 1 loop
+    if chs->i->>'id' = p_ch then
+      ctitle := chs->i->>'title';
+      chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(false));
+      chs := jsonb_set(chs, ARRAY[i::text, 'rejected'], to_jsonb(true));
+      chs := jsonb_set(chs, ARRAY[i::text, 'reject_reason'], to_jsonb(coalesce(p_reason, '')));
+      update public.books set chapters = chs, updated_at = now() where id = p_book;
+      perform public._notify_book_owner(p_book, 'chapter_reject', '审核未通过',
+        '《' || coalesce(ctitle,'章节') || '》审核未通过' || (case when coalesce(p_reason,'') <> '' then '：' || p_reason else '，请修改后重新提交' end),
+        '#book/' || p_book, true);
+      return;
+    end if;
+  end loop;
+  raise exception '章节不存在';
+end $$;
+grant execute on function public.reject_chapter(text, text, text) to authenticated;
 
 -- 覆盖整本上下架 RPC：加入通知
 create or replace function public.set_book_all_chapters(p_book text, p_approved boolean)

@@ -85,7 +85,22 @@ await page.route(SUPA + '/**', async (route) => {
     if (row) {
       let chs = typeof row.chapters === 'string' ? JSON.parse(row.chapters) : (row.chapters || []);
       const c = chs.find((x) => x.id === body.p_ch);
-      if (c) c.approved = body.p_approved;
+      if (c) {
+        c.approved = body.p_approved;
+        if (body.p_approved) { delete c.rejected; delete c.reject_reason; }
+      }
+      row.chapters = chs;
+    }
+    return json(200, null);
+  }
+  // 模拟驳回章节 RPC reject_chapter
+  if (url.includes('/rest/v1/rpc/reject_chapter')) {
+    reviewCalls.push({ book: body.p_book, ch: body.p_ch, rejected: true, reason: body.p_reason });
+    const row = rows.find((r) => r.id === body.p_book);
+    if (row) {
+      let chs = typeof row.chapters === 'string' ? JSON.parse(row.chapters) : (row.chapters || []);
+      const c = chs.find((x) => x.id === body.p_ch);
+      if (c) { c.approved = false; c.rejected = true; c.reject_reason = body.p_reason || ''; }
       row.chapters = chs;
     }
     return json(200, null);
@@ -796,6 +811,12 @@ await page.waitForTimeout(700);
 t('chapter review RPC called to approve', reviewCalls.some(c => c.ch === firstChId && c.approved === true));
 t('admin pending count now 1', (await page.textContent('#adminPendingCount')).trim() === '1');
 t('approved chapter shows 已上架 badge', (await page.textContent('#adminList')).includes('已上架'));
+// 驳回：待审核章节有"驳回"按钮，点后标记已驳回并调 RPC
+t('pending chapter has reject button', !!(await page.$('#adminList [data-reject]')));
+await page.click('#adminList [data-reject]');
+await page.waitForTimeout(700);
+t('reject chapter RPC called', reviewCalls.some(c => c.rejected === true));
+t('rejected badge shown', (await page.textContent('#adminList')).includes('已驳回'));
 // 只上架1章，书城即可见
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);

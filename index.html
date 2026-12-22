@@ -133,8 +133,10 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
 .adm-badge { font-size: 11px; border-radius: 4px; padding: 2px 7px; font-weight: 600; white-space: nowrap; }
 .adm-badge.on { color: #1a7f37; background: #e6f4ea; }
 .adm-badge.off { color: #b35900; background: #fff3e0; }
+.adm-badge.reject { color: #c0392b; background: #fdecea; }
 body.dark .adm-badge.on { color: #7ee2a0; background: #1b3a25; }
 body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
+body.dark .adm-badge.reject { color: #ff9a8f; background: #3d1f1c; }
 /* 管理后台筛选栏 */
 .adm-filter { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
 .adm-tabs { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; flex: none; }
@@ -593,6 +595,7 @@ body.hide-para .para-bubble { display: none !important; }
   <div id="revBody" class="rev-body"></div>
   <div class="rev-foot">
     <button class="btn ghost" id="revPrev">‹ 上一章</button>
+    <button class="btn ghost danger" id="revReject">驳回</button>
     <button class="btn ghost danger" id="revTakeDown">下架</button>
     <button class="btn" id="revApprove">通过上架</button>
     <button class="btn ghost" id="revNext">下一章 ›</button>
@@ -651,12 +654,12 @@ body.hide-para .para-bubble { display: none !important; }
   <div class="nb-head"><b>通知</b><button class="btn ghost" id="notifyClose" style="padding:6px 12px">关闭</button></div>
   <div class="notify-list" id="notifyList"></div>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.2032-34d9d09a</div>
+<div class="buildver" id="buildVer">版本 20261222.2152-d5deba91</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=4579d80a30"></script>
-<script src="app.js?v=10535d4374"></script>
+<script src="app.js?v=5c2f7b5da0"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
