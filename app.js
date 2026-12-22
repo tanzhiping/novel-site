@@ -1495,9 +1495,8 @@ async function saveChapter(draft) {
   var btn = $('#chPublish'); btn.disabled = true; btn.textContent = '发布中…';
   var chapters = JSON.parse(JSON.stringify(aBook.chapters || []));
   var i = chapters.findIndex(function(c){ return c.id === id; });
-  // 新章待审核；编辑已有章节保留其审核状态（管理员可随时下架）
-  var prevApproved = i >= 0 ? (chapters[i].approved !== false) : false;
-  var entry = { id: id, title: title, body: body, words: body.length, draft: false, approved: prevApproved };
+  // 每次发布/修改内容都重新进入待审核（含编辑已上架章节）——需管理员重新审核后才对读者可见
+  var entry = { id: id, title: title, body: body, words: body.length, draft: false, approved: false };
   if (i >= 0) chapters[i] = entry; else chapters.push(entry);
   chapters = sortChapters(chapters); // 按章节序号存储，阅读器翻章顺序也一致
   try {
@@ -1508,7 +1507,7 @@ async function saveChapter(draft) {
     if (drafts[aBook.id]) { delete drafts[aBook.id][id]; store.put('drafts', drafts); }
     await sbLoadBooks();
     aBook = bookById(aBook.id); // 刷新内存引用，确保列表显示最新内容
-    alert(editingPublished ? '章节已更新（已上架的保持上架）。' : '章节已提交，待管理员审核通过后读者可见。');
+    alert(editingPublished ? '章节已更新并重新提交审核，通过后读者可见。' : '章节已提交，待管理员审核通过后读者可见。');
     $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); renderShelf(); renderCity();
   } catch(e) {
     btn.disabled = false; btn.textContent = '发布';

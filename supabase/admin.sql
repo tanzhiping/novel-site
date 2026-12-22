@@ -101,8 +101,9 @@ begin
 end $$;
 grant execute on function public.set_chapter_approved(text, text, boolean) to authenticated;
 
--- ============ 7) 触发器：只有管理员能改审核状态（书级 approved + 每章 approved）============
--- 作者改内容/发新章时：不能把任何章节的 approved 改成 true（新章强制 false，旧章保持原值）。
+-- ============ 7) 触发器：只有管理员能上架（书级 approved + 每章 approved）============
+-- 作者改内容/发新章时：不能把任何章节的 approved 改成 true（禁止自上架）；
+-- 但允许把已上架章改成 false（内容修改后自动重新审核）。新章强制 false。
 create or replace function public.guard_book_approved() returns trigger
   language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -136,10 +137,12 @@ begin
           end if;
         end loop;
       end if;
-      -- 老章恢复原 approved；新章（含编辑新加的）设为 false 待审核
+      -- 老章：非管理员只能把 approved 由 true 改成 false（内容修改后重新审核/下架），
+      --       不能由 false 改成 true（禁止作者自己给自己上架）。结果 = 原值 AND 提交值。
       if found then
-        chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(oldap));
+        chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(oldap AND coalesce((chs->i->>'approved')::boolean, false)));
       else
+        -- 新章（含作者新加的）强制 false 待审核
         chs := jsonb_set(chs, ARRAY[i::text, 'approved'], to_jsonb(false));
       end if;
     end loop;

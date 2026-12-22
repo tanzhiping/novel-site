@@ -381,6 +381,12 @@ const readBtns = await page.$$eval('[data-read]', els => els.length);
 t('published chapters have edit+read buttons', editBtns === 3 && readBtns === 3);
 // 点第 1 章的"改"（第一个 data-edit 对应按序的第 1 章）
 const firstEditId = await page.$eval('[data-edit]', el => el.getAttribute('data-edit'));
+// 先把这一章模拟为"已上架"，验证编辑后会被打回待审核（重新审核）
+const preEdit = rows.find((r) => r.id === created.id);
+let preChs = typeof preEdit.chapters === 'string' ? JSON.parse(preEdit.chapters) : preEdit.chapters;
+preChs.find((c) => c.id === firstEditId).approved = true;
+preEdit.chapters = preChs;
+await page.evaluate(() => sbLoadBooks());
 await page.click('[data-edit]');
 await page.waitForTimeout(250);
 t('edit published chapter heading', (await page.textContent('#editor h2')).includes('编辑已发布章节'));
@@ -394,7 +400,8 @@ const afterEdit = rows.find((r) => r.id === created.id);
 const afterChs = typeof afterEdit.chapters === 'string' ? JSON.parse(afterEdit.chapters) : afterEdit.chapters;
 t('edited chapter content updated', afterChs.some((c) => c.id === firstEditId && c.body === '第一章正文（已修改）。'));
 t('edited chapter count unchanged (no duplicate)', afterChs.length === 3);
-t('edited chapter still published', afterChs.find((c) => c.id === firstEditId).draft === false);
+t('edited chapter still published (draft=false)', afterChs.find((c) => c.id === firstEditId).draft === false);
+t('edited published chapter reset to pending', afterChs.find((c) => c.id === firstEditId).approved === false);
 
 // ---- 保存与发布分离：已发布章先存草稿，线上不变 ----
 await page.click('[data-edit]');
