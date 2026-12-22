@@ -1277,21 +1277,34 @@ function closeNotify() { $('#notifyMask').style.display = 'none'; $('#notifyBox'
   };
 })();
 
-// ---- 评论管理：列出全部评论，审核通过/下架/删除 ----
+// ---- 评论管理：分待审核/已审核，审核通过/下架/删除 ----
+var cmtFilter = 'pending'; // 评论管理默认显示待审核
 async function renderAdminComments(box) {
   box.innerHTML = '<p class="sub">加载评论…</p>';
   var pendingTip = $('#adminHint'); if (pendingTip) pendingTip.textContent = '评论管理：新评论默认待审核，通过后读者可见；可下架或删除任意评论。';
   try {
     var rows = await supaFetch('/rest/v1/comments?select=*&order=created_at.desc', { auth: true });
     var q = adminQuery.trim().toLowerCase();
+    var pendingCnt = (rows || []).filter(function(r){ return r.approved === false; }).length;
+    var approvedCnt = (rows || []).length - pendingCnt;
+    var pc = $('#adminPendingCount'); if (pc) pc.textContent = pendingCnt;
+    // 二级 tab：待审核 / 已审核
+    var tabsHtml = '<div class="adm-tabs cmt-tabs" style="margin:4px 0 10px">' +
+      '<button class="adm-tab' + (cmtFilter === 'pending' ? ' on' : '') + '" data-cmt-filter="pending">待审核 (' + pendingCnt + ')</button>' +
+      '<button class="adm-tab' + (cmtFilter === 'approved' ? ' on' : '') + '" data-cmt-filter="approved">已审核 (' + approvedCnt + ')</button></div>';
     var list = (rows || []).filter(function(r){
+      if (cmtFilter === 'pending' && r.approved !== false) return false;
+      if (cmtFilter === 'approved' && r.approved === false) return false;
       if (!q) return true;
       var b = bookById(r.book_id);
       var hay = [r.content, r.user_name, b ? b.title : '', r.book_id].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
     });
-    var pc = $('#adminPendingCount'); if (pc) pc.textContent = (rows || []).filter(function(r){ return r.approved === false; }).length;
-    if (!list.length) { box.innerHTML = '<p class="sub">' + (q ? '没有匹配的评论。' : '还没有评论。') + '</p>'; return; }
+    if (!list.length) {
+      box.innerHTML = tabsHtml + '<p class="sub">' + (q ? '没有匹配的评论。' : (cmtFilter === 'pending' ? '没有待审核的评论，全部已审核。' : '还没有已审核的评论。')) + '</p>';
+      bindCmtTabs(box);
+      return;
+    }
     var html = '';
     list.forEach(function(r) {
       var b = bookById(r.book_id);
@@ -1310,7 +1323,8 @@ async function renderAdminComments(box) {
         '<div style="display:flex;gap:6px;margin-top:8px">' + act +
         '<button class="btn ghost danger" data-cmt-del="' + esc(r.id) + '" style="flex:none;padding:6px 10px">删除</button></div></div>';
     });
-    box.innerHTML = html;
+    box.innerHTML = tabsHtml + html;
+    bindCmtTabs(box);
     box.querySelectorAll('[data-cmt-on]').forEach(function(btn){ btn.onclick = function(){ adminReviewComment(btn.getAttribute('data-cmt-on'), true); }; });
     box.querySelectorAll('[data-cmt-off]').forEach(function(btn){ btn.onclick = function(){ adminReviewComment(btn.getAttribute('data-cmt-off'), false); }; });
     box.querySelectorAll('[data-cmt-del]').forEach(function(btn){ btn.onclick = function(){ adminDeleteComment(btn.getAttribute('data-cmt-del')); }; });
@@ -1329,6 +1343,11 @@ async function adminDeleteComment(id) {
     await supaFetch('/rest/v1/rpc/admin_delete_comment', { method:'POST', auth:true, body: JSON.stringify({ p_id: id }) });
     renderAdminComments($('#adminList'));
   } catch(e) { alert('操作失败：' + e.message); }
+}
+function bindCmtTabs(box) {
+  box.querySelectorAll('[data-cmt-filter]').forEach(function(t){
+    t.onclick = function(){ cmtFilter = t.getAttribute('data-cmt-filter'); renderAdminComments(box); };
+  });
 }
 
 // 整本下架：把该书所有章节设为已下架（读者不可见），管理员专用

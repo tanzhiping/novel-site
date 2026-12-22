@@ -27,7 +27,7 @@ novel-site/
 ├── supabase/features.sql # 点赞(每人一次可取消)+评论审核+通知（在 admin.sql/comments.sql 之后执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（187 项，mock Supabase API，手机视口，含章节级审核+三级评论）
+├── tools/smoke.mjs       # 主无头测试（191 项，mock Supabase API，手机视口，含章节级审核+三级评论）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
@@ -127,7 +127,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：187 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：191 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

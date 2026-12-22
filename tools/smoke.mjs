@@ -771,11 +771,21 @@ t('comments tab active', await page.$eval('.adm-tab[data-filter="comments"]', e 
 t('comment management lists comments', (await page.textContent('#adminList')).includes('这是一条书评。'));
 t('comment has approve button', !!(await page.$('#adminList [data-cmt-on]')));
 t('comment has delete button', !!(await page.$('#adminList [data-cmt-del]')));
+// 评论管理分待审核/已审核
+t('cmt has two filter tabs', (await page.$$eval('#adminList [data-cmt-filter]', (bs) => bs.length)) === 2);
+t('cmt default tab pending', await page.$eval('#adminList [data-cmt-filter="pending"]', e => e.classList.contains('on')));
 // 审核通过一条评论
 await page.click('#adminList [data-cmt-on]');
 await page.waitForTimeout(400);
 t('comment approve RPC called', commentReviewCalls.some(c => c.approved === true));
-// 删除一条评论
+// 切到"已审核"能看到刚通过的评论（有下架按钮）
+await page.click('#adminList [data-cmt-filter="approved"]');
+await page.waitForTimeout(300);
+t('cmt approved tab active', await page.$eval('#adminList [data-cmt-filter="approved"]', e => e.classList.contains('on')));
+t('approved comment shows in approved tab', !!(await page.$('#adminList [data-cmt-off]')));
+// 切回待审核再删除一条
+await page.click('#adminList [data-cmt-filter="pending"]');
+await page.waitForTimeout(300);
 await page.click('#adminList [data-cmt-del]');
 await page.waitForTimeout(400);
 t('comment delete RPC called', commentReviewCalls.some(c => c.approved === 'delete'));
