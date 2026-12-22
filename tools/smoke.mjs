@@ -159,6 +159,10 @@ t('panel main view shown', await page.$eval('#rpMain', e => getComputedStyle(e).
 t('panel toc collapsed by default', await page.$eval('#rpToc', e => getComputedStyle(e).display === 'none'));
 t('panel toc has chapters', (await page.$$eval('#rpToc a', (a) => a.length)) >= 4);
 t('panel shows progress', (await page.textContent('#rpProgressText')).includes('/'));
+// 极简工具卡：旧头部三按钮已移除、目录图标位于上一章左侧、按钮纯图标无文字
+t('panel head buttons removed', await page.evaluate(() => !document.querySelector('#rpBack, #rpClose, #rpClose2, #rpBookTitle')));
+t('toc icon placed left of prev chapter', await page.$eval('#rpMain .rp-row button:first-child', e => e.id === 'rpTocToggle'));
+t('tool buttons are icon-only', await page.$$eval('#rpMain .rp-row button', els => els.every(e => !/[\u4e00-\u9fff]/.test(e.textContent))));
 // 展开目录
 await page.click('#rpTocToggle');
 await page.waitForTimeout(150);

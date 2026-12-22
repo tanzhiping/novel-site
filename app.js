@@ -469,7 +469,6 @@ function updateReaderChrome() {
   var pct = Math.round((idx + 1) / total * 100);
   $('#prog').style.width = pct + '%';
   var rt = $('#readerTitle'); if (rt) rt.textContent = state.book.title;
-  var rpt = $('#rpBookTitle'); if (rpt) rpt.textContent = state.book.title;
   var rpp = $('#rpProgressText'); if (rpp) rpp.textContent = (idx + 1) + ' / ' + total + ' 章 · ' + pct + '%';
   // 顶部常驻章节条：当前第几章 + 章节名
   var cb = $('#chapterBarText');
@@ -643,7 +642,6 @@ function renderToc() {
   box.querySelectorAll('[data-ch]').forEach(function(a) {
     a.onclick = function(e) { e.preventDefault(); closePanel(); var id = a.getAttribute('data-ch'); if (id !== state.ch.id) switchChapter(0, id); };
   });
-  var cnt = $('#rpTocCount'); if (cnt) cnt.textContent = '共 ' + state.book.chapters.length + ' 章';
 }
 function panelShowMain() {
   var m = $('#rpMain'), s = $('#rpSettingsView');
@@ -665,36 +663,31 @@ function syncSettingLabels() {
 function openPanel() {
   $('#reader').classList.add('panel-on');
   panelShowMain();
-  var tw = document.querySelector('.rp-toc-wrap');
-  if (tw) tw.classList.remove('open');
   var toc = $('#rpToc'); if (toc) toc.style.display = 'none';
-  var arrow = $('#rpTocArrow'); if (arrow) arrow.textContent = '▾';
+  var tt = $('#rpTocToggle'); if (tt) tt.classList.remove('on');
   syncSettingLabels();
   renderToc();
 }
 function closePanel() { $('#reader').classList.remove('panel-on'); }
 function togglePanel() { if ($('#reader').classList.contains('panel-on')) closePanel(); else openPanel(); }
 $('#panelMask').onclick = closePanel;
-$('#rpClose').onclick = closePanel;
-$('#rpBack').onclick = function() { closePanel(); location.hash = '#shelf'; };
-$('#readerBack').onclick = function() { location.hash = '#shelf'; };
+$('#readerBack').onclick = function() { closePanel(); location.hash = '#shelf'; };
 var chapterBar = $('#chapterBar');
 if (chapterBar) chapterBar.onclick = function() { openPanel(); };
 $('#rpPrevCh').onclick = function() { goChapter(-1); };
 $('#rpNextCh').onclick = function() { goChapter(1); };
-// 目录折叠
+// 目录折叠（☰ 图标，展开的目录列表在按钮行上方）
 var rpTocToggle = $('#rpTocToggle');
 if (rpTocToggle) rpTocToggle.onclick = function() {
-  var tw = document.querySelector('.rp-toc-wrap');
-  var toc = $('#rpToc'), arrow = $('#rpTocArrow');
-  var open = tw && tw.classList.toggle('open');
-  if (toc) toc.style.display = open ? 'block' : 'none';
-  if (arrow) arrow.textContent = open ? '▴' : '▾';
+  var toc = $('#rpToc');
+  if (!toc) return;
+  var open = toc.style.display !== 'block';
+  toc.style.display = open ? 'block' : 'none';
+  rpTocToggle.classList.toggle('on', open);
 };
 // 设置视图切换
 var rpSettings = $('#rpSettings'); if (rpSettings) rpSettings.onclick = panelShowSettings;
 var rpSettingsBack = $('#rpSettingsBack'); if (rpSettingsBack) rpSettingsBack.onclick = panelShowMain;
-var rpClose2 = $('#rpClose2'); if (rpClose2) rpClose2.onclick = closePanel;
 // 设置项
 $('#rpMode').onclick = function() {
   state.readMode = state.readMode === 'scroll' ? 'tap' : 'scroll';

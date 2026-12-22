@@ -78,28 +78,23 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
 #reader .reader-top #readerBack { font-size: 22px; color: var(--dim); padding: 0 6px; }
 #reader .reader-top #readerTitle { flex: 1; font-weight: 600; }
 #reader .tools { display: none; }
-#reader.panel-on .tools { display: flex; top: 54px; z-index: 13; }
 #reader.panel-on .reader-top { display: flex; }
+#reader.panel-on .reader-top #readerTitle { display: none; } /* 工具卡打开时隐藏顶部书名，只留返回图标 */
 .panel-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; display: none; }
 .read-panel { position: fixed; left: 0; right: 0; bottom: 0; max-height: 72vh; background: var(--card); border-radius: 18px 18px 0 0; z-index: 11; transform: translateY(100%); transition: transform .25s; display: flex; flex-direction: column; box-shadow: 0 -4px 24px rgba(0,0,0,.15); overflow: hidden; }
 #reader.panel-on .panel-mask { display: block; }
 #reader.panel-on .read-panel { transform: translateY(0); }
 .rp-view { display: flex; flex-direction: column; min-height: 0; }
-.rp-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 6px; }
-.rp-head .btn { flex: none; padding: 7px 12px; font-size: 12px; }
-.rp-head span { flex: 1; text-align: center; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rp-progress { padding: 0 16px 8px; font-size: 12px; color: var(--dim); }
-.rp-toc-wrap { border-top: 1px solid var(--line); }
-.rp-toc-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; font-size: 14px; background: none; border: 0; color: var(--ink); text-align: left; }
-.rp-toc-toggle b { color: var(--dim); font-weight: 400; }
-.rp-toc-toggle #rpTocArrow { color: var(--dim); transition: transform .2s; }
-.rp-toc-wrap.open #rpTocArrow { transform: rotate(180deg); }
-.rp-toc { overflow-y: auto; max-height: 40vh; padding: 0 14px 8px; }
+.rp-progress { padding: 14px 16px 12px; font-size: 12px; color: var(--dim); text-align: center; }
+.rp-toc { overflow-y: auto; max-height: 46vh; padding: 4px 14px 8px; border-top: 1px solid var(--line); }
 .rp-toc a { display: block; padding: 10px 4px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .rp-toc a.cur { color: var(--accent); font-weight: 600; }
 .rp-tools { border-top: 1px solid var(--line); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
 .rp-row { display: flex; align-items: center; gap: 8px; }
-.rp-row button { flex: 1; padding: 10px 4px; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+.rp-row button { flex: 1; padding: 12px 4px; font-size: 20px; line-height: 1; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
+.rp-row button.on { color: var(--accent); border-color: var(--accent); }
+.rp-set-head { padding: 10px 14px 0; }
+.rp-set-head button { padding: 6px 16px; font-size: 20px; line-height: 1; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
 .rp-settings { padding: 8px 16px 24px; overflow-y: auto; }
 .rp-set-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 2px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .rp-set-row > span { color: var(--dim); }
@@ -304,30 +299,23 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
     <!-- 功能卡（点屏幕中间弹出） -->
     <div class="panel-mask" id="panelMask"></div>
     <div class="read-panel" id="readPanel">
-      <!-- 主视图 -->
+      <!-- 主视图：极简图标工具卡 -->
       <div class="rp-view" id="rpMain">
-        <div class="rp-head">
-          <button class="btn ghost" id="rpBack">返回书架</button>
-          <span id="rpBookTitle"></span>
-          <button class="btn ghost" id="rpClose">关闭</button>
-        </div>
         <div class="rp-progress"><span id="rpProgressText"></span></div>
-        <!-- 目录折叠 -->
-        <div class="rp-toc-wrap">
-          <button class="rp-toc-toggle" id="rpTocToggle"><span>目录 · <b id="rpTocCount">共 0 章</b></span><span id="rpTocArrow">▾</span></button>
-          <div class="rp-toc" id="rpToc" style="display:none"></div>
-        </div>
+        <!-- 目录列表（点☰展开） -->
+        <div class="rp-toc" id="rpToc" style="display:none"></div>
         <div class="rp-tools">
-          <div class="rp-row"><button id="rpPrevCh">‹ 上一章</button><button id="rpNextCh">下一章 ›</button><button id="rpSettings">⚙ 设置</button></div>
+          <div class="rp-row">
+            <button id="rpTocToggle" title="目录">☰</button>
+            <button id="rpPrevCh" title="上一章">‹</button>
+            <button id="rpNextCh" title="下一章">›</button>
+            <button id="rpSettings" title="设置">⚙</button>
+          </div>
         </div>
       </div>
       <!-- 设置视图 -->
       <div class="rp-view" id="rpSettingsView" style="display:none">
-        <div class="rp-head">
-          <button class="btn ghost" id="rpSettingsBack">‹ 返回</button>
-          <span>阅读设置</span>
-          <button class="btn ghost" id="rpClose2">关闭</button>
-        </div>
+        <div class="rp-set-head"><button id="rpSettingsBack" title="返回">‹</button></div>
         <div class="rp-settings">
           <div class="rp-set-row"><span>字号</span><div class="rp-set-ctrl"><button id="rpFontDown">A－</button><b id="rpFontVal">17</b><button id="rpFontUp">A＋</button></div></div>
           <div class="rp-set-row"><span>行距</span><div class="rp-set-ctrl"><button id="rpLineDown">－</button><b id="rpLineVal">1.9</b><button id="rpLineUp">＋</button></div></div>
@@ -348,12 +336,12 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
     <div id="editor" class="editor" style="display:none"></div>
   </section>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.1131-dcc96400</div>
+<div class="buildver" id="buildVer">版本 20261222.1151-6b543ec3</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=a5606e4e4d"></script>
+<script src="app.js?v=a7683b62f3"></script>
 <script>
 // ---- PWA：注册 Service Worker + 安装到桌面 ----
 (function(){
