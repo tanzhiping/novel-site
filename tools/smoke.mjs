@@ -28,6 +28,7 @@ let refreshCalls = 0; // 统计刷新令牌请求次数
 let adminUids = []; // 模拟 admins 表：哪些 uid 是管理员（初始为空，测试用户是普通作者）
 let reviewCalls = []; // 记录审核操作（set_book_approved 调用）
 let downBookCalls = []; // 记录整本下架操作（set_book_all_chapters 调用）
+let commentRows = []; // 模拟 comments 表
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -128,6 +129,32 @@ await page.route(SUPA + '/**', async (route) => {
       shelfRows = shelfRows.filter((r) => r.user_id !== rec.user_id);
       shelfRows.push(rec);
       return json(201, []);
+    }
+  }
+  if (url.includes('/rest/v1/comments')) {
+    if (method === 'GET') {
+      const bp = url.match(/book_id=eq\.([^&]+)/);
+      const bookId = bp ? decodeURIComponent(bp[1]) : null;
+      const cp = url.match(/chapter_id=eq\.([^&]+)/);
+      const chapterId = cp ? decodeURIComponent(cp[1]) : (url.includes('chapter_id=is.null') ? null : undefined);
+      const pp = url.match(/para=eq\.(\d+)/);
+      const para = pp ? Number(pp[1]) : (url.includes('para=is.null') ? null : undefined);
+      let list = commentRows.filter((r) => r.book_id === bookId);
+      if (chapterId === null) list = list.filter((r) => r.chapter_id === null);
+      else if (chapterId !== undefined) list = list.filter((r) => r.chapter_id === chapterId);
+      if (para === null) list = list.filter((r) => r.para === null);
+      else if (para !== undefined) list = list.filter((r) => r.para === para);
+      return json(200, list);
+    }
+    if (method === 'POST') {
+      const rec = Object.assign({ id: 'c' + Date.now() + Math.random().toString(36).slice(2,6), created_at: new Date().toISOString() }, body);
+      commentRows.push(rec);
+      return json(201, [rec]);
+    }
+    if (method === 'DELETE') {
+      const id = decodeURIComponent(url.split('id=eq.')[1].split('&')[0]);
+      commentRows = commentRows.filter((r) => r.id !== id);
+      return json(204, {});
     }
   }
   return json(404, { message: 'unmocked' });
@@ -465,6 +492,64 @@ const delAfter = typeof afterDel.chapters === 'string' ? JSON.parse(afterDel.cha
 t('deleted chapter removed from repo', !delAfter.some((c) => c.id === thirdChId));
 t('other chapters remain', delAfter.length === 2);
 
+// ---- 评论：书评 / 章评 / 段评 ----
+// 先把这本书的一章设为已上架，便于阅读器里测试章评/段评
+const cmtRow = rows.find((r) => r.id === created.id);
+let cmtChs = typeof cmtRow.chapters === 'string' ? JSON.parse(cmtRow.chapters) : cmtRow.chapters;
+cmtChs.forEach((c) => { c.approved = true; });
+cmtRow.chapters = cmtChs;
+const cmtChId = cmtChs[0].id;
+await page.evaluate(() => sbLoadBooks());
+// 书评：打开书页 → 点书评 → 发表
+await page.evaluate((id) => location.hash = '#book/' + id, created.id);
+await page.waitForTimeout(300);
+t('book page has book-comment button', !!(await page.$('#bookCmtBtn')));
+await page.click('#bookCmtBtn');
+await page.waitForTimeout(250);
+t('comment overlay opens', await page.$eval('#cmtBox', e => getComputedStyle(e).display !== 'none'));
+await page.fill('#cmtInput', '这是一条书评。');
+await page.click('#cmtPost');
+await page.waitForTimeout(400);
+t('book comment posted', (await page.textContent('#cmtList')).includes('这是一条书评。'));
+await page.click('#cmtClose');
+await page.waitForTimeout(150);
+// 章评：打开阅读器 → 功能卡点章评 → 发表
+await page.evaluate((o) => location.hash = '#reader/' + o.b + '/' + o.c, { b: created.id, c: cmtChId });
+await page.waitForTimeout(400);
+await page.evaluate(() => togglePanel()); // 弹出功能卡
+await page.waitForTimeout(250);
+t('reader panel has chapter-comment button', !!(await page.$('#rpChapterCmt')));
+await page.click('#rpChapterCmt');
+await page.waitForTimeout(250);
+t('chapter comment overlay title', (await page.textContent('#cmtTitle')).includes('章评'));
+await page.fill('#cmtInput', '这是一条章评。');
+await page.click('#cmtPost');
+await page.waitForTimeout(400);
+t('chapter comment posted', (await page.textContent('#cmtList')).includes('这是一条章评。'));
+await page.click('#cmtClose');
+await page.waitForTimeout(150);
+// 段评：功能卡点段评进入模式 → 点正文段落 → 发表
+// 确保功能卡处于打开状态（章评关闭后功能卡可能仍开着）
+await page.evaluate(() => { if (!$('#reader').classList.contains('panel-on')) openPanel(); });
+await page.waitForTimeout(200);
+await page.click('#rpParaCmt');
+await page.waitForTimeout(200);
+t('para mode tip shown', await page.$eval('#paraTip', e => getComputedStyle(e).display !== 'none'));
+await page.click('#sheet .ch-seg p');
+await page.waitForTimeout(250);
+t('para comment overlay title', (await page.textContent('#cmtTitle')).includes('段落评'));
+await page.fill('#cmtInput', '这是一条段评。');
+await page.click('#cmtPost');
+await page.waitForTimeout(400);
+t('para comment posted', (await page.textContent('#cmtList')).includes('这是一条段评。'));
+await page.click('#cmtClose');
+await page.waitForTimeout(150);
+// 还原：章节恢复待审核，避免影响后续审核流程测试
+cmtRow.chapters.forEach((c) => { c.approved = false; });
+await page.evaluate(() => sbLoadBooks());
+await page.evaluate(() => location.hash = '#shelf');
+await page.waitForTimeout(200);
+
 // ---- 发布的书不进书架，只在作者后台显示 ----
 await page.evaluate(() => location.hash = '#shelf');
 await page.waitForTimeout(300);
@@ -624,29 +709,6 @@ await page.waitForTimeout(200);
 await page.click('#btnLogout');
 await page.waitForTimeout(400);
 t('logout cleared session', await page.evaluate(() => localStorage.getItem('yg-session') === null));
-
-// ---- 独立 APP 模式边缘左滑返回（用 ?standalone=1 模拟）----
-const sp = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
-sp.on('pageerror', (e) => errors.push('standalone pageerror: ' + e.message));
-await sp.goto('http://127.0.0.1:5577/?standalone=1', { waitUntil: 'load' });
-await sp.waitForTimeout(400);
-// 从书架 → 书城（产生历史）
-await sp.evaluate(() => location.hash = '#city');
-await sp.waitForTimeout(300);
-t('standalone: navigated to city', await sp.evaluate(() => location.hash === '#city'));
-// 构造从左边缘开始的右滑手势
-await sp.evaluate(() => {
-  function touch(type, x, y) {
-    var t = new Touch({ identifier: 1, target: document.body, clientX: x, clientY: y });
-    var ev = new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true });
-    document.dispatchEvent(ev);
-  }
-  touch('touchstart', 15, 400);
-  touch('touchend', 120, 405);
-});
-await sp.waitForTimeout(300);
-t('standalone: edge swipe goes back to shelf', await sp.evaluate(() => location.hash === '#shelf' || location.hash === ''));
-await sp.close();
 
 console.log('errors:', errors.length ? errors : 'none');
 await browser.close();

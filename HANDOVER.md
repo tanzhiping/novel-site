@@ -15,22 +15,20 @@
 
 ```
 novel-site/
-├── index.html            # 全部 UI（响应式双布局：手机移动式 + 桌面高端式；原生 CSS 暗色模式；PWA 安装卡）
+├── index.html            # 全部 UI（响应式双布局：手机移动式 + 桌面高端式；原生 CSS 暗色模式）
 ├── app.js                # 全部逻辑（ES5 兼容写法；Supabase Auth + REST；hash 路由）
-├── config.js             # Supabase 配置：URL + anon key（占位符，需填真实值才能启用用户书）
+├── config.js             # Supabase 配置：URL + anon key
 ├── data/novels.json      # 公版书规范数据（生成 novels.js 用）
 ├── data/novels.js        # 公版书同步加载版（window.__NOVELS__）
 ├── vendor/jszip.min.js   # JSZip 3.10.1（EPUB 解压用，本地化避免 CDN 依赖）
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
+├── supabase/admin.sql    # 管理员审核权限（章节审核 + admins 表）
+├── supabase/comments.sql # 三级评论表（书评/章评/段评）+ RLS
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── manifest.webmanifest  # PWA 清单（standalone 安装、图标、主题色）
-├── sw.js                 # Service Worker（HTML network-first + 带hash静态资源 cache-first + API 不缓存）
-├── icons/                # PWA 图标（192/512/maskable/apple-touch，"兔"字渐变）
-├── tools/smoke.mjs       # 主无头测试（143 项，mock Supabase API，手机视口，含章节级审核流程）
-├── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
-├── tools/desk-test.mjs   # 响应式双 UI 测试（25 项，手机+桌面视口切换）
-└── tools/pwa-test.mjs    # PWA 测试（13 项，manifest/SW注册/预缓存/安装卡）
+├── tools/smoke.mjs       # 主无头测试（150 项，mock Supabase API，手机视口，含章节级审核+三级评论）
+├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
+└── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
 
 ## 部署 / 配置（关键）
@@ -86,7 +84,7 @@ novel-site/
 - **响应式双 UI（2026-12）**：同一套 DOM，用 `@media (min-width:900px)` 切换布局。手机端：移动式（顶部 simple bar + 3列网格 + 底部功能卡）；桌面端：高端布局——顶部 sticky 导航（logo/书架·书城·作者中心/搜索/用户区 `renderDeskUser()`）、hero 渐变横幅+统计、书网格 5 列+卡片 hover、书页两栏、阅读器正文居中(max820)+右侧 380 抽屉面板（阅读时隐藏顶部导航、面板打开正文左移让位）、作者后台两栏。新增元素：`#deskHeader/.desk-nav/#deskSearch/#deskUser`、`.desk-hero`、`.mob-only`、`.desk-crumb`。**坑**：桌面端给 `.page` 设 `display:grid` 会覆盖 `.page{display:none}` 导致所有页同时显示——必须写成 `#p-author.on{display:grid}`。测试 `tools/desk-test.mjs` 覆盖两套视口
 - **自动版本号**：`tools/version.mjs` 按内容 hash 给资源打 `?v=`（改了才变，破缓存），构建号写进 `#buildVer` 但 **CSS 隐藏不显示**（`display:none`，文本保留在 DOM 供自动版本检测比对），不用手动清浏览器缓存。**构建号摘要必须包含 index.html 自身**（计算时先把 buildVer 行归一化避免循环 hash），否则只改 index.html 的 CSS/脚本时构建号不变 → 自动版本检测误判无新版 → 用户看不到改动（踩过这个坑）
 - **自动版本检测（2026-12）**：index.html 自检脚本里加了一段——启动 1.5s 后 `fetch('/?_cv='+Date.now(),{cache:'no-store'})` 拉最新 HTML，正则提取构建号和当前 `#buildVer` 比对，不一致就 `location.replace(...?_refresh=)` 自动刷新一次（sessionStorage `tz-autoreloaded` 防循环）。**解决"上线了但用户看到旧缓存页"**：GitHub Pages 给 HTML 设 `cache-control:max-age=600`，普通浏览器/未激活 SW 时会缓存旧 HTML，此机制兜底自动跳新版
-- **PWA 套壳 APP（2026-12）**：`manifest.webmanifest`（standalone/主题色#c0453a/图标）+ `sw.js` + `icons/`。手机浏览器打开后点书架页「装到桌面，秒开看书」卡→安装（iOS 引导「分享→添加到主屏幕」），装后独立图标、全屏无地址栏、秒开、已缓存公版书可离线读。**SW 缓存策略与自动版本号配合**：HTML 走 network-first（总能拿最新版本），带 `?v=` 的静态资源走 cache-first（hash 变 URL 变天然破缓存），Supabase REST/Auth 与跨域一律不缓存；install 时解析首页 HTML 预缓存带 hash 资源；activate 清理旧 cache。自检脚本照常。测试 `tools/pwa-test.mjs`
+- **三级评论（2026-12）**：书评/章评/段落评。数据库 `supabase/comments.sql`（需执行）——`comments` 表字段 `book_id`、`chapter_id`(null=书评)、`para`(null=章评/书评，≥0=段评)、`user_id`、`user_name`、`content`、`created_at`；RLS 所有人可读、登录用户只能插自己的/删自己的。前端：`cmtQuery()` 按三级构造 PostgREST 查询（null 用 `is.null`）；统一评论弹层 `#cmtMask/#cmtBox`（`openComment(type,bookId,chapterId,para)`/`renderComments`/`postComment`/`deleteComment`），`loadCommentCount()` 加载计数。入口：书页 `#bookCmtBtn`（书评）、功能卡 `#rpChapterCmt`(💬章评)/`#rpParaCmt`(✎段评)。段评：`toggleParaMode()` 给 body 加 `commenting`、显示 `#paraTip`，点正文 `.ch-seg p` 读 `data-i`+章 id 打开段评；pad 的翻段点击在段评模式下跳过。⚠️ 用户书待审核时读者端看不到，测试章/段评需先把 mock 章节设 approved=true 并在测后还原。
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
 
 ## 常见坑（都踩过）
@@ -107,7 +105,6 @@ novel-site/
 14. **字号单位**：`style.fontSize` 必须带 `px`（如 `17+'px'`），直接赋数字浏览器忽略、字号调整静默失效。
 15. **滑屏切章卡顿/下拉刷新（终极修 2026-12）**：任何"切章时替换整章 DOM"的方案（location.hash→openReader 重建、或 switchChapter 就地 innerHTML 重建）在长章节都会卡顿。**根治用无限滚动**：相邻章预渲染进同一容器，滚动到边界前 `insertAdjacentHTML` 追加/前置章节，从不替换已有正文；当前章从顶部可见 `p` 的父 `.ch-seg[data-ch]` 判定，滚动用 rAF 节流（否则 scroll 事件里频繁查 DOM 也卡）。移动端下拉刷新：body 加 `reading` class + `.sheet` 用 `overscroll-behavior:contain`，touchmove 只在第一章顶部下拉时 `preventDefault`（`{passive:false}`）。prepend 后必须把 `scrollTop` 下移新增高度，否则视觉跳动。
 16. **自定义封面在书城不显示（已修 2026-12）**：`cover()`/`coverPickerHtml()` 拼进 HTML `style="..."` 属性时，CSS 里的 `url("data:image/...")` 用**双引号**会提前闭合 style 属性 → data URL 被截断成 `url(`。必须改用**单引号** `url('data:...')`（base64 不含单引号）。注意 `pv.style.cssText` 那种 JS 直接赋值不受影响。测试要验 DOM 里 `.cover` 的 style 含 `data:image/jpeg`，光验数据字段不够。
-17. **独立 APP 边缘左滑返回（2026-12 新增）**：添加到桌面后（PWA standalone）浏览器系统返回手势失效。应用自己实现：导航历史栈 `navHistory/navIndex/pushNav/appBack`（route 时 pushNav 记录 hash，返回时 pop 并改 hash，`suppressOneNav` 避免返回导航再入栈），栈底初始 `['#shelf']`；`enableEdgeBack()` 仅在 standalone 或 `?standalone=1` 时启用，document 上监听 touchstart（左边缘 x≤32 才跟踪）→touchend（右滑 dx>70、水平为主、<800ms）→appBack。⚠️ 浏览器模式不启用（避免与系统手势冲突）。测试用 `?standalone=1` + 派发 TouchEvent 模拟。
 18. **小米自带浏览器正文空白（2026-12 已修）**：UC 正常但小米自带浏览器（系统 WebView 内核较老）阅读器正文不显示、其他功能正常。根因：阅读器 `.pad`/`.sheet` 用较新的 `inset:0` CSS 简写定位（Chrome 87+ 才支持），老 WebView 不认识 → 容器无法铺满、高度塌陷 → 正文不可见；而章节条/功能卡用传统 `top/left/right/bottom` 所以正常。**修复：全部 `inset:0` 换成 `top:0;right:0;bottom:0;left:0`**（共4处：pad/sheet/panel-mask/rev-mask），并把 `scrollIntoView({block:'start'})` 包一层 `scrollToStart()` 兼容降级（老浏览器只支持 boolean 参数）。⚠️ 教训：面向国内杂牌/系统浏览器，避免用太新的 CSS 属性（inset、gap 等），优先传统写法。
 19. **删 DOM 元素必须同步删 JS 绑定（2026-12 审查）**：删掉 `#fontDown/#fontUp/#nightBtn/#readerTitle` 后，app.js 里残留的 `$('#fontDown').onclick=...` 会因 `$()` 返回 null 而**直接抛错、中断整个脚本**（页面全白）。删元素后务必 grep 清理对应 `.onclick`/`.addEventListener`。审查手法：`grep -oE "\$\('#[a-zA-Z0-9_-]+'\)" app.js` 提取所有静态 id，逐个验证 HTML 里是否存在。
 
@@ -118,7 +115,6 @@ novel-site/
 3. 写作工具增强：字数统计实时、草稿导出整本（章节排序已完成）
 4. 读者侧：书签/批注、最近阅读、字号/行距记忆
 5. 首页改成发现页（分类、榜单感）
-6. ~~PWA 化~~ **已完成**（2026-12）：manifest + sw + 图标，装到桌面秒开、离线可读公版书；SW 缓存策略与自动版本号 hash 配合，API 不缓存
 7. 邮箱验证流程 / 找回密码 UI
 
 ## 测试
@@ -126,11 +122,9 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：143 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：150 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs
-# 期望：22 项 PASS，errors: none（手机390/桌面1280视口切换，验证两套布局）
-CHROME=/usr/bin/chromium node tools/pwa-test.mjs
-# 期望：13 项 PASS，errors: none（manifest/SW注册/预缓存/安装卡；需 http 本地服务）
+# 期望：25 项 PASS，errors: none（手机390/桌面1280视口切换，验证两套布局）
 ```

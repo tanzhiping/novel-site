@@ -324,27 +324,7 @@ function renderDeskUser() {
   var dn = $('#deskAdminNav'); if (dn) dn.style.display = isAdmin ? '' : 'none';
 }
 $('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : '#shelf'; };
-
-// ---- 应用内返回栈（供独立 APP 模式边缘左滑返回用）----
-var navHistory = ['#shelf'], navIndex = 0, suppressOneNav = false;
-function pushNav(h) {
-  if (suppressOneNav) { suppressOneNav = false; return; } // 返回导航不入栈
-  h = h || '#shelf';
-  if (navIndex < navHistory.length - 1) navHistory.length = navIndex + 1; // 截断此前返回的分支
-  if (navHistory[navIndex] !== h) { navHistory.push(h); navIndex++; }
-}
-function appBack() {
-  if (navIndex > 0) {
-    var target = navHistory[--navIndex];
-    suppressOneNav = true;
-    if (location.hash === target) route(); else location.hash = target;
-  } else {
-    suppressOneNav = true;
-    if (location.hash === '#shelf') route(); else location.hash = '#shelf';
-  }
-}
 function route() {
-  pushNav(location.hash || '#shelf');
   if (!BOOKS.length) return;
   var h = location.hash;
   if (h === '#author') openAuthor();
@@ -356,29 +336,6 @@ function route() {
   else go(h.slice(1) || 'shelf');
 }
 addEventListener('hashchange', route);
-
-// ---- 独立 APP 模式：边缘左滑返回（浏览器模式有系统手势，不启用以免冲突）----
-(function enableEdgeBack(){
-  var forceStandalone = /[?&]standalone=1/.test(location.search); // 调试/测试用
-  var standalone = forceStandalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-  if (!standalone) return;
-  var sx = 0, sy = 0, st = 0, tracking = false;
-  document.addEventListener('touchstart', function(e) {
-    if (e.touches.length !== 1) { tracking = false; return; }
-    var t = e.touches[0];
-    // 只从屏幕左边缘 32px 内开始跟踪
-    if (t.clientX <= 32) { sx = t.clientX; sy = t.clientY; st = Date.now(); tracking = true; }
-    else tracking = false;
-  }, { passive: true });
-  document.addEventListener('touchend', function(e) {
-    if (!tracking) return;
-    tracking = false;
-    var t = e.changedTouches[0];
-    var dx = t.clientX - sx, dy = t.clientY - sy, dt = Date.now() - st;
-    // 从左边缘向右滑 > 70px、以水平为主、800ms 内 → 返回上一页
-    if (dx > 70 && Math.abs(dx) > Math.abs(dy) * 1.3 && dt < 800) appBack();
-  }, { passive: true });
-})();
 
 // ---- 书卡公共渲染 ----
 function bookCard(b, mode) {
@@ -544,11 +501,14 @@ function openBook(id) {
       '<div class="sub">' + esc(b.author) + ' · ' + esc(b.status) + '</div>' +
       '<p class="sub" style="margin:8px 0">' + esc(b.summary) + '</p>' +
       '<div class="tags">' + (b.tags || []).map(function(t){ return '<span>' + esc(t) + '</span>'; }).join('') + '</div>' +
+      '<button class="btn ghost" id="bookCmtBtn" style="margin-top:10px;padding:8px 14px;flex:none" title="书评">💬 书评 <span id="bookCmtCount"></span></button>' +
     '</div>';
   $('#toc').innerHTML = sortChapters(visibleChapters(b)).map(function(c) {
     return '<a href="#reader/' + esc(b.id) + '/' + esc(c.id) + '"><span>' + esc(c.title) + '</span><span class="sub">' + c.words + ' 字</span></a>';
   }).join('');
   go('book');
+  var bc = $('#bookCmtBtn'); if (bc) bc.onclick = function(){ openComment('book', b.id, null, null); };
+  loadCommentCount(b.id, null, null, '#bookCmtCount');
 }
 
 // ---- 阅读器 ----
@@ -616,6 +576,7 @@ function updateReaderChrome() {
 }
 var pad = $('#reader .pad');
 if (pad) pad.addEventListener('click', function(e) {
+  if (paraMode) return; // 段评模式：点段落由专用监听处理，不触发翻段/功能卡
   if (e.target.closest('.rtools')) return;
   var r = e.currentTarget.getBoundingClientRect();
   var y = (e.clientY - r.top) / r.height;
@@ -837,6 +798,125 @@ $('#rpFontDown').onclick = function() { state.font = Math.max(14, val(state.font
 $('#rpFontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; syncSettingLabels(); };
 $('#rpLineDown').onclick = function() { state.line = Math.max(1.4, +(val(state.line, 1.9) - 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; syncSettingLabels(); };
 $('#rpLineUp').onclick = function() { state.line = Math.min(2.6, +(val(state.line, 1.9) + 0.1).toFixed(1)); $('#sheet').style.lineHeight = state.line; syncSettingLabels(); };
+
+// ---- 评论（书评 / 章评 / 段落评）----
+var cmtCtx = { type: 'book', bookId: null, chapterId: null, para: null };
+var paraMode = false;
+// 评论查询构造：type 决定 chapter_id / para 的过滤
+function cmtQuery(bookId, chapterId, para) {
+  var q = '/rest/v1/comments?book_id=eq.' + encodeURIComponent(bookId) + '&select=*&order=created_at.asc';
+  if (chapterId === null || chapterId === undefined) q += '&chapter_id=is.null&para=is.null';
+  else {
+    q += '&chapter_id=eq.' + encodeURIComponent(chapterId);
+    if (para === null || para === undefined) q += '&para=is.null';
+    else q += '&para=eq.' + para;
+  }
+  return q;
+}
+// 加载某条评论的计数到指定元素
+async function loadCommentCount(bookId, chapterId, para, sel) {
+  var el = typeof sel === 'string' ? $(sel) : sel;
+  if (!el || !SUPA_READY) return;
+  try {
+    var rows = await supaFetch(cmtQuery(bookId, chapterId, para), { auth: false });
+    el.textContent = '(' + (rows ? rows.length : 0) + ')';
+  } catch(e) { el.textContent = ''; }
+}
+// 打开评论弹层
+function openComment(type, bookId, chapterId, para) {
+  if (!SUPA_READY) return alert('站点未配置数据库，评论暂不可用');
+  cmtCtx = { type: type, bookId: bookId, chapterId: chapterId, para: para };
+  var b = bookById(bookId);
+  var title = '书评 · ' + (b ? b.title : '');
+  if (type === 'chapter' || type === 'para') {
+    var c = b && (b.chapters || []).find(function(x){ return x.id === chapterId; });
+    var ctitle = c ? c.title : '章节';
+    title = type === 'chapter' ? ('章评 · ' + ctitle) : ('段落评 · ' + ctitle + ' 第 ' + (para + 1) + ' 段');
+  }
+  $('#cmtTitle').textContent = title;
+  $('#cmtMask').style.display = 'block';
+  $('#cmtBox').style.display = 'flex';
+  $('#cmtInput').value = '';
+  var hint = $('#cmtHint');
+  if (hint) hint.textContent = me() ? ('以 ' + displayName() + ' 身份发表') : '请先登录后再发表评论';
+  renderComments();
+}
+function closeComment() { $('#cmtMask').style.display = 'none'; $('#cmtBox').style.display = 'none'; }
+async function renderComments() {
+  var box = $('#cmtList'); if (!box) return;
+  box.innerHTML = '<p class="cmt-empty">加载中…</p>';
+  try {
+    var rows = await supaFetch(cmtQuery(cmtCtx.bookId, cmtCtx.chapterId, cmtCtx.para), { auth: false });
+    if (!rows || !rows.length) { box.innerHTML = '<p class="cmt-empty">还没有评论，来抢沙发吧～</p>'; return; }
+    box.innerHTML = rows.map(function(r) {
+      var own = me() && r.user_id === myUid();
+      var name = r.user_name || '读者';
+      var time = r.created_at ? new Date(r.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+      return '<div class="cmt-item"><div class="cmt-meta">' +
+        '<div class="cmt-av">' + esc(name.slice(0,1)) + '</div>' +
+        '<span class="cmt-name">' + esc(name) + '</span><span class="cmt-time">' + esc(time) + '</span>' +
+        (own ? '<button class="cmt-del" data-del="' + esc(r.id) + '">删除</button>' : '') +
+        '</div><div class="cmt-text">' + esc(r.content) + '</div></div>';
+    }).join('');
+    box.querySelectorAll('[data-del]').forEach(function(btn){
+      btn.onclick = function(){ deleteComment(btn.getAttribute('data-del')); };
+    });
+  } catch(e) { box.innerHTML = '<p class="cmt-empty">评论加载失败：' + esc(e.message) + '</p>'; }
+}
+async function postComment() {
+  if (!requireLogin()) return;
+  var input = $('#cmtInput');
+  var content = input.value.trim();
+  if (!content) return alert('评论内容不能为空');
+  var btn = $('#cmtPost'); btn.disabled = true;
+  try {
+    await supaFetch('/rest/v1/comments', {
+      method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' },
+      body: JSON.stringify({
+        book_id: cmtCtx.bookId, chapter_id: cmtCtx.chapterId, para: cmtCtx.para,
+        user_id: myUid(), user_name: displayName(), content: content
+      })
+    });
+    input.value = '';
+    renderComments();
+    // 刷新对应计数
+    loadCommentCount(cmtCtx.bookId, cmtCtx.chapterId, cmtCtx.para, '#bookCmtCount');
+  } catch(e) { alert('发表失败：' + e.message); }
+  finally { btn.disabled = false; }
+}
+async function deleteComment(id) {
+  if (!confirm('删除这条评论？')) return;
+  try {
+    await supaFetch('/rest/v1/comments?id=eq.' + encodeURIComponent(id), { method: 'DELETE', auth: true });
+    renderComments();
+    loadCommentCount(cmtCtx.bookId, cmtCtx.chapterId, cmtCtx.para, '#bookCmtCount');
+  } catch(e) { alert('删除失败：' + e.message); }
+}
+// 段评模式：进入后点正文段落打开该段评论
+function toggleParaMode(on) {
+  paraMode = !!on;
+  document.body.classList.toggle('commenting', paraMode);
+  var tip = $('#paraTip'); if (tip) tip.style.display = paraMode ? 'block' : 'none';
+  if (paraMode) closePanel();
+}
+(function bindCommentUI(){
+  var mask = $('#cmtMask'); if (mask) mask.onclick = closeComment;
+  var close = $('#cmtClose'); if (close) close.onclick = closeComment;
+  var post = $('#cmtPost'); if (post) post.onclick = postComment;
+  var tipClose = $('#paraTipClose'); if (tipClose) tipClose.onclick = function(){ toggleParaMode(false); };
+  var bc = $('#rpChapterCmt'); if (bc) bc.onclick = function(){ if (state.book) openComment('chapter', state.book.id, state.ch.id, null); };
+  var pc = $('#rpParaCmt'); if (pc) pc.onclick = function(){ toggleParaMode(true); };
+  // 段评模式：点正文段落
+  if (sheetEl) sheetEl.addEventListener('click', function(e){
+    if (!paraMode) return;
+    var p = e.target.closest('.ch-seg p'); if (!p) return;
+    e.preventDefault(); e.stopPropagation();
+    var seg = p.parentNode, chId = seg.getAttribute('data-ch');
+    var para = Number(p.getAttribute('data-i')) || 0;
+    toggleParaMode(false);
+    if (state.book) openComment('para', state.book.id, chId, para);
+  }, true);
+})();
 
 // ---- 管理员审核后台 ----
 function openAdmin() {

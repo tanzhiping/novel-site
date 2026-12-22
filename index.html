@@ -3,12 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#c0453a">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="兔子小说">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="manifest" href="/manifest.webmanifest">
 <title>兔子 · 小说平台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23b5543c'/%3E%3Ctext x='16' y='23' font-size='17' text-anchor='middle' fill='%23fff' font-family='serif'%3E兔%3C/text%3E%3C/svg%3E">
 <style>
@@ -147,6 +141,31 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
 .rev-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 18px 24px; white-space: pre-wrap; line-height: 1.9; color: var(--ink); }
 .rev-foot { display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .rev-foot .btn { padding: 10px 6px; font-size: 13px; }
+/* 评论弹层 */
+.cmt-mask { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 42; }
+.cmt-box { position: fixed; left: 0; right: 0; bottom: 0; top: 12%; z-index: 43; background: var(--card); border-radius: 16px 16px 0 0; flex-direction: column; overflow: hidden; box-shadow: 0 -6px 30px rgba(0,0,0,.2); }
+.cmt-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.cmt-head b { font-size: 15px; }
+.cmt-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 16px; }
+.cmt-item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.cmt-item .cmt-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.cmt-item .cmt-av { width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg,var(--accent),var(--accent2)); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; }
+.cmt-item .cmt-name { font-size: 13px; font-weight: 700; }
+.cmt-item .cmt-time { font-size: 11px; color: var(--dim); }
+.cmt-item .cmt-del { margin-left: auto; font-size: 12px; color: #c0392b; border: 0; background: none; cursor: pointer; }
+.cmt-item .cmt-text { font-size: 14px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+.cmt-empty { text-align: center; color: var(--dim); font-size: 13px; padding: 30px 0; }
+.cmt-post { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.cmt-post textarea { width: 100%; height: 62px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font-size: 14px; background: var(--bg); color: var(--ink); resize: none; box-sizing: border-box; }
+.cmt-post-row { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.para-tip { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 9; background: var(--accent); color: #fff; font-size: 12px; padding: 8px 14px; border-radius: 20px; box-shadow: 0 4px 14px rgba(91,141,239,.4); white-space: nowrap; }
+.para-tip button { border: 0; background: rgba(255,255,255,.25); color: #fff; border-radius: 12px; padding: 2px 9px; font-size: 12px; cursor: pointer; }
+body.commenting #sheet .ch-seg p { cursor: pointer; border-radius: 6px; }
+body.commenting #sheet .ch-seg p:hover { background: rgba(91,141,239,.12); }
+@media (min-width:900px) {
+  .cmt-box { left: 50%; right: auto; top: 50%; bottom: auto; width: 620px; max-width: 92vw; height: 80vh; border-radius: 16px; transform: translate(-50%,-50%); }
+  .cmt-post { padding-bottom: 14px; }
+}
 @media (min-width:900px) {
   .rev-box { left: 50%; right: auto; top: 50%; bottom: auto; width: 720px; max-width: 92vw; height: 86vh; border-radius: 16px; transform: translate(-50%, -50%); }
   .rev-foot { padding-bottom: 14px; }
@@ -164,13 +183,6 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
 .cover-picker { margin: 4px 0 10px; }
 .cover-picker-preview { height: 100px; border-radius: 10px; margin-bottom: 8px; display: flex; align-items: flex-end; padding: 8px 10px; color: #fff; font-size: 13px; font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.6); cursor: pointer; overflow: hidden; background-position: center; background-size: cover; }
 .cover-custom { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); flex-wrap: wrap; }
-/* PWA 安装卡 */
-.install-card { display: flex; align-items: center; gap: 12px; background: linear-gradient(135deg,#c0453a,#8e2f2a); color: #fff; border-radius: 14px; padding: 14px 16px; margin-top: 16px; box-shadow: 0 6px 18px rgba(160,55,45,.25); }
-.install-card .ic-logo { width: 44px; height: 44px; flex: none; border-radius: 10px; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; }
-.install-card .ic-body { flex: 1; min-width: 0; }
-.install-card .ic-body b { display: block; font-size: 14px; }
-.install-card .ic-body span { font-size: 12px; opacity: .9; }
-.install-card button { flex: none; border: 0; background: #fff; color: var(--accent2); font-weight: 700; font-size: 13px; border-radius: 20px; padding: 9px 16px; }
 /* ============ 桌面端高端布局（≥900px） ============ */
 .desk-header { display: none; }
 .desk-side { display: none; }
@@ -178,7 +190,6 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
 .desk-crumb { display: none; }
 @media (min-width: 900px) {
   .mob-only { display: none; }
-  .install-card { display: none !important; }
   .desk-crumb { display: inline-block; color: var(--dim); font-size: 14px; margin-bottom: 16px; }
   .desk-crumb:hover { color: var(--accent); }
   :root { --accent: #5b8def; --accent2: #38c6b4; }
@@ -389,11 +400,6 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
     <button class="newbook" id="shelfImportBtn" style="cursor:pointer">📥 导入本地小说（TXT / EPUB）</button>
     <input type="file" id="shelfImportFile" accept=".txt,.epub,text/plain,application/epub+zip" style="display:none">
     <a class="newbook" href="#city" style="margin-top:10px">＋ 去书城找书</a>
-    <div class="install-card" id="installCard" style="display:none">
-      <div class="ic-logo">兔</div>
-      <div class="ic-body"><b>装到桌面，秒开看书</b><span id="installTip">像 APP 一样，无需每次打开浏览器</span></div>
-      <button id="installBtn">安装</button>
-    </div>
   </section>
 
   <!-- city -->
@@ -439,6 +445,8 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
             <button id="rpTocToggle" title="目录">☰</button>
             <button id="rpPrevCh" title="上一章">‹</button>
             <button id="rpNextCh" title="下一章">›</button>
+            <button id="rpChapterCmt" title="本章评论">💬</button>
+            <button id="rpParaCmt" title="段落评论">✎</button>
             <button id="rpSettings" title="设置">⚙</button>
           </div>
         </div>
@@ -503,56 +511,32 @@ body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
     <button class="btn ghost" id="revNext">下一章 ›</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.1558-60aa1831</div>
+
+<!-- 评论弹层（书评/章评/段评共用） -->
+<div id="cmtMask" class="cmt-mask" style="display:none"></div>
+<div id="cmtBox" class="cmt-box" style="display:none">
+  <div class="cmt-head">
+    <b id="cmtTitle">评论</b>
+    <button class="btn ghost" id="cmtClose" style="flex:none;padding:6px 12px">关闭</button>
+  </div>
+  <div id="cmtList" class="cmt-list"></div>
+  <div class="cmt-post">
+    <textarea id="cmtInput" placeholder="写下你的评论…"></textarea>
+    <div class="cmt-post-row">
+      <span class="sub" id="cmtHint">登录后发表评论</span>
+      <button class="btn" id="cmtPost" style="flex:none;padding:9px 18px">发表</button>
+    </div>
+  </div>
+</div>
+<!-- 段评模式提示条 -->
+<div id="paraTip" class="para-tip" style="display:none">点正文任意段落写评论 · <button id="paraTipClose">退出</button></div>
+<div class="buildver" id="buildVer">版本 20261222.1640-81df1775</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=fd7d842db8"></script>
+<script src="app.js?v=e3ff0b46df"></script>
 <script>
-// ---- PWA：注册 Service Worker + 安装到桌面 ----
-(function(){
-  // 注册 SW
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function(){
-      navigator.serviceWorker.register('/sw.js').catch(function(){});
-    });
-  }
-  var card = document.getElementById('installCard');
-  var btn = document.getElementById('installBtn');
-  var tip = document.getElementById('installTip');
-  var deferred = null;
-  // 已在独立模式（已安装）则不显示安装卡
-  var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  if (standalone) { if (card) card.style.display = 'none'; return; }
-  if (window.deferredPrompt) deferred = window.deferredPrompt;
-  window.addEventListener('beforeinstallprompt', function(e){
-    e.preventDefault(); deferred = e;
-    if (card) card.style.display = 'flex';
-    if (tip) tip.textContent = '像 APP 一样，无需每次打开浏览器';
-  });
-  window.addEventListener('appinstalled', function(){ if (card) card.style.display = 'none'; deferred = null; });
-  if (btn) btn.onclick = function(){
-    if (deferred) {
-      deferred.prompt();
-      deferred.userChoice.then(function(){ deferred = null; if (card) card.style.display = 'none'; });
-    } else {
-      // iOS Safari 等不支持 beforeinstallprompt：显示手动引导
-      if (tip) tip.innerHTML = '点底部「分享」→「添加到主屏幕」即可';
-    }
-  };
-  // 若是 iOS 且没有 beforeinstallprompt，延迟显示手动引导卡
-  var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-  if (isIOS) {
-    setTimeout(function(){
-      if (card && card.style.display === 'none') {
-        card.style.display = 'flex';
-        if (tip) tip.innerHTML = '点底部「分享」→「添加到主屏幕」';
-        if (btn) btn.textContent = '知道了';
-      }
-    }, 1200);
-  }
-})();
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
   if (!window.__APP_OK__) {
