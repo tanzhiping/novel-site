@@ -134,6 +134,19 @@ await page.route(SUPA + '/**', async (route) => {
     }
     return json(200, null);
   }
+  // 模拟一键驳回全部待审核 RPC reject_all_pending
+  if (url.includes('/rest/v1/rpc/reject_all_pending')) {
+    let n = 0;
+    rows.forEach((row) => {
+      let chs = typeof row.chapters === 'string' ? JSON.parse(row.chapters) : (row.chapters || []);
+      let changed = false;
+      chs.forEach((c) => {
+        if (c.approved === false && !c.rejected) { c.rejected = true; c.reject_reason = body.p_reason || ''; n++; changed = true; }
+      });
+      if (changed) { row.chapters = chs; syncApproved(row); }
+    });
+    return json(200, n);
+  }
   // 模拟整本下架 RPC set_book_all_chapters
   if (url.includes('/rest/v1/rpc/set_book_all_chapters')) {
     downBookCalls.push({ book: body.p_book, approved: body.p_approved });
@@ -992,6 +1005,21 @@ t('down-book still pending (all chapters down)', (await page.textContent('#admin
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
 t('book hidden again after all chapters down', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+// ---- 全部驳回（管理员）----
+await page.evaluate(() => location.hash = '#admin');
+await page.waitForTimeout(300);
+await page.click('.adm-tab[data-filter="pending"]');
+await page.waitForTimeout(250);
+t('reject-all button visible in pending tab', await page.$eval('#adminRejectAll', e => getComputedStyle(e).display !== 'none'));
+await page.click('#adminRejectAll');
+await page.waitForTimeout(200);
+t('reject-all opens reason dialog', await page.$eval('#uiDialog', e => getComputedStyle(e).display !== 'none'));
+await page.fill('#uiDialogInput', '内容需修改');
+await page.click('#uiDialogOk');
+await page.waitForTimeout(700);
+t('reject_all_pending RPC called', calls.some((c) => c.url.includes('/rest/v1/rpc/reject_all_pending')));
+t('reject-all clears pending count', (await page.textContent('#adminPendingCount')).trim() === '0');
+t('reject-all button hidden when no pending', await page.$eval('#adminRejectAll', e => getComputedStyle(e).display === 'none'));
 // ---- 评论管理（管理员）----
 await page.evaluate(() => location.hash = '#admin');
 await page.waitForTimeout(300);
@@ -1036,14 +1064,19 @@ t('approval notice has no jump link', await page.$eval('#notifyList [data-notify
 t('no read-all button', !(await page.$('#notifyReadAll')));
 // 打开通知即已读：角标清零
 t('opening notify clears unread badge', !(await page.$eval('#bellBadge', e => e.classList.contains('show'))));
-// 已读通知折叠 + 30天倒计时
-await page.evaluate(() => renderNotifications([{ id: 'rd1', type: 'new_comment', title: '已读通知', body: '内容', link: '#book/x', is_read: true, read_at: new Date().toISOString(), created_at: new Date().toISOString() }]));
-t('read notices folded by default', await page.$eval('#ntFoldHead', e => e.textContent.includes('已读通知')));
-t('fold body hidden by default', await page.$eval('.nt-fold-body', e => getComputedStyle(e).display === 'none'));
+// 通知：已读不折叠、未读置顶、视觉区分未读/已读 + 30天倒计时
+await page.evaluate(() => renderNotifications([
+  { id: 'rd1', type: 'new_comment', title: '已读通知', body: '内容', link: '#book/x', is_read: true, read_at: new Date().toISOString(), created_at: new Date().toISOString() },
+  { id: 'un1', type: 'new_comment', title: '未读通知', body: '新内容', link: '#book/x', is_read: false, created_at: new Date().toISOString() }
+]));
+t('no fold head (reads not folded)', !(await page.$('#ntFoldHead')));
+t('read notice shown without folding', (await page.textContent('#notifyList')).includes('已读通知'));
+t('unread notice placed before read', await page.evaluate(() => {
+  var items = [].slice.call(document.querySelectorAll('#notifyList .notify-item'));
+  return items.length === 2 && items[0].classList.contains('unread') && items[1].classList.contains('read');
+}));
+t('unread has visual tag', !!(await page.$('#notifyList .notify-item.unread .nt-unread-tag')));
 t('countdown shown', (await page.textContent('#notifyList')).includes('天后删除'));
-await page.click('#ntFoldHead');
-await page.waitForTimeout(100);
-t('fold expands on click', await page.$eval('.nt-fold-body', e => getComputedStyle(e).display !== 'none'));
 await page.click('#notifyClose');
 await page.waitForTimeout(150);
 // 恢复为普通用户视角

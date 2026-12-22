@@ -1521,11 +1521,13 @@ function renderAdmin() {
   var box = $('#adminList'); if (!box) return;
   // tab 高亮（所有分支通用）
   document.querySelectorAll('.adm-tab').forEach(function(t){ t.classList.toggle('on', t.getAttribute('data-filter') === adminFilter); });
-  if (adminFilter === 'comments') { renderAdminComments(box); return; }
-  var hintEl = $('#adminHint'); if (hintEl) hintEl.textContent = '逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。';
   var allBooks = USER_BOOKS.slice();
   var pending = 0;
   allBooks.forEach(function(b){ (b.chapters || []).forEach(function(c){ if (chAwaitingReview(c)) pending++; }); });
+  var rejectAllBtn = $('#adminRejectAll');
+  if (rejectAllBtn) rejectAllBtn.style.display = (adminFilter === 'pending' && pending > 0) ? '' : 'none';
+  if (adminFilter === 'comments') { renderAdminComments(box); return; }
+  var hintEl = $('#adminHint'); if (hintEl) hintEl.textContent = '逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。';
   var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
   // 筛选：待审核/已审核 + 搜索（书名/作者/章节标题）
   var q = adminQuery.trim().toLowerCase();
@@ -1602,7 +1604,6 @@ function renderAdmin() {
 function splitKey(s) { var i = String(s).indexOf('|'); return [s.slice(0, i), s.slice(i + 1)]; }
 
 // ---- 通知中心 ----
-var notifyReadExpanded = false; // 已读通知分组是否展开（默认折叠）
 function notifyItemHtml(n) {
   var time = n.created_at ? new Date(n.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
   var noJump = /^(chapter_on|book_on|chapter_off|book_off|chapter_reject)$/.test(n.type || '');
@@ -1614,8 +1615,8 @@ function notifyItemHtml(n) {
     var days = Math.max(0, Math.ceil((del.getTime() - Date.now()) / 86400000));
     countdown = '<span class="nt-countdown">' + days + ' 天后删除</span>';
   }
-  return '<div class="notify-item' + (n.is_read ? '' : ' unread') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
-    '<div class="nt-title">' + (n.is_read ? '' : '<span class="nt-dot"></span>') + esc(n.title || '通知') + '</div>' +
+  return '<div class="notify-item ' + (n.is_read ? 'read' : 'unread') + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
+    '<div class="nt-title">' + (n.is_read ? '' : '<span class="nt-dot"></span>') + esc(n.title || '通知') + (n.is_read ? '' : '<span class="nt-unread-tag">未读</span>') + '</div>' +
     '<div class="nt-body">' + esc(n.body || '') + '</div>' +
     '<div class="nt-time">' + esc(time) + countdown + '</div></div>';
 }
@@ -1639,24 +1640,19 @@ function bindNotifyItems(box) {
 function renderNotifications(rows) {
   var box = $('#notifyList'); if (!box) return;
   if (!rows.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
+  // 未读置顶、已读不折叠全部列出，视觉区分未读（高亮+红点+未读标签）与已读（淡化）
   var unread = rows.filter(function(n){ return !n.is_read; });
   var read = rows.filter(function(n){ return n.is_read; });
   var html = '';
   if (unread.length) {
+    html += '<div class="nt-group-label nt-group-unread">未读 (' + unread.length + ')</div>';
     html += unread.map(notifyItemHtml).join('');
   }
   if (read.length) {
-    html += '<div class="nt-fold-head" id="ntFoldHead">' + (notifyReadExpanded ? '▾' : '▸') + ' 已读通知 (' + read.length + ')</div>';
-    html += '<div class="nt-fold-body" style="display:' + (notifyReadExpanded ? 'block' : 'none') + '">' + read.map(notifyItemHtml).join('') + '</div>';
+    html += '<div class="nt-group-label nt-group-read">已读 (' + read.length + ')</div>';
+    html += read.map(notifyItemHtml).join('');
   }
   box.innerHTML = html;
-  var foldHead = $('#ntFoldHead');
-  if (foldHead) foldHead.onclick = function(){
-    notifyReadExpanded = !notifyReadExpanded;
-    var body = box.querySelector('.nt-fold-body');
-    foldHead.textContent = (notifyReadExpanded ? '▾' : '▸') + ' 已读通知 (' + read.length + ')';
-    if (body) body.style.display = notifyReadExpanded ? 'block' : 'none';
-  };
   bindNotifyItems(box);
 }
 async function loadNotifications() {
@@ -1880,6 +1876,25 @@ async function rejectChapter(bookId, chId) {
     toast('《' + name + '》已驳回，作者会收到审核未通过通知。');
   } catch(e) { toast('操作失败：' + e.message); }
 }
+// 一键驳回全部「正在等待审核」章节
+async function rejectAllPending() {
+  var cnt = 0;
+  USER_BOOKS.forEach(function(b){ (b.chapters || []).forEach(function(c){ if (chAwaitingReview(c)) cnt++; }); });
+  if (!cnt) return toast('没有待审核的章节');
+  // 输入统一理由（留空则默认提示修改后重新提交）；点取消则不执行
+  var input = await uiDialog({ title: '全部驳回', message: '将全部 ' + cnt + ' 章待审核内容驳回，各书作者会收到审核未通过通知。可填统一驳回理由（留空亦可）：', input: true, defaultValue: '', okText: '全部驳回', cancelText: '取消' });
+  if (input === null) return;
+  var reason = input.trim();
+  try {
+    var n = await supaFetch('/rest/v1/rpc/reject_all_pending', {
+      method: 'POST', auth: true, body: JSON.stringify({ p_reason: reason })
+    });
+    await sbLoadBooks();
+    renderAdmin(); renderCity(); renderShelf();
+    if ($('#reviewBox') && $('#reviewBox').style.display !== 'none') renderReview();
+    toast('已驳回 ' + (typeof n === 'number' ? n : cnt) + ' 章，作者已收到通知。');
+  } catch(e) { toast('操作失败：' + e.message); }
+}
 // 审阅弹层里的审核操作：调 RPC 后刷新列表 + 弹层状态
 async function reviewCurrent(approved) {
   var x = reviewCtx.list[reviewCtx.idx];
@@ -1921,6 +1936,8 @@ async function reviewCurrent(approved) {
   });
   var as = $('#adminSearch');
   if (as) as.addEventListener('input', function(){ adminQuery = as.value; renderAdmin(); });
+  var rAll = $('#adminRejectAll');
+  if (rAll) rAll.onclick = function(){ withBtnLoading(this, '驳回中…', rejectAllPending); };
 })();
 
 // ---- 作者后台 ----

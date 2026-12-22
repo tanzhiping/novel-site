@@ -304,3 +304,50 @@ begin
 end $$;
 -- 评论 UPDATE/DELETE 事件带上旧行，便于前端按 approved 变化/删除过滤
 alter table public.comments replica identity full;
+
+-- 管理员一键驳回全部「正在等待审核」章节（approved=false 且未 rejected）；
+-- 每本书给作者发一条汇总通知，返回驳回章节数
+create or replace function public.reject_all_pending(p_reason text default '')
+  returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_rec record;
+  v_chs jsonb;
+  v_i int;
+  v_c jsonb;
+  v_changed boolean;
+  v_cnt int := 0;
+  v_book_cnt int;
+  v_names text;
+begin
+  if not public.is_admin() then raise exception '只有管理员可以驳回章节'; end if;
+  for v_rec in select id, title, chapters, owner_id from public.books loop
+    v_chs := v_rec.chapters;
+    if v_chs is null or jsonb_typeof(v_chs) <> 'array' then continue; end if;
+    v_book_cnt := 0; v_names := '';
+    for v_i in 0..jsonb_array_length(v_chs) - 1 loop
+      v_c := v_chs -> v_i;
+      -- 只处理正在等待审核的章节：approved=false 且没有 rejected 标记
+      if (v_c ->> 'approved') = 'false' and coalesce((v_c ->> 'rejected')::boolean, false) = false then
+        v_chs := jsonb_set(v_chs, ARRAY[v_i::text, 'approved'], to_jsonb(false));
+        v_chs := jsonb_set(v_chs, ARRAY[v_i::text, 'rejected'], to_jsonb(true));
+        v_chs := jsonb_set(v_chs, ARRAY[v_i::text, 'reject_reason'], to_jsonb(coalesce(p_reason, '')));
+        v_cnt := v_cnt + 1;
+        v_book_cnt := v_book_cnt + 1;
+        v_names := v_names || (case when v_names <> '' then '、' else '' end) || coalesce(v_c ->> 'title', '章节');
+      end if;
+    end loop;
+    if v_book_cnt > 0 then
+      update public.books set chapters = v_chs, updated_at = now() where id = v_rec.id;
+      perform public._sync_book_approved(v_rec.id);
+      if v_rec.owner_id is not null then
+        insert into public.notifications(user_id, type, title, body, book_id, link)
+          values (v_rec.owner_id, 'chapter_reject', '审核未通过',
+            '《' || coalesce(v_rec.title, '作品') || '》有 ' || v_book_cnt || ' 章审核未通过：' ||
+            left(v_names, 60) || (case when coalesce(p_reason,'') <> '' then '。理由：' || p_reason else '，请修改后重新提交' end),
+            v_rec.id, '#book/' || v_rec.id);
+      end if;
+    end if;
+  end loop;
+  return v_cnt;
+end $$;
+grant execute on function public.reject_all_pending(text) to authenticated;
