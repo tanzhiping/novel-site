@@ -49,6 +49,7 @@ function syncApproved(row) {
 let commentRows = []; // 模拟 comments 表
 let likeRows = []; // 模拟 comment_likes 表
 let notificationRows = []; // 模拟 notifications 表
+let deleteReadCalls = []; // 记录一键删除已读通知 RPC
 let commentReviewCalls = []; // 记录评论审核/删除操作
 let claimCalls = []; // 单设备登录：会话上报
 let checkCalls = []; // 单设备登录：会话校验
@@ -216,6 +217,12 @@ await page.route(SUPA + '/**', async (route) => {
     const n = notificationRows.find((x) => x.id === body.p_id);
     if (n) { n.is_read = true; n.read_at = new Date().toISOString(); }
     return json(200, null);
+  }
+  if (url.includes('/rest/v1/rpc/delete_read_notifications')) {
+    deleteReadCalls.push(new Date().toISOString());
+    const before = notificationRows.length;
+    notificationRows = notificationRows.filter((n) => !n.is_read);
+    return json(200, before - notificationRows.length);
   }
   if (url.includes('/rest/v1/rpc/cleanup_old_notifications')) return json(200, null);
   if (url.includes('/rest/v1/books')) {
@@ -1126,6 +1133,23 @@ t('unread notice placed before read', await page.evaluate(() => {
 }));
 t('unread has visual tag', !!(await page.$('#notifyList .notify-item.unread .nt-unread-tag')));
 t('countdown shown', (await page.textContent('#notifyList')).includes('天后删除'));
+// 关闭按钮为右上角 × 符号（不是"关闭"文字按钮）
+t('notify close is × symbol', (await page.textContent('#notifyClose')).trim() === '×');
+t('notify close is small corner button', await page.$eval('#notifyClose', e => e.classList.contains('nb-close')));
+// 一键删除所有已读通知：仅删除已读、保留未读
+t('clear-read button visible when read exists', await page.$eval('#notifyClearRead', e => getComputedStyle(e).display !== 'none'));
+const delBefore = deleteReadCalls.length;
+notificationRows = [
+  { id: 'del_r1', type: 'new_comment', title: '已读1', body: 'b', link: '', is_read: true, read_at: new Date().toISOString(), created_at: new Date().toISOString() },
+  { id: 'del_r2', type: 'new_comment', title: '已读2', body: 'b', link: '', is_read: true, read_at: new Date().toISOString(), created_at: new Date().toISOString() },
+  { id: 'del_u1', type: 'new_comment', title: '未读1', body: 'b', link: '', is_read: false, created_at: new Date().toISOString() }
+];
+await page.evaluate(() => loadNotifications());
+await page.waitForTimeout(150);
+await page.click('#notifyClearRead');
+await page.waitForTimeout(400);
+t('delete_read_notifications RPC called', deleteReadCalls.length > delBefore);
+t('read notices deleted, unread kept', notificationRows.length === 1 && notificationRows[0].id === 'del_u1');
 await page.click('#notifyClose');
 await page.waitForTimeout(150);
 // 恢复为普通用户视角

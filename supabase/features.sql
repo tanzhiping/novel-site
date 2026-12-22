@@ -346,3 +346,16 @@ begin
   return v_cnt;
 end $$;
 grant execute on function public.reject_book_pending(text, text) to authenticated;
+
+-- 一键删除当前用户全部已读通知（只删自己的已读记录，返回删除条数）
+create or replace function public.delete_read_notifications()
+  returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_cnt int;
+begin
+  if auth.uid() is null then raise exception '请先登录'; end if;
+  delete from public.notifications where user_id = auth.uid() and is_read = true;
+  get diagnostics v_cnt = row_count;
+  return v_cnt;
+end $$;
+grant execute on function public.delete_read_notifications() to authenticated;

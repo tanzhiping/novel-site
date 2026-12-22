@@ -191,6 +191,8 @@ body.hide-para .para-bubble { display: none !important; }
 .nb-modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 46; width: 460px; max-width: calc(100vw - 32px); max-height: 86vh; overflow-y: auto; background: var(--card); border-radius: 16px; box-shadow: 0 16px 50px rgba(0,0,0,.3); }
 .nb-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .nb-head b { font-size: 16px; }
+.nb-close { border: 0; background: none; color: var(--dim); font-size: 24px; line-height: 1; width: 28px; height: 28px; padding: 0; cursor: pointer; }
+.nb-close:hover { color: var(--ink); }
 .nb-body { padding: 16px 18px 20px; }
 .nb-body .bookform { margin-top: 0; border: 0; padding: 0; }
 /* 通知 */
@@ -692,7 +694,7 @@ body.hide-para .para-bubble { display: none !important; }
 <!-- 通知中心 -->
 <div id="notifyMask" class="cmt-mask" style="display:none"></div>
 <div id="notifyBox" class="notify-box" style="display:none">
-  <div class="nb-head"><b>通知</b><button class="btn ghost" id="notifyClose" style="padding:6px 12px">关闭</button></div>
+  <div class="nb-head"><b>通知</b><div style="display:flex;align-items:center;gap:12px"><button class="btn ghost" id="notifyClearRead" style="padding:5px 10px;font-size:12px">删除已读</button><button class="nb-close" id="notifyClose" title="关闭" aria-label="关闭">×</button></div></div>
   <div class="notify-list" id="notifyList"></div>
 </div>
 <!-- 统一应用内弹窗：轻提示 + 确认/输入 -->
@@ -707,12 +709,12 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.0455-42d43e8a</div>
+<div class="buildver" id="buildVer">版本 20261223.0509-bdf8926a</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=4579d80a30"></script>
-<script src="app.js?v=f48f2c08c0"></script>
+<script src="app.js?v=9c3b89713d"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

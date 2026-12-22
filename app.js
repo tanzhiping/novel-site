@@ -1663,10 +1663,12 @@ function bindNotifyItems(box) {
 function renderNotifications(rows) {
   var box = $('#notifyList'); if (!box) return;
   notifyRowsCache = rows || [];
-  if (!notifyRowsCache.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
   // 未读置顶、已读不折叠全部列出，按真实 is_read 分组（高亮仅作背景提示，不影响分类）
   var unread = notifyRowsCache.filter(function(n){ return !n.is_read; });
   var read = notifyRowsCache.filter(function(n){ return !!n.is_read; });
+  var clearBtn = $('#notifyClearRead');
+  if (clearBtn) clearBtn.style.display = read.length ? '' : 'none'; // 仅有已读通知时显示「删除已读」
+  if (!notifyRowsCache.length) { box.innerHTML = '<p class="notify-empty">暂无通知</p>'; return; }
   var html = '';
   if (unread.length) {
     html += '<div class="nt-group-label nt-group-unread">未读 (' + unread.length + ')</div>';
@@ -1720,12 +1722,25 @@ async function openNotify() {
   }
 }
 function closeNotify() { notifyVisualUnread = {}; $('#notifyMask').style.display = 'none'; $('#notifyBox').style.display = 'none'; }
+// 一键删除当前用户全部已读通知
+async function deleteReadNotifications() {
+  var readCnt = notifyRowsCache.filter(function(n){ return !!n.is_read; }).length;
+  if (!readCnt) return toast('没有已读通知可删除');
+  if (!await uiConfirm('删除全部 ' + readCnt + ' 条已读通知？此操作不可恢复。')) return;
+  try {
+    await supaFetch('/rest/v1/rpc/delete_read_notifications', { method:'POST', auth:true, body: JSON.stringify({}) });
+    notifyVisualUnread = {};
+    await loadNotifications();
+    toast('已删除 ' + readCnt + ' 条已读通知');
+  } catch(e) { toast('删除失败：' + e.message); }
+}
 (function bindNotify(){
   ['bellBtn','bellBtnDesk'].forEach(function(id){
     var el = document.getElementById(id); if (el) el.onclick = openNotify;
   });
   var m = $('#notifyMask'); if (m) m.onclick = closeNotify;
   var c = $('#notifyClose'); if (c) c.onclick = closeNotify;
+  var cr = $('#notifyClearRead'); if (cr) cr.onclick = function(){ withBtnLoading(this, '删除中…', deleteReadNotifications); };
 })();
 
 // ---- 评论管理：分待审核/已审核，审核通过/下架/删除 ----
