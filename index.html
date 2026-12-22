@@ -127,6 +127,12 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
 .import-preview .ch-list div { padding: 6px 10px; font-size: 12px; border-bottom: 1px solid var(--line); }
 .import-preview .ch-list div:last-child { border: 0; }
 .draft-tag { font-size: 10px; color: #fff; background: var(--dim); border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
+/* 审核状态徽标 */
+.adm-badge { font-size: 11px; border-radius: 4px; padding: 2px 7px; font-weight: 600; white-space: nowrap; }
+.adm-badge.on { color: #1a7f37; background: #e6f4ea; }
+.adm-badge.off { color: #b35900; background: #fff3e0; }
+body.dark .adm-badge.on { color: #7ee2a0; background: #1b3a25; }
+body.dark .adm-badge.off { color: #ffc271; background: #3d2e18; }
 .pub-note { font-size: 12px; color: var(--dim); margin-top: 10px; line-height: 1.6; }
 .tokenbox { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 12px; }
 .tokenbox .tok-row { display: flex; gap: 8px; }
@@ -219,6 +225,8 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
   #p-author > h2, #p-author > .sub { grid-column: 1 / -1; }
   #authBox { grid-column: 1; margin-top: 0; }
   #authorBooks { grid-column: 2; }
+  /* 管理后台：桌面两栏不强制，沿用普通块 */
+  #p-admin.on { display: block; }
   /* 底部版本 */
   .buildver { padding-bottom: 24px; }
 }
@@ -233,6 +241,7 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
       <a href="#shelf" data-nav="shelf">书架</a>
       <a href="#city" data-nav="city">书城</a>
       <a href="#author" data-nav="author">作者中心</a>
+      <a href="#admin" data-nav="admin" id="deskAdminNav" style="display:none">管理后台</a>
     </nav>
     <div class="desk-search">
       <input id="deskSearch" placeholder="搜索书名 / 作者 / 标签，回车搜索">
@@ -335,13 +344,24 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
     <div id="importView" style="display:none;margin-top:16px"></div>
     <div id="editor" class="editor" style="display:none"></div>
   </section>
+
+  <!-- admin（管理员审核后台，仅管理员可见） -->
+  <section class="page" id="p-admin">
+    <div class="desk-hero">
+      <div><h1>管理后台</h1><p>审核新书上架，下架不合格小说</p></div>
+      <div class="hero-stat"><div><b id="adminPendingCount">0</b><span>待审核</span></div></div>
+    </div>
+    <h1 class="mob-only">管理后台</h1>
+    <p class="sub" id="adminHint">审核 novels：通过后所有人可见；下架后仅作者本人可见。</p>
+    <div id="adminList" style="margin-top:16px"></div>
+  </section>
 </div>
-<div class="buildver" id="buildVer">版本 20261222.1151-6b543ec3</div>
+<div class="buildver" id="buildVer">版本 20261222.1229-20754aa3</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=74350aa3ce"></script>
 <script src="data/novels.js?v=3dcd06916d"></script>
-<script src="app.js?v=a7683b62f3"></script>
+<script src="app.js?v=72cd875f8c"></script>
 <script>
 // ---- PWA：注册 Service Worker + 安装到桌面 ----
 (function(){

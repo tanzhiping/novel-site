@@ -25,6 +25,8 @@ const calls = [];
 let shelfRows = []; // 模拟云书架
 let forceExpired = false; // 测试用：让下一次带鉴权请求返回 401 JWT expired
 let refreshCalls = 0; // 统计刷新令牌请求次数
+let adminUids = []; // 模拟 admins 表：哪些 uid 是管理员（初始为空，测试用户是普通作者）
+let reviewCalls = []; // 记录审核操作（set_book_approved 调用）
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -56,14 +58,29 @@ await page.route(SUPA + '/**', async (route) => {
     return json(401, { message: 'JWT expired' });
   }
   if (url.includes('/auth/v1/logout')) return json(204, {});
+  // 模拟 admins 表查询（前端 sbCheckAdmin 用）：返回当前用户是否在 admins 表
+  if (url.includes('/rest/v1/admins')) {
+    const m = url.match(/user_id=eq\.([^&]+)/);
+    const uid = m ? decodeURIComponent(m[1]) : null;
+    return json(200, adminUids.indexOf(uid) >= 0 ? [{ user_id: uid }] : []);
+  }
+  // 模拟审核 RPC set_book_approved
+  if (url.includes('/rest/v1/rpc/set_book_approved')) {
+    reviewCalls.push({ id: body.p_id, approved: body.p_approved });
+    const row = rows.find((r) => r.id === body.p_id);
+    if (row) row.approved = body.p_approved;
+    return json(200, null);
+  }
   if (url.includes('/rest/v1/books')) {
     if (method === 'GET') {
-      // 模拟 RLS：返回公版书(owner_id null) + 当前用户的书
-      const visible = rows.filter((r) => r.owner_id === null || r.owner_id === UID);
+      // 模拟 RLS：公版书(owner_id null) + 已上架书(approved) + 当前用户自己的书（含待审核）
+      const isAdmin = adminUids.indexOf(UID) >= 0;
+      const visible = rows.filter((r) => r.owner_id === null || r.approved === true || r.owner_id === UID || isAdmin);
       return json(200, visible);
     }
     if (method === 'POST') {
-      const rec = Object.assign({}, body);
+      // 模拟数据库默认值：新书 approved=false（待审核）
+      const rec = Object.assign({ approved: false }, body);
       rows.push(rec);
       return json(201, [rec]);
     }
@@ -290,6 +307,10 @@ t('new book parsed tags correctly', created && Array.isArray(created.tags) && cr
 t('new book saved custom cover', typeof created.cover === 'string' && created.cover.indexOf('data:image/jpeg') === 0);
 t('new book appears in my list', (await page.textContent('#authorBooks')).includes('我的测试小说'));
 // 自定义封面要在书城正确渲染（回归：CSS url() 用双引号会截断 style 属性）
+// 新书默认待审核不在书城，这里临时把 mock 数据标记为已上架来验证封面渲染，随后还原
+const coverRec = rows.find((r) => r.title === '我的测试小说');
+if (coverRec) coverRec.approved = true;
+await page.evaluate(() => sbLoadBooks().then(function(){ renderCity(); }));
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(250);
 t('custom cover renders in city card', await page.evaluate(() => {
@@ -298,6 +319,8 @@ t('custom cover renders in city card', await page.evaluate(() => {
   var st = card.querySelector('.cover').getAttribute('style') || '';
   return st.indexOf('data:image/jpeg') >= 0 && st.indexOf('base64') >= 0;
 }));
+if (coverRec) coverRec.approved = false;
+await page.evaluate(() => sbLoadBooks());
 await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(250);
 
@@ -417,9 +440,65 @@ t('published book not in shelf', !(await page.textContent('#shelf')).includes('�
 t('published book not in shelfIds', await page.evaluate((id) => JSON.parse(localStorage.getItem('yg-shelf') || '[]').indexOf(id) < 0, created.id));
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
-t('published book visible in city', (await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+t('pending book hidden from city', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+t('pending badge shown in author list', (await page.textContent('#authorBooks')).includes('待审核'));
 
-// ---- 下架书 ----
+// ---- 非管理员看不到管理入口 ----
+await page.evaluate(() => location.hash = '#author');
+await page.waitForTimeout(200);
+t('no admin tab for normal user', !(await page.textContent('#topRight')).includes('管理'));
+t('no desk admin nav for normal user', await page.$eval('#deskAdminNav', e => getComputedStyle(e).display === 'none'));
+
+// ---- 管理员审核流程 ----
+// 把当前用户加入 admins 表，重新登录触发 sbCheckAdmin
+adminUids = [UID];
+await page.evaluate(() => { window.confirm = () => true; });
+await page.click('#btnLogout');
+await page.waitForTimeout(300);
+await page.fill('#authEmail', 'author@test.com');
+await page.fill('#authPass', 'secret123');
+await page.click('#btnLogin');
+await page.waitForTimeout(700);
+t('admin tab visible for admin', (await page.textContent('#topRight')).includes('管理'));
+t('desk admin nav visible for admin', await page.$eval('#deskAdminNav', e => getComputedStyle(e).display !== 'none'));
+// 进入管理后台
+await page.evaluate(() => location.hash = '#admin');
+await page.waitForTimeout(350);
+t('admin panel opened', await page.evaluate(() => document.querySelector('#p-admin').classList.contains('on')));
+t('admin lists the pending book', (await page.textContent('#adminList')).includes('我的测试小说（改名）'));
+t('admin pending count is 1', (await page.textContent('#adminPendingCount')).trim() === '1');
+// 审核通过上架
+const reviewId = created.id;
+await page.click('#adminList [data-on]');
+await page.waitForTimeout(700);
+t('review RPC called to approve', reviewCalls.some(c => c.id === reviewId && c.approved === true));
+t('approved book shows 已上架 badge', (await page.textContent('#adminList')).includes('已上架'));
+t('admin pending count now 0', (await page.textContent('#adminPendingCount')).trim() === '0');
+// 上架后书城可见
+await page.evaluate(() => location.hash = '#city');
+await page.waitForTimeout(300);
+t('approved book visible in city', (await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+// 管理员下架
+await page.evaluate(() => location.hash = '#admin');
+await page.waitForTimeout(300);
+await page.click('#adminList [data-off]');
+await page.waitForTimeout(700);
+t('review RPC called to take down', reviewCalls.some(c => c.id === reviewId && c.approved === false));
+await page.evaluate(() => location.hash = '#city');
+await page.waitForTimeout(300);
+t('taken-down book hidden from city again', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
+// 恢复为普通用户视角：退出并用非管理员身份登录，避免影响后续断言
+adminUids = [];
+await page.evaluate(() => location.hash = '#author');
+await page.waitForTimeout(200);
+await page.click('#btnLogout');
+await page.waitForTimeout(300);
+await page.fill('#authEmail', 'author@test.com');
+await page.fill('#authPass', 'secret123');
+await page.click('#btnLogin');
+await page.waitForTimeout(600);
+
+// ---- 下架书（作者自己删除整本）----
 await page.evaluate(() => location.hash = '#author');
 await page.waitForTimeout(250);
 await page.click('#authorBooks [data-book]');

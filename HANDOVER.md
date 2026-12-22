@@ -27,7 +27,7 @@ novel-site/
 ├── manifest.webmanifest  # PWA 清单（standalone 安装、图标、主题色）
 ├── sw.js                 # Service Worker（HTML network-first + 带hash静态资源 cache-first + API 不缓存）
 ├── icons/                # PWA 图标（192/512/maskable/apple-touch，"兔"字渐变）
-├── tools/smoke.mjs       # 主无头测试（105 项，mock Supabase API，手机视口）
+├── tools/smoke.mjs       # 主无头测试（119 项，mock Supabase API，手机视口，含管理员审核流程）
 ├── tools/import-test.mjs # 导入功能测试（21 项，自包含 TXT/EPUB 样本）
 ├── tools/desk-test.mjs   # 响应式双 UI 测试（22 项，手机+桌面视口切换）
 └── tools/pwa-test.mjs    # PWA 测试（13 项，manifest/SW注册/预缓存/安装卡）
@@ -76,6 +76,7 @@ novel-site/
 - **功能卡**（点屏幕中间弹出，底部面板，2026-12 极简版）：**主视图** = 进度(居中) + **☰目录图标按钮**（位于上一章左侧，是 `.rp-row` 第一个按钮；点它展开限高46vh滚动列表在按钮行上方，当前章高亮，再点收起）+ 一行 4 个**纯图标按钮** ☰目录 / ‹上一章 / ›下一章 / ⚙设置（无文字，只有 `title` 提示）。**已删除**顶部"返回书架/书名/关闭"三按钮(`#rpBack/#rpClose/#rpBookTitle`)——关闭靠点遮罩，返回靠顶部章节条区域的返回箭头。**设置子视图** `#rpSettingsView`（点 ⚙ 进入，‹图标返回）= 字号/行距/阅读方式/主题。`openPanel()` 默认回主视图并收起目录；`syncSettingLabels()` 同步设置显示值；设置改动仍即时作用于 `#sheet`。⚠️ 改按钮 id 后要同步清理 app.js 里的 onclick 绑定（曾因删元素忘删绑定报错），现在无 rpClose/rpBack/rpClose2/rpTocCount/rpTocArrow 引用
 - 5 部公版经典全文（Gutenberg 繁转简）
 - Supabase 邮箱注册/登录/登出 + 笔名设置
+- **管理员审核系统（2026-12）**：先审核后上架。数据库 `supabase/admin.sql`（需用户在 Supabase SQL Editor 手动执行一次）：`books` 加 `approved` 布尔字段（默认 false=待审核）、新建 `admins` 表（user_id 主键，可加多个管理员）、`is_admin()` security-definer 函数、RLS 读策略改为「已上架/自己的/管理员」、作者 update 策略 + 管理员 update/delete 策略、**触发器 `books_guard_approved`**（作者改内容时强制保留 approved，堵住自己上架漏洞）、RPC `set_book_approved(p_id,p_approved)`（管理员专用）。前端：`sbLoadBooks` 改为带登录态读取（匿名只读已上架、作者读自己全部、管理员读全部），书卡/书城 `renderCity` 过滤 `approved===false`；作者后台显示「待审核/已上架」徽标；新增 `#p-admin` 管理后台（`openAdmin/renderAdmin/reviewBook`），管理员登录后导航多「管理」入口（手机 tabs + 桌面 `#deskAdminNav`）；`sbCheckAdmin()` 查 admins 表判定 `isAdmin`，登录/注册/退出/boot 后刷新。用户操作说明见 `管理员设置说明.md`。⚠️ 加管理员靠 SQL `insert into admins select id from auth.users where email=...`（对方须先注册）。⚠️ 登录/退出后必须重走 `go(cur)` 才能刷新手机端 tabs 管理入口（曾漏掉导致入口不显示）
 - 作者后台：创建书（可填简介+标签+封面）/ 写章 / **存草稿与发布分离**（编辑器两个按钮：存草稿只留本机、发布上线；已发布章也可先存草稿再发布覆盖）/ **删除章节**（草稿删本机、已发布章 PATCH chapters 移除，列表每项都有"删"）/ 编辑书籍信息（书名/简介/标签/状态/封面）/ 下架整本，全部服务端校验 owner
 - 章节按序排列：`chapterNo(title)` 提取"第N章"（支持中文/阿拉伯数字，如第十二章/第 12 章），`sortChapters()` 排序；作者列表、读者目录、存储数组都按序（无章节号的置后）
 - **自定义封面（本地图片）**：通用选择器 `coverPickerHtml/bindCoverPicker/compressImage`（上传本地图片→canvas 压缩成 300×420 JPEG data URL），接入创建新书(nbCover)/编辑书籍信息(biCover)/导入本地书(impCover)；封面存 data URL 字符串，兼容旧渐变数组（`cover()`/`parseCover()` 双兼容）。作者后台已取消上传入口（导入只在书架页，给自己看）。草稿覆盖线上章时列表显示"有未发布修改"徽标
@@ -120,7 +121,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：105 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：119 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：21 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

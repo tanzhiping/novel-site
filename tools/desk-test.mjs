@@ -37,7 +37,7 @@ t('desktop: hero visible', await d.$eval('#p-shelf .desk-hero', e => getComputed
 t('desktop: m-only titles hidden', await d.$eval('#p-shelf .mob-only', e => getComputedStyle(e).display === 'none'));
 t('desktop: wrap max-width 1240', await d.$eval('.wrap', e => getComputedStyle(e).maxWidth === '1240px'));
 t('desktop: only one page visible', (await d.$$eval('.page.on', e => e.length)) === 1);
-t('desktop: nav has 3 items', (await d.$$eval('.desk-nav a', e => e.length)) === 3);
+t('desktop: nav has 3 visible items', (await d.$$eval('.desk-nav a', (els) => els.filter(e => getComputedStyle(e).display !== 'none').length)) === 3);
 t('desktop: user area present', !!(await d.$('#deskUser')));
 
 // 书城：5列 + 导航高亮

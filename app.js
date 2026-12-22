@@ -100,6 +100,19 @@ var session = store.get('session', null);
 var me = function() { return session && session.user ? session.user : null; };
 var myUid = function() { var u = me(); return u ? u.id : null; };
 var displayName = function() { return store.get('nick', '') || (me() ? me().email.split('@')[0] : '读者'); };
+var isAdmin = false; // 当前登录用户是否管理员（登录后从 admins 表判定）
+
+// 从 admins 表判断当前用户是否管理员；未登录或读不到则视为非管理员
+async function sbCheckAdmin() {
+  var uid = myUid();
+  isAdmin = false;
+  if (!SUPA_READY || !uid) return isAdmin;
+  try {
+    var rows = await supaFetch('/rest/v1/admins?user_id=eq.' + encodeURIComponent(uid) + '&select=user_id');
+    isAdmin = Array.isArray(rows) && rows.length > 0;
+  } catch(e) { isAdmin = false; }
+  return isAdmin;
+}
 
 // ---- 数据：静态公版书 + Supabase 用户书 ----
 var PUBLIC_BOOKS = Array.isArray(window.__NOVELS__) ? window.__NOVELS__ : [];
@@ -182,12 +195,14 @@ async function supaFetch(path, opts) {
 }
 async function sbLoadBooks() {
   if (!SUPA_READY) return;
-  var rows = await supaFetch('/rest/v1/books?select=*', { auth: false });
+  // 带登录态读取：未登录=只读到已上架书；作者=额外读到自己的待审核书；管理员=读到全部
+  var rows = await supaFetch('/rest/v1/books?select=*');
   // 过滤掉 owner_id 为空的公版书（它们由静态 novels.js 提供，避免重复显示）
   USER_BOOKS = (rows || []).filter(function(b){ return !!b.owner_id; }).map(function(b){
     return {
       id: b.id, title: b.title, author: b.author, tags: b.tags || [], status: b.status,
       summary: b.summary,
+      approved: b.approved === true, // 审核状态：true=已上架，false=待审核/已下架
       cover: parseCover(b.cover),
       chapters: sortChapters(typeof b.chapters === 'string' ? JSON.parse(b.chapters) : (b.chapters || [])),
       owner_id: b.owner_id, owner_name: b.owner_name || ''
@@ -250,19 +265,21 @@ function requireLogin() {
 }
 
 // ---- 导航 ----
-var pages = { shelf: $('#p-shelf'), city: $('#p-city'), book: $('#p-book'), reader: $('#reader'), author: $('#p-author') };
+var pages = { shelf: $('#p-shelf'), city: $('#p-city'), book: $('#p-book'), reader: $('#reader'), author: $('#p-author'), admin: $('#p-admin') };
 var cur = 'shelf';
 function go(name) {
   cur = name;
   document.body.classList.toggle('reading', name === 'reader'); // 阅读器禁用浏览器 overscroll 下拉刷新
   for (var k in pages) pages[k].classList.toggle('on', k === name);
   $('#back').hidden = name === 'shelf' || name === 'city';
-  $('#topTitle').textContent = ({ shelf: '兔子', city: '书城', book: '', reader: '', author: '作者后台' })[name];
+  $('#topTitle').textContent = ({ shelf: '兔子', city: '书城', book: '', reader: '', author: '作者后台', admin: '管理后台' })[name];
+  var adminTab = isAdmin ? '<a href="#admin" class="' + (name === 'admin' ? 'on' : '') + '">管理</a>' : '';
   var tabs = '<div class="navtabs">' +
     '<a href="#shelf" class="' + (name === 'shelf' ? 'on' : '') + '">书架</a>' +
     '<a href="#city" class="' + (name === 'city' ? 'on' : '') + '">书城</a>' +
-    '<a href="#author" class="' + (name === 'author' ? 'on' : '') + '">作者</a></div>';
-  $('#topRight').innerHTML = (name === 'shelf' || name === 'city' || name === 'author') ? tabs : '';
+    '<a href="#author" class="' + (name === 'author' ? 'on' : '') + '">作者</a>' +
+    adminTab + '</div>';
+  $('#topRight').innerHTML = (name === 'shelf' || name === 'city' || name === 'author' || (isAdmin && name === 'admin')) ? tabs : '';
   // 桌面导航高亮
   var dn = $('#deskNav');
   if (dn) dn.querySelectorAll('[data-nav]').forEach(function(a) {
@@ -274,18 +291,21 @@ function go(name) {
 // 桌面端右上角用户区：未登录显示登录/注册，已登录显示笔名
 function renderDeskUser() {
   var box = $('#deskUser'); if (!box) return;
+  var adminLink = isAdmin ? ' · <a href="#admin">管理后台</a>' : '';
   if (me()) {
     var nick = displayName();
-    box.innerHTML = '<span class="du-nick">' + esc(nick) + '</span> · <a href="#author">作者中心</a>';
+    box.innerHTML = '<span class="du-nick">' + esc(nick) + '</span> · <a href="#author">作者中心</a>' + adminLink;
   } else {
     box.innerHTML = '<a href="#author">登录 / 注册</a>';
   }
+  var dn = $('#deskAdminNav'); if (dn) dn.style.display = isAdmin ? '' : 'none';
 }
 $('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : '#shelf'; };
 function route() {
   if (!BOOKS.length) return;
   var h = location.hash;
   if (h === '#author') openAuthor();
+  else if (h === '#admin') openAdmin();
   else if (h === '#city') openCity();
   else if (h.indexOf('#read/') === 0) openContinue(h.slice(6));
   else if (h.indexOf('#book/') === 0) openBook(h.slice(6));
@@ -339,8 +359,9 @@ var cityQuery = '';
 function openCity() { go('city'); renderCity(); }
 function renderCity() {
   var q = cityQuery.trim().toLowerCase();
-  // 书城只展示线上书（公版+用户发布），本机导入的书不在书城出现
+  // 书城只展示已上架书（公版书 + approved 的用户书）；待审核/已下架的用户书不出现；本机导入书也不在书城
   var list = PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b) {
+    if (b.approved === false) return false; // 未上架的用户书对外隐藏
     if (!q) return true;
     var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
     return hay.indexOf(q) >= 0;
@@ -703,6 +724,54 @@ $('#fontDown').onclick = function() { state.font = Math.max(14, val(state.font, 
 $('#fontUp').onclick = function() { state.font = Math.min(24, val(state.font, 17) + 1); $('#sheet').style.fontSize = state.font + 'px'; };
 $('#nightBtn').onclick = function() { document.body.classList.toggle('dark'); };
 
+// ---- 管理员审核后台 ----
+function openAdmin() {
+  go('admin');
+  // 管理员身份可能尚未检测完成（页面刚加载），检测完成后由 boot/doLogin 链触发 renderAdmin。
+  if (isAdmin) renderAdmin();
+  else if (!SUPA_READY || (!me())) { alert('请先以管理员账号登录'); go('shelf'); }
+}
+function renderAdmin() {
+  var box = $('#adminList'); if (!box) return;
+  // 仅列出用户发布的书（公版书由静态 novels.js 提供，无需审核）
+  var list = USER_BOOKS.slice();
+  var pending = list.filter(function(b){ return !b.approved; }).length;
+  var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
+  if (!list.length) {
+    box.innerHTML = '<p class="sub">还没有用户发布的作品。</p>';
+    return;
+  }
+  box.innerHTML = list.map(function(b) {
+    var badge = b.approved
+      ? '<span class="adm-badge on">已上架</span>'
+      : '<span class="adm-badge off">待审核</span>';
+    var act = b.approved
+      ? '<button class="btn ghost adm-btn" data-off="' + esc(b.id) + '" style="flex:none;padding:8px 14px">下架</button>'
+      : '<button class="btn adm-btn" data-on="' + esc(b.id) + '" style="flex:none;padding:8px 14px">通过上架</button>';
+    return '<div class="adm-row" style="display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px">' +
+      '<div class="adm-cover" style="' + cover(b) + ';width:40px;height:56px;border-radius:5px;flex:none;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center">' + esc(b.title.slice(0,2)) + '</div>' +
+      '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px"><b>' + esc(b.title) + '</b>' + badge + '</div>' +
+      '<div class="sub">' + esc(b.author) + ' · ' + (b.chapters || []).length + ' 章' + (b.owner_name ? ' · ' + esc(b.owner_name) : '') + '</div></div>' +
+      act + '</div>';
+  }).join('');
+  box.querySelectorAll('[data-on]').forEach(function(btn){ btn.onclick = function(){ reviewBook(btn.getAttribute('data-on'), true); }; });
+  box.querySelectorAll('[data-off]').forEach(function(btn){ btn.onclick = function(){ reviewBook(btn.getAttribute('data-off'), false); }; });
+}
+async function reviewBook(id, approved) {
+  var b = bookById(id);
+  var name = b ? b.title : '这本书';
+  if (!confirm('确定要将《' + name + '》' + (approved ? '审核通过并上架？所有人都能看到。' : '下架？读者将无法在书城看到。'))) return;
+  try {
+    await supaFetch('/rest/v1/rpc/set_book_approved', {
+      method: 'POST', auth: true,
+      body: JSON.stringify({ p_id: id, p_approved: approved })
+    });
+    await sbLoadBooks();
+    renderAdmin(); renderCity(); renderShelf(); renderAuthorBooks();
+    alert('《' + name + '》已' + (approved ? '上架' : '下架') + '。');
+  } catch(e) { alert('操作失败：' + e.message); }
+}
+
 // ---- 作者后台 ----
 var aBook = null, editingId = null, editingPublished = false;
 function renderAuthUI() {
@@ -734,7 +803,10 @@ async function doLogin() {
     await sbLogin(email, pass);
     await sbLoadBooks();
     await sbLoadShelf();
-    renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity(); renderDeskUser();
+    await sbCheckAdmin();
+    renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+    if (cur === 'admin') { if (isAdmin) { go('admin'); renderAdmin(); } else go('shelf'); }
+    else go(cur); // 重新走导航，刷新管理入口
     alert('登录成功');
   } catch(e) { alert('登录失败：' + e.message); }
 }
@@ -748,7 +820,9 @@ async function doSignup() {
       setSession(d);
       await sbLoadBooks();
       await sbLoadShelf();
-      renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity(); renderDeskUser();
+      await sbCheckAdmin();
+      renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+      go(cur);
       alert('注册成功，已自动登录');
     } else {
       alert('注册成功！请查收验证邮件后登录（若邮箱验证已开启）');
@@ -757,8 +831,10 @@ async function doSignup() {
 }
 async function doLogout() {
   await sbLogout();
+  isAdmin = false;
   USER_BOOKS = []; rebuildBooks();
-  renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity(); renderDeskUser();
+  renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
+  go(cur === 'admin' ? 'shelf' : cur);
   alert('已退出');
 }
 function myBooks() {
@@ -771,8 +847,11 @@ function renderAuthorBooks() {
     ? mine.map(function(b) {
         var ds = obj(drafts[b.id]);
         var n = Object.keys(ds).length;
+        var badge = b.approved
+          ? '<span class="adm-badge on">已上架</span>'
+          : '<span class="adm-badge off">待审核</span>';
         return '<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px">' +
-          '<div><b>' + esc(b.title) + '</b><div class="sub">共 ' + (b.chapters || []).length + ' 章 · ' + n + ' 篇草稿</div></div>' +
+          '<div><div style="display:flex;align-items:center;gap:8px"><b>' + esc(b.title) + '</b>' + badge + '</div><div class="sub">共 ' + (b.chapters || []).length + ' 章 · ' + n + ' 篇草稿</div></div>' +
           '<button class="btn ghost" style="flex:none;padding:8px 16px" data-book="' + esc(b.id) + '">管理章节</button></div>';
       }).join('')
     : '<p class="sub" style="margin-top:14px">' + (me() ? '你还没有书，在下方创建一本即可开始写作。' : '登录后即可创建和管理自己的书。') + '</p>';
@@ -783,6 +862,7 @@ function renderAuthorBooks() {
       '<input id="newBookTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级">' +
       '<div class="hint">标签用中文或英文逗号分隔，最多 6 个</div>' +
       coverPickerHtml('nbCover', DEFAULT_COVER) +
+      '<div class="hint">新书发布后需管理员审核通过才会在书城显示，创建后为「待审核」状态。</div>' +
       '<button class="btn" id="makeBook" style="width:100%">创建</button>' +
       '</div>' : '');
   $('#authorBooks').querySelectorAll('[data-book]').forEach(function(btn){ btn.onclick = function(){ openAuthorBook(btn.getAttribute('data-book')); }; });
@@ -1317,9 +1397,11 @@ function boot() {
   renderShelf();
   renderCity();
   if (SUPA_READY) {
-    sbLoadBooks().then(function(){ return sbLoadShelf(); }).then(function(){
-      renderShelf(); renderCity();
+    sbLoadBooks().then(function(){ return sbLoadShelf(); }).then(function(){ return sbCheckAdmin(); }).then(function(){
+      renderShelf(); renderCity(); renderDeskUser();
       if (cur === 'author') renderAuthorBooks();
+      // 直接访问 #admin：检测完成后，管理员渲染列表，非管理员踢回书架
+      if (cur === 'admin') { if (isAdmin) renderAdmin(); else go('shelf'); }
     }).catch(function(e){ console.error('加载用户书失败', e); });
   }
   if (location.hash) route(); else go('shelf');
