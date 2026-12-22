@@ -564,7 +564,28 @@ if (typeof document !== 'undefined') {
     }
   });
 }
-// ---- Realtime：订阅 user_sessions 变更，新登录即时挤下线（心跳轮询作兜底）----
+// ---- Realtime 触发的即时刷新（审核结果 / 新通知）----
+var rtNotifyTimer = null, rtBookTimer = null;
+function onRealtimeNotify(rec) {
+  // 轻提示新通知标题（避免与多次连续通知刷屏，简单节流）
+  if (rec && rec.title) toast('🔔 ' + rec.title);
+  if (rtNotifyTimer) clearTimeout(rtNotifyTimer);
+  rtNotifyTimer = setTimeout(function(){ rtNotifyTimer = null; loadNotifications(); }, 200);
+}
+function onRealtimeBookUpdate() {
+  // 管理员审核后 books 变更 + notifications INSERT 常同时到来，防抖合并刷新
+  if (rtBookTimer) clearTimeout(rtBookTimer);
+  rtBookTimer = setTimeout(function(){
+    rtBookTimer = null;
+    if (!session || !session.user) return;
+    sbLoadBooks().then(function(){
+      renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity(); renderDeskUser();
+      if (cur === 'admin' && isAdmin) renderAdmin();
+      loadNotifications(); // 顺带刷新审核结果通知
+    }).catch(function(e){ console.error('实时刷新书籍失败', e); });
+  }, 300);
+}
+// ---- Realtime：订阅本人会话/通知/书籍变更，即时挤下线 + 即时收通知与审核结果（心跳轮询作兜底）----
 var sessionRealtime = null; // { ws, hb, retry, closed }
 function stopSessionRealtime() {
   var rt = sessionRealtime; sessionRealtime = null;
@@ -586,12 +607,17 @@ function startSessionRealtime() {
   rt.ws = ws;
   ws.onopen = function() {
     rt.retry = 0;
-    // 带用户 JWT 订阅本人会话行的 UPDATE（RLS 确保只收到自己的变更）
+    // 带用户 JWT 订阅本人相关三张表的变更（RLS 确保只收到自己的行）：
+    //   user_sessions UPDATE → 挤下线；notifications INSERT → 新通知；books UPDATE → 审核状态变化
     ws.send(JSON.stringify({
       topic: 'realtime:session', event: 'phx_join', ref: '1',
       payload: {
         access_token: session ? session.access_token : token,
-        config: { postgres_changes: [{ event: 'UPDATE', schema: 'public', table: 'user_sessions', filter: 'user_id=eq.' + uid }] }
+        config: { postgres_changes: [
+          { event: 'UPDATE', schema: 'public', table: 'user_sessions', filter: 'user_id=eq.' + uid },
+          { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + uid },
+          { event: 'UPDATE', schema: 'public', table: 'books', filter: 'owner_id=eq.' + uid }
+        ] }
       }
     }));
     // Phoenix 心跳保活（每 25s）
@@ -602,10 +628,18 @@ function startSessionRealtime() {
   ws.onmessage = function(ev) {
     var m; try { m = JSON.parse(ev.data); } catch(e) { return; }
     if (m.event !== 'postgres_changes' || !m.payload || !m.payload.data || !m.payload.data.record) return;
-    var newSid = m.payload.data.record.sid;
-    // 服务端 sid 已变（不是本设备的 sid）→ 立即挤下线
-    if (newSid && session && session.sid && newSid !== session.sid && m.payload.data.record.user_id === uid) {
-      onKickedOut();
+    var d = m.payload.data, rec = d.record, tbl = d.table;
+    if (tbl === 'user_sessions') {
+      // 服务端 sid 已变（不是本设备的 sid）→ 立即挤下线
+      if (rec.sid && session && session.sid && rec.sid !== session.sid && rec.user_id === uid) onKickedOut();
+    } else if (tbl === 'notifications') {
+      // 收到新通知：即时刷新角标/列表，并轻提示（审核/评论/点赞等）
+      if (rec.user_id === uid) {
+        onRealtimeNotify(rec);
+      }
+    } else if (tbl === 'books') {
+      // 本人书籍被审核（章节/整本/评论状态联动）：即时刷新书籍与通知
+      if (rec.owner_id === uid) onRealtimeBookUpdate();
     }
   };
   ws.onclose = function() {

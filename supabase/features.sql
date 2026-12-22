@@ -253,3 +253,40 @@ begin
   end if;
 end $$;
 grant execute on function public.set_book_all_chapters(text, boolean) to authenticated;
+
+-- ==================== 评论审核通过发通知 + Realtime 实时推送 ====================
+-- 评论审核通过时给评论作者写通知（下架不通知，避免打扰）
+create or replace function public.set_comment_approved(p_id uuid, p_approved boolean)
+  returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_user uuid;
+  v_book text;
+  v_btitle text;
+  v_para int;
+begin
+  if not public.is_admin() then raise exception '只有管理员可以审核评论'; end if;
+  select user_id, book_id, para into v_user, v_book, v_para from public.comments where id = p_id;
+  if v_user is null then return; end if;
+  update public.comments set approved = p_approved where id = p_id;
+  if p_approved then
+    select title into v_btitle from public.books where id = v_book;
+    insert into public.notifications(user_id, type, title, body, book_id, link)
+      values (v_user, 'comment_approved', '评论已通过',
+              '你在《' || coalesce(v_btitle, '作品') || '》的' ||
+              (case when v_para is not null then '段评' else '书评' end) || '已审核通过',
+              v_book, '#book/' || coalesce(v_book, ''));
+  end if;
+end $$;
+grant execute on function public.set_comment_approved(uuid, boolean) to authenticated;
+
+-- 把 notifications / books 加入 Realtime publication，作者端订阅本人变更即时刷新通知与审核状态
+-- （user_sessions 已在 auth.sql 加入；此处幂等判断，避免重复 add 报错）
+do $$
+declare t text;
+begin
+  foreach t in array array['notifications', 'books'] loop
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;

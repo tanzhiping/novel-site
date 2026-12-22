@@ -169,6 +169,11 @@ await page.route(SUPA + '/**', async (route) => {
     commentReviewCalls.push({ id: body.p_id, approved: body.p_approved });
     const c = commentRows.find((r) => r.id === body.p_id);
     if (c) c.approved = body.p_approved;
+    // 模拟线上函数：审核通过时给评论作者插一条通知
+    if (body.p_approved && c) {
+      notificationRows.unshift({ id: 'n' + Date.now(), user_id: c.user_id, type: 'comment_approved', title: '评论已通过',
+        body: '你的评论已审核通过', book_id: c.book_id, link: '#book/' + c.book_id, is_read: false, read_at: null, created_at: new Date().toISOString() });
+    }
     return json(200, null);
   }
   if (url.includes('/rest/v1/rpc/admin_delete_comment')) {
@@ -950,6 +955,7 @@ t('cmt default tab pending', await page.$eval('#adminList [data-cmt-filter="pend
 await page.click('#adminList [data-cmt-on]');
 await page.waitForTimeout(400);
 t('comment approve RPC called', commentReviewCalls.some(c => c.approved === true));
+t('comment approval creates notification', notificationRows.some(n => n.type === 'comment_approved'));
 // 切到"已审核"能看到刚通过的评论（有下架按钮）
 await page.click('#adminList [data-cmt-filter="approved"]');
 await page.waitForTimeout(300);
@@ -1174,12 +1180,41 @@ await page.fill('#authPass', 'secret123');
 await page.click('#btnLogin');
 await page.waitForTimeout(500);
 t('realtime subscription started', await page.evaluate(() => !!window.sessionRealtime && !!window.sessionRealtime.ws));
+// Realtime 收到通知 INSERT：即时刷新角标（无需刷新页面）
+const uidNow = await page.evaluate(() => window.myUid());
+notificationRows.unshift({ id: 'n-rt-' + Date.now(), user_id: uidNow, type: 'comment_approved', title: '评论已通过',
+  body: '你的评论已审核通过', book_id: 'b1', link: '#book/b1', is_read: false, read_at: null, created_at: new Date().toISOString() });
+await page.evaluate(() => {
+  var rt = window.sessionRealtime;
+  rt.ws.onmessage({ data: JSON.stringify({
+    event: 'postgres_changes',
+    payload: { data: { table: 'notifications', record: { user_id: window.myUid(), title: '评论已通过', type: 'comment_approved' } } }
+  }) });
+});
+await page.waitForTimeout(400);
+t('realtime notification refreshes bell live', await page.evaluate(() => {
+  var b = document.getElementById('bellBadge');
+  return !!b && b.classList.contains('show');
+}));
+// Realtime 收到本人 books UPDATE：即时重新拉书籍（无需刷新页面）
+const booksLoadBefore = calls.filter((c) => c.url.includes('/rest/v1/books') && c.method === 'GET').length;
+await page.evaluate(() => {
+  var rt = window.sessionRealtime;
+  rt.ws.onmessage({ data: JSON.stringify({
+    event: 'postgres_changes',
+    payload: { data: { table: 'books', record: { owner_id: window.myUid(), id: 'b1', approved: true } } }
+  }) });
+});
+await page.waitForTimeout(500);
+t('realtime book update reloads books live', calls.filter((c) => c.url.includes('/rest/v1/books') && c.method === 'GET').length > booksLoadBefore);
+await page.waitForTimeout(400); // 等防抖回调落地，避免与挤下线断言交错
+await page.evaluate(() => window.startSessionRealtime()); // 测试环境 WS 连不上会触发重连，确保订阅对象存在
 t('realtime message with new sid kicks out', await page.evaluate(() => {
   var rt = window.sessionRealtime;
   if (!rt || !rt.ws || !rt.ws.onmessage) return false;
   rt.ws.onmessage({ data: JSON.stringify({
     event: 'postgres_changes',
-    payload: { data: { record: { user_id: window.myUid(), sid: 'another-device-new-sid-0000' } } }
+    payload: { data: { table: 'user_sessions', record: { user_id: window.myUid(), sid: 'another-device-new-sid-0000' } } }
   }) });
   return localStorage.getItem('yg-session') === null;
 }));
