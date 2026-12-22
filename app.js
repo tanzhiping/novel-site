@@ -13,6 +13,12 @@ if (!Object.values) Object.values = function(o){ var r=[]; for (var k in o) if (
 
 var $ = function(s) { return document.querySelector(s); };
 var esc = function(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); };
+// 滚动到元素顶部：老浏览器 WebView 只支持 boolean 参数，传 {block:'start'} 会失效/报错，做兼容降级
+function scrollToStart(el) {
+  if (!el) return;
+  try { el.scrollIntoView({ block: 'start' }); }
+  catch(e) { try { el.scrollIntoView(true); } catch(e2) {} }
+}
 // 封面：字符串=data URL 本地图片；数组=旧渐变色（兼容）
 var cover = function(b) {
   var c = b.cover;
@@ -547,8 +553,8 @@ function renderSheet() {
   // 续读：定位到当前章的目标段落
   var seg = el.querySelector('.ch-seg[data-ch="' + state.ch.id + '"]');
   var target = seg && seg.querySelectorAll('p')[state.para];
-  if (target) target.scrollIntoView({ block: 'start' });
-  else if (seg) seg.scrollIntoView({ block: 'start' });
+  if (target) scrollToStart(target);
+  else if (seg) scrollToStart(seg);
   updateReaderChrome();
   renderToc();
 }
@@ -665,7 +671,7 @@ function nextPara() {
       next = el.querySelectorAll('.ch-seg p')[ps.length];
     }
   }
-  if (next) { next.scrollIntoView({ block: 'start' }); updateFromScroll(); }
+  if (next) { scrollToStart(next); updateFromScroll(); }
 }
 function prevPara() {
   var el = $('#sheet');
@@ -684,7 +690,7 @@ function prevPara() {
       prev = el.querySelectorAll('.ch-seg p')[0];
     }
   }
-  if (prev) { prev.scrollIntoView({ block: 'start' }); updateFromScroll(); }
+  if (prev) { scrollToStart(prev); updateFromScroll(); }
 }
 // 从当前滚动位置刷新 state.ch / state.para（供点屏翻页后立即同步）
 function updateFromScroll() {
@@ -710,7 +716,7 @@ function switchChapter(d, chId) {
   var target = chapters[idx];
   var seg = $('#sheet').querySelector('.ch-seg[data-ch="' + target.id + '"]');
   if (seg) {
-    seg.scrollIntoView({ block: 'start' });
+    scrollToStart(seg);
     updateFromScroll();
   } else {
     state.ch = target; state.para = d < 0 ? Math.max(0, (target.body || '').split('\n').length - 3) : 0;

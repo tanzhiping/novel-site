@@ -107,7 +107,8 @@ novel-site/
 14. **字号单位**：`style.fontSize` 必须带 `px`（如 `17+'px'`），直接赋数字浏览器忽略、字号调整静默失效。
 15. **滑屏切章卡顿/下拉刷新（终极修 2026-12）**：任何"切章时替换整章 DOM"的方案（location.hash→openReader 重建、或 switchChapter 就地 innerHTML 重建）在长章节都会卡顿。**根治用无限滚动**：相邻章预渲染进同一容器，滚动到边界前 `insertAdjacentHTML` 追加/前置章节，从不替换已有正文；当前章从顶部可见 `p` 的父 `.ch-seg[data-ch]` 判定，滚动用 rAF 节流（否则 scroll 事件里频繁查 DOM 也卡）。移动端下拉刷新：body 加 `reading` class + `.sheet` 用 `overscroll-behavior:contain`，touchmove 只在第一章顶部下拉时 `preventDefault`（`{passive:false}`）。prepend 后必须把 `scrollTop` 下移新增高度，否则视觉跳动。
 16. **自定义封面在书城不显示（已修 2026-12）**：`cover()`/`coverPickerHtml()` 拼进 HTML `style="..."` 属性时，CSS 里的 `url("data:image/...")` 用**双引号**会提前闭合 style 属性 → data URL 被截断成 `url(`。必须改用**单引号** `url('data:...')`（base64 不含单引号）。注意 `pv.style.cssText` 那种 JS 直接赋值不受影响。测试要验 DOM 里 `.cover` 的 style 含 `data:image/jpeg`，光验数据字段不够。
-17. **删 DOM 元素必须同步删 JS 绑定（2026-12 审查）**：删掉 `#fontDown/#fontUp/#nightBtn/#readerTitle` 后，app.js 里残留的 `$('#fontDown').onclick=...` 会因 `$()` 返回 null 而**直接抛错、中断整个脚本**（页面全白）。删元素后务必 grep 清理对应 `.onclick`/`.addEventListener`。审查手法：`grep -oE "\$\('#[a-zA-Z0-9_-]+'\)" app.js` 提取所有静态 id，逐个验证 HTML 里是否存在。
+17. **小米自带浏览器正文空白（2026-12 已修）**：UC 正常但小米自带浏览器（系统 WebView 内核较老）阅读器正文不显示、其他功能正常。根因：阅读器 `.pad`/`.sheet` 用较新的 `inset:0` CSS 简写定位（Chrome 87+ 才支持），老 WebView 不认识 → 容器无法铺满、高度塌陷 → 正文不可见；而章节条/功能卡用传统 `top/left/right/bottom` 所以正常。**修复：全部 `inset:0` 换成 `top:0;right:0;bottom:0;left:0`**（共4处：pad/sheet/panel-mask/rev-mask），并把 `scrollIntoView({block:'start'})` 包一层 `scrollToStart()` 兼容降级（老浏览器只支持 boolean 参数）。⚠️ 教训：面向国内杂牌/系统浏览器，避免用太新的 CSS 属性（inset、gap 等），优先传统写法。
+18. **删 DOM 元素必须同步删 JS 绑定（2026-12 审查）**：删掉 `#fontDown/#fontUp/#nightBtn/#readerTitle` 后，app.js 里残留的 `$('#fontDown').onclick=...` 会因 `$()` 返回 null 而**直接抛错、中断整个脚本**（页面全白）。删元素后务必 grep 清理对应 `.onclick`/`.addEventListener`。审查手法：`grep -oE "\$\('#[a-zA-Z0-9_-]+'\)" app.js` 提取所有静态 id，逐个验证 HTML 里是否存在。
 
 ## 可做的下一步（按价值排序）
 
