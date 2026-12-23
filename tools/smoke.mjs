@@ -376,6 +376,10 @@ await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(350);
 t('city shows 5 public books', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
 t('book cards have no action buttons', (await page.$$eval('#cityGrid [data-cmt], #cityGrid [data-add], #cityGrid [data-remove]', (bs) => bs.length)) === 0);
+t('book cards show only cover + title', await page.evaluate(() => {
+  var cards = document.querySelectorAll('#cityGrid .book, #shelf .book');
+  return cards.length > 0 && [].every.call(cards, function(c) { return c.querySelector('.cover') && c.querySelector('.bt') && !c.querySelector('.ba'); });
+}));
 const cityTitles = await page.$$eval('#cityGrid .bt', (bs) => bs.map((b) => b.textContent));
 t('no demo book remains', !cityTitles.some((x) => x.includes('别人修仙我养鬼')));
 // 搜索：输入不即时过滤，点「搜索」按钮后才出结果

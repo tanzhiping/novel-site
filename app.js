@@ -856,16 +856,11 @@ addEventListener('hashchange', route);
 
 // ---- 书卡公共渲染 ----
 function bookCard(b, mode) {
-  var p = progress[b.id];
-  var done = visibleChapters(b).length;
-  var pct = p ? Math.round(((b.chapters || []).findIndex(function(c){ return c.id === p.chId; }) + 1) / (b.chapters || []).length * 100) : 0;
-  // 书城/书架书卡只显示封面+书名+信息，不再显示移除/加入书架和书评按钮
-  // 书城点书进书详情页（先看书籍信息+书评，详情里有开始阅读/加入书架）；书架点书仍直接阅读
+  // 书城/书架书卡只显示封面+书名；书城点书进详情页，书架点书直接阅读
   var href = mode === 'city' ? '#book/' + esc(b.id) : '#read/' + esc(b.id);
   return '<div class="book"' + (mode === 'shelf' ? ' data-shelf-card="' + esc(b.id) + '"' : '') + '><a href="' + href + '">' +
     '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
     '<div class="bt">' + esc(b.title) + '</div>' +
-    '<div class="ba">' + myAvatarTag(b.author, {size:18}) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
     '</a>' +
     (mode === 'shelf' ? '<button class="book-more" data-book-set="' + esc(b.id) + '" title="书籍设置" aria-label="书籍设置">⋯</button>' : '') +
     '</div>';
