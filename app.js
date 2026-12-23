@@ -707,7 +707,7 @@ if (typeof document !== 'undefined') {
   });
 }
 // ---- Realtime 触发的即时刷新（审核结果 / 新通知 / 评论 / 书架 / 资料）----
-var rtNotifyTimer = null, rtBookTimer = null, rtCmtTimer = null, rtShelfTimer = null, rtProfileTimer = null;
+var rtNotifyTimer = null, rtBookTimer = null, rtCmtTimer = null, rtShelfTimer = null, rtProfileTimer = null, rtReportTimer = null;
 function onRealtimeNotify(rec) {
   // 轻提示新通知标题（避免与多次连续通知刷屏，简单节流）
   if (rec && rec.title) toast('🔔 ' + rec.title);
@@ -738,6 +738,14 @@ function onRealtimeCommentChange() {
     if (cur === 'reader' && state.book) decorateComments(state.book.id);
     if ($('#cmtBox') && $('#cmtBox').style.display !== 'none' && cmtCtx.bookId) afterCommentChange();
     refreshLikeButtons(); // 点赞数即时更新
+  }, 300);
+}
+// 举报变更（新举报/处理结果）：管理员即时刷新举报管理
+function onRealtimeReportChange() {
+  if (rtReportTimer) clearTimeout(rtReportTimer);
+  rtReportTimer = setTimeout(function(){
+    rtReportTimer = null;
+    if (cur === 'admin' && isAdmin && adminFilter === 'reports') renderAdminReports($('#adminList'));
   }, 300);
 }
 // 书架云同步变更（同账号另一设备收藏/移出）
@@ -805,12 +813,13 @@ function startSessionRealtime() {
       ? [ { event: '*', schema: 'public', table: 'comments' } ]
       : [ { event: '*', schema: 'public', table: 'comments', filter: 'approved=eq.true' },
           { event: '*', schema: 'public', table: 'comments', filter: 'user_id=eq.' + uid } ];
+    var rptChanges = isAdmin ? [ { event: '*', schema: 'public', table: 'reports' } ] : [];
     var changes = [
       { event: 'UPDATE', schema: 'public', table: 'user_sessions', filter: 'user_id=eq.' + uid },
       { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + uid },
       { event: '*', schema: 'public', table: 'shelf', filter: 'user_id=eq.' + uid },
       { event: '*', schema: 'public', table: 'profiles', filter: 'user_id=eq.' + uid }
-    ].concat(bookChanges, cmtChanges);
+    ].concat(bookChanges, cmtChanges, rptChanges);
     ws.send(JSON.stringify({
       topic: 'realtime:session', event: 'phx_join', ref: '1',
       payload: { access_token: session ? session.access_token : token, config: { postgres_changes: changes } }
@@ -841,6 +850,8 @@ function startSessionRealtime() {
       if (rec.user_id === uid) onRealtimeShelfChange();
     } else if (tbl === 'profiles') {
       if (rec.user_id === uid) onRealtimeProfileChange();
+    } else if (tbl === 'reports') {
+      if (isAdmin) onRealtimeReportChange();
     }
   };
   ws.onclose = function() {
@@ -1057,6 +1068,7 @@ bindShelfActions($('#shelf'));
   var m = $('#bookActionsMask'); if (m) m.onclick = closeBookActions;
   var d = $('#baDetail'); if (d) d.onclick = function(){ var id = sheetBookId; closeBookActions(); if (id) openBook(id); };
   var r = $('#baRemove'); if (r) r.onclick = function(){ var id = sheetBookId; closeBookActions(); if (id) removeFromShelf(id); };
+  var rp = $('#baReport'); if (rp) rp.onclick = function(){ var id = sheetBookId; closeBookActions(); if (id) openReportModal(id); };
   var c = $('#baCancel'); if (c) c.onclick = closeBookActions;
 })();
 // 书架页的导入入口（给自己看）
@@ -1119,6 +1131,7 @@ function bookDetailActs(b) {
     (inShelf
       ? '<button class="btn ghost" id="bookShelfBtn" data-in="1">✓ 已在书架 · 移出</button>'
       : '<button class="btn ghost" id="bookShelfBtn" data-in="0">＋ 加入书架</button>') +
+    '<button class="btn ghost" id="bookReportBtn" style="flex:0 0 auto;min-width:0;padding:11px 14px">🚩 举报</button>' +
     '</div>';
 }
 function openBook(id) {
@@ -1144,6 +1157,7 @@ function openBook(id) {
     if (bs.getAttribute('data-in') === '1') removeFromShelf(b.id); else addToShelf(b.id);
     openBook(b.id); // 重渲染按钮状态
   };
+  var rb = $('#bookReportBtn'); if (rb) rb.onclick = function(){ openReportModal(b.id); };
   go('book');
   cmtCtx = { type: 'book', bookId: b.id, chapterId: null, para: null };
   renderBookCmt();
@@ -1724,6 +1738,7 @@ function renderAdmin() {
   allBooks.forEach(function(b){ (b.chapters || []).forEach(function(c){ if (chAwaitingReview(c)) pending++; }); });
   var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
   if (adminFilter === 'comments') { renderAdminComments(box); return; }
+  if (adminFilter === 'reports') { renderAdminReports(box); return; }
   // 筛选：按「章节」分组，已驳回章节（同草稿）不出现在管理后台
   //   待审核 tab：只列正在等待审核的章节；已审核 tab：只列已上架章节
   //   同一本书可能同时出现在两个 tab，各自只显示对应状态的章节
@@ -2032,6 +2047,126 @@ function bindCmtTabs(box) {
   box.querySelectorAll('[data-cmt-filter]').forEach(function(t){
     t.onclick = function(){ cmtFilter = t.getAttribute('data-cmt-filter'); renderAdminComments(box); };
   });
+}
+
+// ---- 书籍/章节举报（读者提交 → 管理员处理 → 站内通知）----
+var REPORT_REASONS = ['侵权', '辱骂', '暴力', '违法', '色情低俗', '垃圾广告', '诈骗', '其他'];
+var reportCtx = { bookId: null, chapters: [] };
+function openReportModal(bookId) {
+  if (!requireLogin()) return;
+  var b = bookById(bookId); if (!b) return;
+  reportCtx = { bookId: bookId, chapters: sortChapters(visibleChapters(b)) };
+  var body = $('#reportBody'); if (!body) return;
+  body.innerHTML = '<div class="rp-field"><div class="rp-label">举报《' + esc(b.title) + '》</div>' +
+    '<div class="rp-radios">' +
+      '<label><input type="radio" name="rpTarget" value="" checked> 整本书</label>' +
+      '<label><input type="radio" name="rpTarget" value="ch"> 指定章节</label>' +
+    '</div>' +
+    '<select id="rpChapter" class="rp-select" style="display:none">' +
+      reportCtx.chapters.map(function(c){ return '<option value="' + esc(c.id) + '">' + esc(c.title) + '</option>'; }).join('') +
+    '</select></div>' +
+    '<div class="rp-field"><div class="rp-label">举报原因（可多选）</div><div class="rp-reasons" id="rpReasons">' +
+      REPORT_REASONS.map(function(r){ return '<label class="rp-reason"><input type="checkbox" value="' + esc(r) + '">' + esc(r) + '</label>'; }).join('') +
+    '</div></div>' +
+    '<div class="rp-field"><div class="rp-label">补充说明（选填）</div>' +
+      '<textarea id="rpDetail" class="rp-detail" placeholder="请描述具体问题，便于管理员核实"></textarea></div>' +
+    '<button class="btn rp-submit" id="rpSubmit">提交举报</button>' +
+    '<p class="pub-note" style="margin-top:10px">举报将提交给管理员核实处理，处理结果会通过站内通知告知你。</p>';
+  body.querySelectorAll('input[name="rpTarget"]').forEach(function(r){
+    r.onchange = function(){ $('#rpChapter').style.display = (r.value === 'ch' && r.checked) ? 'block' : 'none'; };
+  });
+  body.querySelectorAll('#rpReasons input').forEach(function(cb){
+    cb.onchange = function(){ cb.parentNode.classList.toggle('on', cb.checked); };
+  });
+  $('#rpSubmit').onclick = function(){ withBtnLoading(this, '提交中…', submitReport); };
+  $('#reportMask').style.display = 'block'; $('#reportModal').style.display = 'block';
+}
+function closeReportModal() { $('#reportMask').style.display = 'none'; $('#reportModal').style.display = 'none'; }
+(function bindReportModal(){
+  var m = $('#reportMask'), c = $('#reportClose');
+  if (m) m.onclick = closeReportModal;
+  if (c) c.onclick = closeReportModal;
+})();
+async function submitReport() {
+  var t = document.querySelector('#reportBody input[name="rpTarget"]:checked');
+  var chapterId = (t && t.value === 'ch') ? $('#rpChapter').value : null;
+  var reasons = [];
+  document.querySelectorAll('#rpReasons input:checked').forEach(function(cb){ reasons.push(cb.value); });
+  if (!reasons.length) return toast('请至少选择一个举报原因');
+  var detail = ($('#rpDetail').value || '').trim();
+  try {
+    await supaFetch('/rest/v1/rpc/submit_report', {
+      method: 'POST', auth: true,
+      body: JSON.stringify({ p_book: reportCtx.bookId, p_chapter: chapterId, p_reasons: reasons, p_detail: detail })
+    });
+    closeReportModal();
+    toast('举报已提交，处理结果会通过站内通知告知你');
+    loadNotifications();
+  } catch(e) { toast('提交失败：' + e.message); }
+}
+var reportFilter = 'pending'; // 举报管理二级 tab：pending / handled
+async function renderAdminReports(box) {
+  box.innerHTML = '<p class="sub">加载举报…</p>';
+  try {
+    var rows = await supaFetch('/rest/v1/reports?select=*&order=created_at.desc', { auth: true });
+    rows = rows || [];
+    var pendingCnt = rows.filter(function(r){ return r.status === 'pending'; }).length;
+    var handledCnt = rows.length - pendingCnt;
+    var tabsHtml = '<div class="adm-tabs" style="margin:4px 0 10px">' +
+      '<button class="adm-tab' + (reportFilter === 'pending' ? ' on' : '') + '" data-rpt-filter="pending">待处理 (' + pendingCnt + ')</button>' +
+      '<button class="adm-tab' + (reportFilter === 'handled' ? ' on' : '') + '" data-rpt-filter="handled">已处理 (' + handledCnt + ')</button></div>';
+    var list = rows.filter(function(r){ return reportFilter === 'pending' ? r.status === 'pending' : r.status !== 'pending'; });
+    var q = adminQuery.trim().toLowerCase();
+    if (q) list = list.filter(function(r){
+      var b = bookById(r.book_id);
+      return [r.detail, (r.reasons || []).join(' '), b ? b.title : '', r.book_id].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+    if (!list.length) { box.innerHTML = tabsHtml + '<p class="sub">' + (reportFilter === 'pending' ? '暂无待处理的举报。' : '暂无已处理的举报。') + '</p>'; bindRptTabs(box); return; }
+    var statusName = { pending: '待处理', taken_down: '已下架', need_auth: '要求补授权', rejected: '已驳回' };
+    box.innerHTML = tabsHtml + list.map(function(r){
+      var b = bookById(r.book_id);
+      var chTitle = '';
+      if (r.chapter_id) {
+        var ch = (b && b.chapters || []).find(function(c){ return c.id === r.chapter_id; });
+        chTitle = ch ? ch.title : r.chapter_id;
+      }
+      var time = r.created_at ? new Date(r.created_at).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+      var html = '<div class="rp-admin-item">' +
+        '<div><b>' + esc(b ? b.title : r.book_id) + '</b>' + (r.chapter_id ? ' · 章节《' + esc(chTitle) + '》' : ' · 整本书') +
+          ' <span class="adm-badge ' + (r.status === 'pending' ? 'off' : (r.status === 'taken_down' ? 'reject' : 'on')) + '">' + (statusName[r.status] || esc(r.status)) + '</span></div>' +
+        '<div class="rp-meta">原因：' + esc((r.reasons || []).join('、')) + ' · ' + esc(time) + '</div>' +
+        (r.detail ? '<div class="rp-meta">说明：' + esc(r.detail) + '</div>' : '');
+      if (r.status === 'pending') {
+        html += '<div class="rp-admin-btns">' +
+          '<button class="btn ghost danger" data-rpt-act="taken_down" data-rpt-id="' + esc(r.id) + '">下架</button>' +
+          '<button class="btn ghost" data-rpt-act="need_auth" data-rpt-id="' + esc(r.id) + '">要求补授权</button>' +
+          '<button class="btn ghost" data-rpt-act="rejected" data-rpt-id="' + esc(r.id) + '">驳回</button></div>';
+      } else {
+        html += '<div class="rp-meta">处理说明：' + esc(r.handle_note || '（无）') + '</div>';
+      }
+      return html + '</div>';
+    }).join('');
+    bindRptTabs(box);
+    box.querySelectorAll('[data-rpt-act]').forEach(function(btn){
+      btn.onclick = function(){ withBtnLoading(this, '处理中…', function(){ return adminHandleReport(btn.getAttribute('data-rpt-id'), btn.getAttribute('data-rpt-act')); }); };
+    });
+  } catch(e) { box.innerHTML = '<p class="sub">举报加载失败：' + esc(e.message) + '</p>'; }
+}
+function bindRptTabs(box) {
+  box.querySelectorAll('[data-rpt-filter]').forEach(function(t){
+    t.onclick = function(){ reportFilter = t.getAttribute('data-rpt-filter'); renderAdminReports(box); };
+  });
+}
+async function adminHandleReport(id, status) {
+  var label = { taken_down: '下架', need_auth: '要求补授权', rejected: '驳回' }[status] || '处理';
+  var note = await uiPrompt('处理说明（选填，将随站内通知告知举报人）', '');
+  if (note === null) return;
+  try {
+    await supaFetch('/rest/v1/rpc/handle_report', { method:'POST', auth:true, body: JSON.stringify({ p_id: id, p_status: status, p_note: note }) });
+    await sbLoadBooks();
+    renderAdmin(); renderCity(); renderShelf();
+    toast('举报已' + label + '，已通知举报人');
+  } catch(e) { toast('操作失败：' + e.message); }
 }
 
 // 整本下架：把该书所有章节设为已下架（读者不可见），管理员专用
@@ -2527,10 +2662,6 @@ function closeAgreeModal() {
   var am = $('#agreeMask'), ac = $('#agreeClose');
   if (am) am.onclick = closeAgreeModal;
   if (ac) ac.onclick = closeAgreeModal;
-  var fl = $('#footAgreeLink'); if (fl) fl.onclick = openAgreeModal;
-  var fc = $('#footContact');
-  var email = (window.__COPYRIGHT_EMAIL__ || '').trim();
-  if (fc) fc.innerHTML = email ? ('侵权投诉：<a href="mailto:' + esc(email) + '">' + esc(email) + '</a>') : '侵权投诉：请通过站点公示邮箱联系';
 })();
 // 写入一条协议同意留痕（失败不阻断建书，仅提示，保证向后兼容）
 async function sbRecordConsent() {

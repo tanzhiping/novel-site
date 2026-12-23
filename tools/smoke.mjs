@@ -63,6 +63,8 @@ let loginDelay = 0; // 测试用：登录接口延迟毫秒（观察"登录中�
 let loginFail = false; // 测试用：登录接口返回 400（观察失败复原）
 let expect400 = false; // 测试用：故意触发 400 时忽略浏览器 console 噪声
 let consentRows = []; // 模拟 agreement_consents 表（原创承诺同意留痕）
+let reportRows = []; // 模拟 reports 表（举报）
+let reportHandleCalls = []; // 记录 handle_report 调用
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -324,6 +326,23 @@ await page.route(SUPA + '/**', async (route) => {
       return json(200, []);
     }
   }
+  if (url.includes('/rest/v1/rpc/submit_report')) {
+    const rec = { id: 'rpt-' + Date.now(), book_id: body.p_book, chapter_id: body.p_chapter || null, reporter_id: UID, reasons: body.p_reasons || [], detail: body.p_detail || '', status: 'pending', handle_note: '', created_at: new Date().toISOString() };
+    reportRows.push(rec);
+    notificationRows.push({ id: 'n-rpt-' + Date.now(), user_id: UID, type: 'report_status', title: '举报已受理', body: '已收到举报', is_read: false, created_at: new Date().toISOString() });
+    return json(200, rec.id);
+  }
+  if (url.includes('/rest/v1/rpc/handle_report')) {
+    reportHandleCalls.push(body);
+    const rec = reportRows.find((r) => r.id === body.p_id);
+    if (rec) { rec.status = body.p_status; rec.handle_note = body.p_note || ''; rec.handled_at = new Date().toISOString(); }
+    const bk = rows.find((r) => r.id === (rec && rec.book_id));
+    notificationRows.push({ id: 'n-rpth-' + Date.now(), user_id: UID, type: 'report_status', title: '举报处理结果', body: body.p_status === 'taken_down' ? '已下架' : (body.p_status === 'need_auth' ? '要求补授权' : '已驳回'), is_read: false, created_at: new Date().toISOString() });
+    return json(200, null);
+  }
+  if (url.includes('/rest/v1/reports')) {
+    if (method === 'GET') return json(200, reportRows.slice());
+  }
   return json(404, { message: 'unmocked' });
 });
 
@@ -446,6 +465,7 @@ t('city book opens detail page', await page.evaluate(() => location.hash.indexOf
 t('detail page shows book info + reviews', !!(await page.$('#bookMeta h1')) && !!(await page.$('#bookCmtSection')));
 t('detail page has start-read button', !!(await page.$('#bookStartRead')));
 t('detail page has add-shelf button', !!(await page.$('#bookShelfBtn')));
+t('detail page has report button', !!(await page.$('#bookReportBtn')));
 // 从详情页加入书架
 await page.click('#bookShelfBtn');
 await page.waitForTimeout(250);
@@ -668,7 +688,7 @@ t('new book form has summary and tags inputs', !!(await page.$('#newBookSummary'
 t('new book form has cover picker', !!(await page.$('[data-prefix="nbCover"]')) && !!(await page.$('#nbCoverFile')));
 t('create button disabled until agreement checked', await page.$eval('#makeBook', e => e.disabled));
 t('agreement dialog opens from link', await (async () => { await page.click('#nbAgreeLink'); await page.waitForTimeout(100); const on = await page.$eval('#agreeModal', e => getComputedStyle(e).display !== 'none'); await page.click('#agreeClose'); return on; })());
-t('footer shows agreement link and contact without disclaimer', !!(await page.$('#footAgreeLink')) && !!(await page.$('#footContact')) && !(await page.textContent('#siteFoot')).includes('信息存储空间'));
+t('footer removed', !(await page.$('#siteFoot')) && !(await page.$('#footContact')));
 await page.fill('#newBookTitle', '我的测试小说');
 await page.fill('#newBookSummary', '这是一本自定义的测试简介。');
 await page.fill('#newBookTags', '玄幻，热血, 升级');
@@ -1129,6 +1149,53 @@ await page.waitForTimeout(300);
 await page.click('#adminList [data-cmt-del]');
 await page.waitForTimeout(400);
 t('comment delete RPC called', commentReviewCalls.some(c => c.approved === 'delete'));
+// ---- 举报功能（详情页/书架设置面板入口 → 多选原因+指定章节 → 站内通知 → 后台处理）----
+const rptBook = rows.find((r) => r.title === '我的测试小说') || rows[0];
+await page.evaluate((id) => location.hash = '#book/' + id, rptBook.id);
+await page.waitForTimeout(300);
+await page.click('#bookReportBtn');
+await page.waitForTimeout(150);
+t('report modal opens from detail page', await page.$eval('#reportModal', e => getComputedStyle(e).display !== 'none'));
+t('report has multi-select reasons', (await page.$$eval('#rpReasons input', els => els.length)) >= 5);
+t('report default target is whole book', await page.$eval('#reportBody input[name="rpTarget"][value=""]', e => e.checked));
+await page.click('#reportBody input[name="rpTarget"][value="ch"]');
+t('report chapter select appears for chapter target', await page.$eval('#rpChapter', e => getComputedStyle(e).display !== 'none'));
+await page.click('#reportBody input[name="rpTarget"][value=""]');
+await page.locator('#rpReasons label:has(input[value="侵权"])').click();
+await page.locator('#rpReasons label:has(input[value="违法"])').click();
+t('report reason chip highlights when checked', await page.$eval('#rpReasons input[value="侵权"]', e => e.parentNode.classList.contains('on')));
+await page.fill('#rpDetail', '测试举报说明');
+await page.click('#rpSubmit');
+await page.waitForTimeout(400);
+t('submit_report RPC called with multi reasons', reportRows.length === 1 && reportRows[0].reasons.includes('侵权') && reportRows[0].reasons.includes('违法') && !reportRows[0].chapter_id);
+t('report submit creates notification', notificationRows.some(n => n.type === 'report_status' && n.title === '举报已受理'));
+// 书架设置面板「举报此书」入口
+await page.evaluate(() => location.hash = '#shelf');
+await page.waitForTimeout(250);
+await page.evaluate((id) => window.openBookActions(id), rptBook.id);
+await page.waitForTimeout(150);
+t('shelf action sheet has report button', !!(await page.$('#baReport')));
+await page.click('#baReport');
+await page.waitForTimeout(150);
+t('shelf action sheet report opens modal', await page.$eval('#reportModal', e => getComputedStyle(e).display !== 'none'));
+await page.click('#reportClose');
+// 后台举报管理
+await page.evaluate(() => location.hash = '#admin');
+await page.waitForTimeout(300);
+await page.click('.adm-tab[data-filter="reports"]');
+await page.waitForTimeout(400);
+t('reports tab active', await page.$eval('.adm-tab[data-filter="reports"]', e => e.classList.contains('on')));
+t('admin report list shows pending report', (await page.textContent('#adminList')).includes('测试举报说明') && (await page.textContent('#adminList')).includes('侵权'));
+t('admin report has handle buttons', !!(await page.$('#adminList [data-rpt-act="taken_down"]')) && !!(await page.$('#adminList [data-rpt-act="rejected"]')));
+await page.evaluate(() => { window.uiPrompt = () => Promise.resolve('已核实下架'); });
+await page.click('#adminList [data-rpt-act="taken_down"]');
+await page.waitForTimeout(400);
+await page.evaluate(() => { window.uiPrompt = () => Promise.resolve(''); });
+t('handle_report RPC called with taken_down', reportHandleCalls.some(c => c.p_status === 'taken_down' && c.p_note === '已核实下架'));
+t('report handling creates status notification', notificationRows.some(n => n.type === 'report_status' && n.title === '举报处理结果'));
+await page.click('#adminList [data-rpt-filter="handled"]');
+await page.waitForTimeout(300);
+t('handled report shows note in handled tab', (await page.textContent('#adminList')).includes('已核实下架'));
 // ---- 通知中心（作者收到新评论通知）----
 t('bell button present', !!(await page.$('#bellBtn')));
 await page.click('#bellBtn');
