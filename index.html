@@ -29,9 +29,6 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .book { background: var(--card); border-radius: 12px; padding: 12px; border: 1px solid var(--line); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .cover { height: 130px; border-radius: 8px; margin-bottom: 8px; display: flex; align-items: flex-end; padding: 10px; color: #fff; font-weight: 700; font-size: 15px; line-height: 1.35; text-shadow: 0 1px 4px rgba(0,0,0,.4); word-break: break-word; overflow: hidden; }
-.book .bt { font-size: 14px; font-weight: 600; line-height: 1.3; }
-.book .ba { font-size: 11px; color: var(--dim); margin-top: 3px; }
-.book .bp { font-size: 11px; color: var(--accent); margin-top: 4px; }
 /* city / search */
 .searchbar { display: flex; gap: 8px; margin: 12px 0 4px; }
 .search-input-wrap { position: relative; flex: 1; min-width: 0; }
@@ -52,11 +49,6 @@ body.dark .city-reroll { background: #26304a; }
 .searchbar > button { border: 1px solid #5b8def; background: #5b8def; color: #fff; font-weight: 700; }
 body.dark .searchbar input { background: #232c45; border-color: #6c9bff; }
 body.dark .searchbar input:-webkit-autofill, body.dark .searchbar input:-webkit-autofill:focus { -webkit-box-shadow: 0 0 0 1000px #232c45 inset; }
-.book .shelf-act { display: block; width: 100%; margin-top: 8px; padding: 7px 0; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); }
-.book .shelf-act.added { color: var(--dim); }
-.book-acts { display: flex; gap: 6px; }
-.book-acts .shelf-act { flex: 1; width: auto; min-width: 0; }
-.book-acts .cmt-act { color: var(--dim); }
 .navtabs { display: flex; gap: 16px; font-size: 14px; }
 .navtabs a { color: var(--dim); }
 .navtabs a.on { color: var(--accent); font-weight: 600; }
@@ -128,7 +120,6 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
 .btn.ghost { background: none; border: 1px solid var(--line); color: var(--ink); }
 .btn.ghost.danger { border-color: #c0392b; color: #c0392b; }
 .btn[disabled] { opacity: .4; }
-.book .bt .badge.mine { font-size: 10px; color: #fff; background: var(--accent); border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: 1px; }
 .idcard { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-top: 12px; font-size: 14px; }
 .idcard .sub { margin-left: 4px; }
 .nick-row { display: flex; gap: 8px; margin-top: 8px; }
@@ -138,9 +129,6 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
 .bookform input, .bookform textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font-size: 14px; background: var(--bg); color: var(--ink); margin-bottom: 8px; box-sizing: border-box; }
 .bookform textarea { height: 70px; resize: vertical; line-height: 1.5; }
 .bookform .hint { font-size: 11px; color: var(--dim); margin: -4px 0 8px; }
-.import-divider { text-align: center; color: var(--dim); font-size: 12px; margin: 12px 0 8px; position: relative; }
-.import-divider::before, .import-divider::after { content: ''; position: absolute; top: 50%; width: 38%; height: 1px; background: var(--line); }
-.import-divider::before { left: 0; } .import-divider::after { right: 0; }
 /* 导入预览：卡片式布局，封面与信息分栏、章节目录滚动、操作栏清晰 */
 .import-preview { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-top: 14px; box-shadow: 0 4px 18px rgba(60,90,150,.07); }
 .ip-head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
@@ -244,7 +232,7 @@ body.dark .adm-badge.reject { color: #ff9a8f; background: #3d1f1c; }
 .para-bubble { display: inline-block; margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 1.6; color: var(--accent); background: rgba(91,141,239,.1); border-radius: 10px; cursor: pointer; vertical-align: baseline; white-space: nowrap; }
 .para-bubble.zero { color: var(--dim); background: transparent; opacity: .5; }
 body.hide-para .para-bubble { display: none !important; }
-/* 书架书卡长按选项卡 */
+/* 书架书卡设置面板 */
 .ba-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.5); z-index: 44; }
 .ba-sheet { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 45; width: 320px; max-width: calc(100vw - 32px); background: var(--card); border-radius: 16px; box-shadow: 0 16px 50px rgba(0,0,0,.3); overflow: hidden; display: none; flex-direction: column; }
 .ba-title { text-align: center; font-size: 15px; font-weight: 700; color: var(--ink); padding: 16px 18px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -427,14 +415,6 @@ body.hide-para .para-bubble { display: none !important; }
   .book .cover { height: 210px; border-radius: 0; font-size: 20px; padding: 16px; position: relative; line-height: 1.35; word-break: break-word; }
   .book .cover::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: linear-gradient(transparent, rgba(20,32,60,.32)); }
   .book .cover > * { position: relative; z-index: 1; }
-  .book .bt { font-size: 15px; padding: 12px 14px 14px; }
-  .book .ba { font-size: 12px; padding: 0 14px; margin-top: 4px; }
-  .book .shelf-act { margin: 10px 14px 14px; width: calc(100% - 28px); border: 0; background: #eef3ff; border-radius: 9px; font-weight: 700; }
-  .book-acts { gap: 8px; padding: 0 14px 14px; }
-  .book-acts .shelf-act { flex: 1; width: auto; min-width: 0; margin: 0; }
-  body.dark .book .shelf-act { background: #26304a; }
-  .book .shelf-act.added { background: #eef7f3; color: #2aa37a; }
-  body.dark .book .shelf-act.added { background: #1d3a30; color: #6fe0b0; }
   .tags span { border-color: transparent; background: #eef3ff; }
   body.dark .tags span { background: #26304a; }
   .searchbar { max-width: 620px; margin: 0 0 22px; }
@@ -496,14 +476,6 @@ body.hide-para .para-bubble { display: none !important; }
   .cover { height: 128px; border-radius: 0; margin: 0; position: relative; font-size: 15px; }
   .cover::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: linear-gradient(transparent, rgba(20,32,60,.35)); }
   .cover > * { position: relative; z-index: 1; }
-  .book .bt { padding: 9px 11px 11px; }
-  .book .ba { padding: 0 11px; margin-bottom: 2px; }
-  .book .shelf-act { margin: 6px 10px 10px; width: calc(100% - 20px); border: 0; background: #eef3ff; border-radius: 9px; font-weight: 700; }
-  .book-acts { gap: 6px; padding: 0 10px 10px; }
-  .book-acts .shelf-act { flex: 1; width: auto; min-width: 0; margin: 0; }
-  body.dark .book .shelf-act { background: #26304a; }
-  .book .shelf-act.added { background: #eef7f3; color: #2aa37a; }
-  body.dark .book .shelf-act.added { background: #1d3a30; color: #6fe0b0; }
   /* 继续阅读大卡片 */
   .continue-card { display: flex; align-items: center; gap: 12px; border-radius: 16px; padding: 14px; margin: 4px 0 16px; background: linear-gradient(120deg,#eaf1ff,#e8fbf6); box-shadow: 0 6px 20px rgba(60,90,150,.08); }
   body.dark .continue-card { background: linear-gradient(120deg,#232c45,#1e3a34); }
@@ -538,14 +510,14 @@ body.hide-para .para-bubble { display: none !important; }
 <!-- 桌面端左侧分类栏（手机端隐藏） -->
 <aside class="desk-side" id="deskSide">
   <h4>发现</h4>
-  <a href="#shelf" data-side="shelf" class="on">📚 我的书架</a>
-  <a href="#city" data-side="city">🛍️ 书城首页</a>
+  <a href="#shelf" data-side="shelf">📚 我的书架</a>
+  <a href="#city" data-side="city" class="on">🛍️ 书城首页</a>
   <a href="#author" data-side="author">👤 用户中心</a>
 </aside>
 <!-- 桌面端顶部导航（手机端隐藏） -->
 <header class="desk-header">
   <div class="desk-header-inner">
-    <a class="desk-logo" href="#shelf"><span class="desk-logo-mark">兔</span><span>兔子小说</span></a>
+    <a class="desk-logo" href="#city"><span class="desk-logo-mark">兔</span><span>兔子小说</span></a>
     <nav class="desk-nav" id="deskNav">
       <a href="#shelf" data-nav="shelf">书架</a>
       <a href="#city" data-nav="city">书城</a>
@@ -565,7 +537,7 @@ body.hide-para .para-bubble { display: none !important; }
 
 <div class="wrap">
   <!-- bookshelf -->
-  <section class="page on" id="p-shelf">
+  <section class="page" id="p-shelf">
     <div class="desk-hero">
       <div><h1>我的书架</h1></div>
       <div class="hero-stat"><div><b id="deskShelfCount">0</b><span>收藏书籍</span></div><div><b id="deskBookTotal">0</b><span>站内藏书</span></div></div>
@@ -584,7 +556,7 @@ body.hide-para .para-bubble { display: none !important; }
   </section>
 
   <!-- city -->
-  <section class="page" id="p-city">
+  <section class="page on" id="p-city">
     <div class="desk-hero">
       <div><h1>书城</h1></div>
       <div class="hero-stat"><div><b id="deskCityCount">0</b><span>本书可选</span></div></div>
@@ -733,7 +705,7 @@ body.hide-para .para-bubble { display: none !important; }
   <div class="nb-body" id="reportBody"></div>
 </div>
 
-<!-- 书架书卡长按选项卡 -->
+<!-- 书架书卡设置面板 -->
 <div id="bookActionsMask" class="ba-mask" style="display:none"></div>
 <div id="bookActions" class="ba-sheet" style="display:none">
   <div class="ba-title" id="baBookTitle">书籍设置</div>
@@ -814,13 +786,13 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.1715-ce553b7f</div>
+<div class="buildver" id="buildVer">版本 20261223.1730-f4944697</div>
 
 <!-- JSZip 仅导入 EPUB 时需要，按需注入（此标签不执行，仅携带版本化地址供 app.js 读取） -->
 <script id="jszipLazy" type="text/plain" src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
-<script src="data/novels.js?v=b53cd73c8f"></script>
-<script src="app.js?v=346c0f8294"></script>
+<script src="data/novels.js?v=b08123753d"></script>
+<script src="app.js?v=ecad2ae393"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

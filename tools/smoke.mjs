@@ -354,8 +354,9 @@ await page.goto('http://127.0.0.1:5577/', { waitUntil: 'load' });
 await page.waitForSelector('.book', { timeout: 5000 }).catch(() => {});
 await page.waitForTimeout(300);
 
-// ---- 站名 / 书架初始为空 ----
-t('site renamed to 兔子', (await page.title()).includes('兔子') && (await page.textContent('#topTitle')) === '兔子');
+// ---- 站名 / 默认页为书城 ----
+t('site renamed to 兔子', (await page.title()).includes('兔子'));
+t('default page is city', await page.evaluate(() => document.querySelector('#p-city').classList.contains('on') && document.querySelectorAll('.page.on').length === 1 && location.hash === ''));
 // 应用内弹窗组件
 await page.evaluate(() => toast('测试提示'));
 t('toast shows message', await page.$eval('#uiToast', e => getComputedStyle(e).display !== 'none' && e.textContent === '测试提示'));

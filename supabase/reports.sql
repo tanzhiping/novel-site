@@ -1,5 +1,5 @@
 -- 书籍/章节举报：读者提交 → 管理员处理（下架/驳回）→ 站内通知告知举报人
--- 执行顺序：... → copyright.sql → reports.sql（第八份，幂等）
+-- 执行顺序：... → profiles.sql → reports.sql → avatars.sql（幂等）
 
 create table if not exists public.reports (
   id          uuid primary key default gen_random_uuid(),

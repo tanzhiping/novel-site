@@ -27,9 +27,9 @@ novel-site/
 ├── supabase/features.sql # 点赞(每人一次可取消)+评论审核+通知（在 admin.sql/comments.sql 之后执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（325 项，mock Supabase API，手机视口，含章节级审核+三级评论+账号验证/找回密码/单设备登录+资料跨账户同步+搜索+按钮loading+Realtime全表即时同步+启动导航性能+待审核过滤+通知展示+全部驳回+书籍设置按钮+阅读自动加书架）
+├── tools/smoke.mjs       # 主无头测试（326 项，mock Supabase API，手机视口，含章节级审核+三级评论+账号验证/找回密码/单设备登录+资料跨账户同步+搜索+按钮loading+Realtime全表即时同步+启动导航性能+待审核过滤+通知展示+全部驳回+书籍设置按钮+阅读自动加书架）
 ├── tools/books-test.mjs  # 真实静态公版书库测试（26 项：元信息轻量/按需正文/本地缓存/随便看看/最新发布7天内/换一批/搜索清除×/阅读自动加书架）
-├── data/books/           # 12 本公版书正文（按书独立文件，点开阅读时按需加载）
+├── data/books/           # 12 本公版书正文（按书整本文件 + <id>/<chId>.js 按章文件，阅读按需加载单章）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
@@ -113,6 +113,7 @@ novel-site/
 - **书籍/章节举报（2026-12-23 新增）**：`supabase/reports.sql` 建 `reports` 表（`book_id/chapter_id(null=整本)/reporter_id/reasons text[]/detail/status(pending|taken_down|rejected)/handle_note/handled_by/handled_at`），RLS 本人可读+管理员全读、仅可插入自己；RPC `submit_report(p_book,p_chapter,p_reasons,p_detail)` 写举报+给举报人发「举报已受理」通知，`handle_report(p_id,p_status,p_note)` 管理员专用（下架复用 `set_book_all_chapters`/`set_chapter_approved`）+ 给举报人发「举报处理结果」通知；`reports` 加入 Realtime publication，管理员订阅全表即时刷新。前端入口：详情页 `bookDetailActs` 的 `#bookReportBtn`、书架设置面板 `#bookActions` 的 `#baReport`，均打开 `#reportModal`（举报对象单选整本/指定章节+章节下拉、8 个多选原因 `REPORT_REASONS` 侵权/辱骂/暴力/违法/色情低俗/垃圾广告/诈骗/其他、补充说明）；管理后台新增第 4 个 tab「举报管理」（`adminFilter==='reports'` → `renderAdminReports`，待处理/已处理二级筛选，操作下架/驳回并记录处理说明）。通知类型 `report_status` 走现有站内通知体系。⚠️ 需在线上执行 `reports.sql` 举报功能才可用（未执行时提交/读取会报 404，不影响其它功能）。
 - **全站头像与名字成对展示（2026-12-23 新增）**：`profiles` 表本就「所有人可读、存 nick/avatar」，前端 `loadUserProfiles()` 启动时一次拉取全站 `userProfiles` 字典（uid→{nick,avatar}），Realtime profiles 变更时重拉；新增 `avatarForUser(uid,name,size,cls)`（有真实头像显示图片，否则 `.avatar-initial` 首字占位圆）与 `userAvatarTag(uid,name,size,cls)`（头像+名字组合）。应用处：评论 `commentItemHtml`、后台评论管理、举报管理（举报人头像+名字）、书页作者/阅读器功能卡/后台书列表作者（改用 `b.owner_id`）、桌面用户区、通知 `notifyItemHtml`（`.nt-actor` 行）。数据库 `supabase/avatars.sql` 给 `notifications` 加 `actor_id` 列 + BEFORE INSERT 触发器自动填 `auth.uid()`，并覆盖 `set_comment_approved` 使「收到新评论」通知的 actor 为评论者本人；初始化顺序升为九份。⚠️ 无头像用户显示首字占位圆，保证「头像+名字」始终成对出现；老通知（无 actor_id）不显示 actor 行，向后兼容。
 - **首屏/正文加载优化（2026-12-23 四项）**：针对国内访问 GitHub Pages 慢，做四项前端优化（不动线路）：①**JSZip 按需加载**：index.html 用 `<script id="jszipLazy" type="text/plain" src="vendor/jszip.min.js?v=...">` 仅携带版本化地址不执行，`parseEpub()` 里 `ensureJsZip()` 才动态注入，首屏省 96KB；②**首屏请求错峰**：boot 的 Promise.all 只等 `sbLoadProfile`/`sbLoadBooks`/`sbLoadShelf`/`sbCheckAdmin`，全站头像字典 `loadUserProfiles()`（带 `userProfilesLoaded`/`userProfilesPromise` 去重）与 `loadNotifications()` 用 `requestIdleCallback`（降级 setTimeout 300）延后，评论/通知/后台入口用 `ensureUserProfiles()` 兜底；③**正文按章拆分**：`data/books/<id>/<chId>.js`（184 个文件，单章约 2~74KB，整本 `<id>.js` 保留作兜底兼容），`ensureChapterBody(bookId,chId)`/`ensurePublicChapters()` 按章注入 + 命中按书缓存 `yg-body-<id>`（增量合并 `mergeBodyCache`），`openReader()` 只加载当前章及前后各一章（首开从 400KB 降到 ~40~60KB），滚动/翻页切到未加载章时 `chapterSegHtml()` 渲染占位 + `ensureSegBody()` 异步回填（不打断连续滚动），`renderAdminComments()` 段评原文也按章加载；④**轻量版本检测**：`version.mjs` 额外输出 `version.txt`（仅构建号），index.html 空闲时只拉几十字节的 `version.txt` 比对，不再首屏拉整页 HTML 并二次重载，检测后记 `tz-autoreloaded` 避免会话内重复。books-test 26 项（新增按章文件存在/单章小/首开只取少量章节文件断言）。
+- **默认页改书城 + 代码清理（2026-12-23）**：①默认打开页由书架改为书城——`index.html` 给 `#p-city` 加 `on`、桌面侧栏 `data-side="city"` 高亮、桌面 logo 指向 `#city`；`app.js` `route()`/`boot()` 无 hash 时默认 `go('city')`；新增 `prevList` 记住最近所在列表页（书架/书城），`#back` 返回键回退到来源页而非固定书架；退出登录从管理后台退回书城。②清理无效代码：删除已无调用的整本加载 `ensurePublicBody()` 及 `bookBodyPromises`/`bookBodyLoaded`（已由按章 `ensureChapterBody` 替代）、`myAvatarTag()`（已由 `userAvatarTag` 替代）、废弃书卡 CSS（`.book .bt/.ba/.bp`、`.shelf-act`、`.book-acts`、`.import-divider` 及媒体查询中的对应规则），修正「长按选项卡」等过时注释与 `reports.sql`/`data/novels.js` 注释。③修复：返回键回退来源页、退出管理后台回书城。smoke 326 项（新增默认页断言）。
 - **本地书正文缓存 + 导入预览改版 + 搜索框醒目（2026-12 最新）**：①**正文缓存统一**：正文缓存从公版书扩展到**本地导入书**，统一写 `yg-body-<id>`。`cacheBody(bookId,bd,local)` 泛化原 `cachePublicBody`，公版书仍受 `body-lru` 最多 4 本淘汰，本地书加 `local-` 前缀**常驻不参与 LRU**、且从 `body-lru` 过滤；`saveImportedBook()` 先写正文缓存成功才把章节正文从 `yg-localbooks` 剥离（只留目录，避免双份占空间；写入失败则保留正文兜底）。`openReader()` 对本地书先 `hydrateLocalBody()` 按需合并回内存章节，`removeLocalBook()` 同步删 `yg-body-<id>`，删除本地书章节同步更新缓存；`migrateLocalBooks()` 启动时兼容旧数据（补章节 id、正文迁缓存）。⚠️ 原导入章节无 `id` 导致缓存键与目录定位异常，现保存时补 `c1/c2…` 稳定 id。②**导入预览卡片式改版**：`.import-preview` 卡片容器 + 头部图标统计，`.ip-main` 左封面(108px)/右表单分栏，`.ip-chapters` 章节目录带序号/标题/字数与隔行底色可滚动，底部 `.ip-bar` 明确「取消 / 加入我的书架」按钮。③**搜索框醒目无黄框**：`.searchbar input` 常态 2px 蓝框 + 浅蓝底 + 蓝阴影、按钮实心蓝，显式 `outline:none` 与 `-webkit-autofill` 覆盖去掉点击/输入时的黄色高亮；桌面端媒体查询不再把边框覆盖回普通 `--line`。
 
 ## 常见坑（都踩过）
@@ -153,7 +154,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：325 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：326 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：28 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，本地书正文缓存/阅读/清理，⋯设置按钮移出，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

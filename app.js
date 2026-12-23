@@ -236,16 +236,6 @@ function userAvatarTag(uid, name, size, extraClass) {
   var nm = esc(name || p.nick || '读者');
   return '<span class="name-with-avatar">' + avatarForUser(uid, name, size, extraClass) + '<span>' + nm + '</span></span>';
 }
-// 名字旁的头像+名字：仅当该名字就是"我"时附带我的头像（公版书作者等不显示）
-function myAvatarTag(name, opt) {
-  opt = opt || {};
-  var nm = esc(name || '');
-  if (name === displayName() && myAvatar()) {
-    return '<span class="name-with-avatar">' + avatarHtml(opt.size || 22, 'ava-inline') + '<span>' + nm + '</span></span>';
-  }
-  return nm;
-}
-
 // 从 admins 表判断当前用户是否管理员；未登录或读不到则视为非管理员
 async function sbCheckAdmin() {
   var uid = myUid();
@@ -363,10 +353,8 @@ function pickLatestCity(avoid) {
   return cityLatestPick;
 }
 
-// 正文缓存：公版书按书拆在 data/books/<id>.js 按需加载；本地导入书正文统一缓存到 yg-body-<id>
+// 正文缓存：公版书按章拆在 data/books/<id>/<chId>.js 按需加载；本地导入书正文统一缓存到 yg-body-<id>
 // 统一缓存体系中，公版书受 LRU 上限保护，本地书常驻（用户自己导入，不能被淘汰），且正文只存一份省空间
-var bookBodyPromises = {};
-var bookBodyLoaded = {};
 var BODY_CACHE_MAX = 4; // 公版书本地最多缓存 4 本正文（约 1.2MB），LRU 淘汰，避免占满 localStorage
 function isLocalBookId(id) { return typeof id === 'string' && id.indexOf('local-') === 0; }
 function isPublicBookId(id) { return PUBLIC_BOOKS.some(function(x){ return x.id === id; }); }
@@ -473,33 +461,6 @@ function ensureChapterBody(bookId, chId) {
 function ensurePublicChapters(bookId, chIds) {
   return Promise.all((chIds || []).map(function(id){ return ensureChapterBody(bookId, id); }))
     .then(function(rs){ return rs.every(Boolean); });
-}
-function ensurePublicBody(bookId) {
-  var b = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
-  if (!b || bookBodyLoaded[bookId]) return Promise.resolve(true);
-  if (bookBodyPromises[bookId]) return bookBodyPromises[bookId];
-  // 命中本地缓存（带构建版本校验）：直接合并，秒开且无需网络
-  var cached = store.get('body-' + bookId, null);
-  if (cached && cached.__v === buildAssetVer()) {
-    applyPublicBody(b, cached);
-    bookBodyLoaded[bookId] = true;
-    cachePublicBody(bookId, cached); // 刷新 LRU
-    return Promise.resolve(true);
-  }
-  var p = new Promise(function(resolve) {
-    var s = document.createElement('script');
-    s.src = 'data/books/' + encodeURIComponent(bookId) + '.js' + (buildAssetVer() ? '?v=' + buildAssetVer() : '');
-    s.onload = function() {
-      var bd = window.__BOOK_BODIES__ && window.__BOOK_BODIES__[bookId];
-      if (bd) { applyPublicBody(b, bd); cachePublicBody(bookId, bd); }
-      bookBodyLoaded[bookId] = true;
-      resolve(!!bd);
-    };
-    s.onerror = function() { delete bookBodyPromises[bookId]; resolve(false); };
-    document.head.appendChild(s);
-  });
-  bookBodyPromises[bookId] = p;
-  return p;
 }
 var bookById = function(id) { return BOOKS.find(function(b){ return b.id === id; }); };
 // 章节审核：旧章无 approved 字段视为已上架；草稿章不对读者显示
@@ -953,7 +914,9 @@ function requireLogin() {
 // ---- 导航 ----
 var pages = { shelf: $('#p-shelf'), city: $('#p-city'), book: $('#p-book'), reader: $('#reader'), author: $('#p-author'), admin: $('#p-admin') };
 var cur = 'shelf';
+var prevList = 'city'; // 最近所在的列表页（书架/书城），供返回键回退到来源页
 function go(name) {
+  if (name === 'shelf' || name === 'city') prevList = name;
   cur = name;
   document.body.classList.toggle('reading', name === 'reader'); // 阅读器禁用浏览器 overscroll 下拉刷新
   for (var k in pages) pages[k].classList.toggle('on', k === name);
@@ -991,7 +954,7 @@ function renderDeskUser() {
   }
   var dn = $('#deskAdminNav'); if (dn) dn.style.display = isAdmin ? '' : 'none';
 }
-$('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : '#shelf'; };
+$('#back').onclick = function() { location.hash = cur === 'reader' ? '#book' : ('#' + prevList); };
 function route() {
   var rec = parseRecoveryHash();
   if (rec) { openResetModal(rec); return; } // 找回密码链接（含已打开页面粘贴链接的场景）：弹改密框，不走页面路由
@@ -1004,7 +967,7 @@ function route() {
   else if (h.indexOf('#read/') === 0) openContinue(h.slice(6));
   else if (h.indexOf('#book/') === 0) openBook(h.slice(6));
   else if (h.indexOf('#reader/') === 0) { var p = h.split('/'); openReader(p[1], p[2]); }
-  else go(h.slice(1) || 'shelf');
+  else go(h.slice(1) || 'city');
 }
 addEventListener('hashchange', route);
 
@@ -1113,7 +1076,7 @@ function renderCity() {
   var lr = $('#latestReroll'); if (lr) lr.style.display = latestCandidates().length > 0 ? '' : 'none';
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
-// 书架书卡长按选项卡：移除 / 详情
+// 书架书卡设置面板：详情 / 举报 / 移出书架
 var sheetBookId = null;
 function openBookActions(id) {
   sheetBookId = id;
@@ -1127,7 +1090,7 @@ function closeBookActions() {
   var s = $('#bookActions'); if (s) s.style.display = 'none';
   sheetBookId = null;
 }
-// 书架书卡右上角「⋯」按钮点击弹出设置面板（弃用长按，避免与浏览器原生工具卡冲突）
+// 书架书卡右上角「⋯」按钮点击弹出设置面板
 function bindShelfActions(container) {
   if (!container) return;
   container.addEventListener('click', function(e) {
@@ -2622,7 +2585,7 @@ async function doLogout() {
   USER_BOOKS = []; rebuildBooks();
   updateBellBadge(0);
   renderAuthUI(); renderAuthorBooks(); renderShelf(); renderCity();
-  go(cur === 'admin' ? 'shelf' : cur);
+  go(cur === 'admin' ? 'city' : cur);
   toast('已退出');
 }
 
@@ -3413,6 +3376,6 @@ function boot() {
       }
     });
   }
-  if (location.hash) route(); else go('shelf');
+  if (location.hash) route(); else go('city');
 }
 boot();
