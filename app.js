@@ -1724,7 +1724,6 @@ function renderAdmin() {
   allBooks.forEach(function(b){ (b.chapters || []).forEach(function(c){ if (chAwaitingReview(c)) pending++; }); });
   var pc = $('#adminPendingCount'); if (pc) pc.textContent = pending;
   if (adminFilter === 'comments') { renderAdminComments(box); return; }
-  var hintEl = $('#adminHint'); if (hintEl) hintEl.textContent = '逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。';
   // 筛选：按「章节」分组，已驳回章节（同草稿）不出现在管理后台
   //   待审核 tab：只列正在等待审核的章节；已审核 tab：只列已上架章节
   //   同一本书可能同时出现在两个 tab，各自只显示对应状态的章节
@@ -1947,7 +1946,6 @@ async function deleteReadNotifications() {
 var cmtFilter = 'pending'; // 评论管理默认显示待审核
 async function renderAdminComments(box) {
   box.innerHTML = '<p class="sub">加载评论…</p>';
-  var pendingTip = $('#adminHint'); if (pendingTip) pendingTip.textContent = '评论管理：新评论默认待审核，通过后读者可见；可下架或删除任意评论。';
   try {
     var rows = await supaFetch('/rest/v1/comments?select=*&order=created_at.desc', { auth: true });
     // 段评原文需要正文：按需加载涉及到的公版书正文（用户书正文本就在内存）
@@ -2213,7 +2211,6 @@ function renderAuthUI() {
     box.innerHTML = '<div class="pc-guest">' +
       '<div class="pc-guest-avatar">👤</div>' +
       '<div class="pc-guest-title">欢迎来到兔子小说</div>' +
-      '<div class="pc-guest-sub">登录后可写作发布、管理作品与评论</div>' +
       '<div class="authrow"><input id="authEmail" type="email" placeholder="邮箱"><input id="authPass" type="password" placeholder="密码"></div>' +
       '<div class="pc-auth-btns"><button class="btn" id="btnLogin">登录</button><button class="btn ghost" id="btnSignup">注册</button></div>' +
       '<button class="auth-mini-link" id="btnForgot">忘记密码？</button>' +

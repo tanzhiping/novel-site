@@ -540,10 +540,10 @@ body.hide-para .para-bubble { display: none !important; }
   <!-- bookshelf -->
   <section class="page on" id="p-shelf">
     <div class="desk-hero">
-      <div><h1>我的书架</h1><p>珍藏的好书，随时接着读下去</p></div>
+      <div><h1>我的书架</h1></div>
       <div class="hero-stat"><div><b id="deskShelfCount">0</b><span>收藏书籍</span></div><div><b id="deskBookTotal">0</b><span>站内藏书</span></div></div>
     </div>
-    <h1 class="mob-only">书架</h1><p class="sub mob-only">你收藏的书，从书城添加</p>
+    <h1 class="mob-only">书架</h1>
     <div class="continue-card" id="continueCard" style="display:none" title="接着读">
       <div class="cc-ic">📖</div>
       <div class="cc-t"><b id="ccTitle"></b><span id="ccMeta"></span><div class="cc-bar"><i id="ccBar"></i></div></div>
@@ -559,7 +559,7 @@ body.hide-para .para-bubble { display: none !important; }
   <!-- city -->
   <section class="page" id="p-city">
     <div class="desk-hero">
-      <div><h1>书城</h1><p>发现本站全部好书，公版经典与原创作品</p></div>
+      <div><h1>书城</h1></div>
       <div class="hero-stat"><div><b id="deskCityCount">0</b><span>本书可选</span></div></div>
     </div>
     <div class="searchbar"><div class="search-input-wrap"><input id="searchInput" placeholder="搜索书名 / 作者 / 标签"><button class="search-x" id="searchX" title="清除" aria-label="清除" style="display:none">×</button></div><button id="searchClear">搜索</button></div>
@@ -634,7 +634,7 @@ body.hide-para .para-bubble { display: none !important; }
 
   <!-- author -->
   <section class="page" id="p-author">
-    <h2>用户中心</h2><p class="sub">登录后写作发布、管理自己的作品与评论</p>
+    <h2>用户中心</h2>
     <div id="authBox" class="profile-card"></div>
     <div id="authorBooks"></div>
     <div id="authorChapters" style="display:none;margin-top:16px"></div>
@@ -645,11 +645,10 @@ body.hide-para .para-bubble { display: none !important; }
   <!-- admin（管理员审核后台，仅管理员可见） -->
   <section class="page" id="p-admin">
     <div class="desk-hero">
-      <div><h1>管理后台</h1><p>审核新书上架，下架不合格小说</p></div>
+      <div><h1>管理后台</h1></div>
       <div class="hero-stat"><div><b id="adminPendingCount">0</b><span>待审核</span></div></div>
     </div>
     <h1 class="mob-only">管理后台</h1>
-    <p class="sub" id="adminHint">逐章审核：通过后读者可见该章；下架后该章仅作者本人可见。书籍本身不审核。</p>
     <div class="adm-filter">
       <div class="adm-tabs">
         <button class="adm-tab on" data-filter="pending">待审核</button>
@@ -725,8 +724,7 @@ body.hide-para .para-bubble { display: none !important; }
   <div class="nb-head"><b>修改昵称</b><button class="btn ghost" id="nickClose" style="flex:none;padding:6px 12px">关闭</button></div>
   <div class="nb-body">
     <input id="nickInputModal" placeholder="输入新昵称" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 13px;font-size:14px;background:var(--bg);color:var(--ink);box-sizing:border-box">
-    <p class="sub" style="margin:8px 0 16px">修改后，你已发布作品的作者名会同步更新。</p>
-    <button class="btn" id="nickSave" style="width:100%;padding:11px">保存</button>
+    <button class="btn" id="nickSave" style="width:100%;padding:11px;margin-top:14px">保存</button>
   </div>
 </div>
 
@@ -771,12 +769,12 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.1332-75deff06</div>
+<div class="buildver" id="buildVer">版本 20261223.1353-4c60ff93</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=b53cd73c8f"></script>
-<script src="app.js?v=002a44d452"></script>
+<script src="app.js?v=ce5bbb8860"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
