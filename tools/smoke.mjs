@@ -668,7 +668,7 @@ t('new book form has summary and tags inputs', !!(await page.$('#newBookSummary'
 t('new book form has cover picker', !!(await page.$('[data-prefix="nbCover"]')) && !!(await page.$('#nbCoverFile')));
 t('create button disabled until agreement checked', await page.$eval('#makeBook', e => e.disabled));
 t('agreement dialog opens from link', await (async () => { await page.click('#nbAgreeLink'); await page.waitForTimeout(100); const on = await page.$eval('#agreeModal', e => getComputedStyle(e).display !== 'none'); await page.click('#agreeClose'); return on; })());
-t('footer shows disclaimer and agreement link', (await page.textContent('#siteFoot')).includes('信息存储空间') && !!(await page.$('#footAgreeLink')));
+t('footer shows agreement link and contact without disclaimer', !!(await page.$('#footAgreeLink')) && !!(await page.$('#footContact')) && !(await page.textContent('#siteFoot')).includes('信息存储空间'));
 await page.fill('#newBookTitle', '我的测试小说');
 await page.fill('#newBookSummary', '这是一本自定义的测试简介。');
 await page.fill('#newBookTags', '玄幻，热血, 升级');
