@@ -38,9 +38,14 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .searchbar input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 11px 36px 11px 13px; font-size: 14px; background: var(--card); color: var(--ink); }
 .search-x { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--bg); color: var(--dim); font-size: 18px; line-height: 1; cursor: pointer; padding: 0; }
 .searchbar > button { flex: none; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--dim); font-size: 13px; }
-.city-sorts { display: flex; gap: 6px; }
-.city-sort { border: 1px solid var(--line); background: var(--card); color: var(--dim); border-radius: 20px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
-.city-sort.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+/* 书城分区：标题视觉高亮 + 搜索框高亮 */
+.city-sec { margin-top: 18px; }
+.city-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.city-sec-title { font-size: 16px; font-weight: 800; color: var(--ink); padding-left: 11px; border-left: 4px solid var(--accent); line-height: 1.2; }
+.city-reroll { border: 1px solid var(--accent); background: #eef3ff; color: var(--accent); border-radius: 20px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer; flex: none; }
+body.dark .city-reroll { background: #26304a; }
+.searchbar input { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91,141,239,.12); }
+.searchbar > button { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .book .shelf-act { display: block; width: 100%; margin-top: 8px; padding: 7px 0; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); }
 .book .shelf-act.added { color: var(--dim); }
 .book-acts { display: flex; gap: 6px; }
@@ -520,13 +525,16 @@ body.hide-para .para-bubble { display: none !important; }
       <div><h1>书城</h1><p>发现本站全部好书，公版经典与原创作品</p></div>
       <div class="hero-stat"><div><b id="deskCityCount">0</b><span>本书可选</span></div></div>
     </div>
-    <h1 class="mob-only">书城</h1><p class="sub mob-only">发现本站所有小说</p>
     <div class="searchbar"><div class="search-input-wrap"><input id="searchInput" placeholder="搜索书名 / 作者 / 标签"><button class="search-x" id="searchX" title="清除" aria-label="清除" style="display:none">×</button></div><button id="searchClear">搜索</button></div>
-    <div id="cityBar" style="display:flex;align-items:center;justify-content:space-between;margin:10px 0 2px;gap:8px">
-      <div class="city-sorts" id="citySorts"><button class="city-sort on" data-sort="random">随机推荐</button><button class="city-sort" data-sort="latest">最新发布</button></div>
-      <button class="btn ghost" id="cityReroll" style="padding:6px 12px;font-size:12px;flex:none">换一批 ↻</button>
+    <div class="city-sec" id="cityFeaturedSec">
+      <div class="city-sec-head"><span class="city-sec-title">精品推荐</span><button class="city-reroll" id="cityReroll">换一批 ↻</button></div>
+      <div class="grid" id="cityGrid"></div>
     </div>
-    <div class="grid" id="cityGrid"></div>
+    <div class="city-sec" id="cityLatestSec">
+      <div class="city-sec-head"><span class="city-sec-title">最新发布</span><button class="city-reroll" id="latestReroll">换一批 ↻</button></div>
+      <div class="grid" id="cityLatestGrid"></div>
+      <div class="empty-tip" id="latestEmpty" style="display:none">最近 7 天暂无新发布的作品</div>
+    </div>
     <div class="empty-tip" id="cityEmpty" style="display:none">没有找到匹配的小说</div>
   </section>
 
@@ -726,12 +734,12 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.1214-b2eb8a37</div>
+<div class="buildver" id="buildVer">版本 20261223.1237-ae22f0de</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=b53cd73c8f"></script>
-<script src="app.js?v=e6d238f89b"></script>
+<script src="app.js?v=0222167a5d"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

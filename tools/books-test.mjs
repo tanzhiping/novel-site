@@ -22,24 +22,35 @@ t('12 body files exist', meta.every(b => fs.existsSync('data/books/' + b.id + '.
 const loadedAtBoot = await page.evaluate(() => Object.keys(window.__BOOK_BODIES__ || {}).length);
 t('no book body loaded at boot (on-demand)', loadedAtBoot === 0);
 
-// 书城随机显示 6 本
+// 书城上下分区：精品推荐 6 本 + 最新发布（7 天内）
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
-t('city shows 6 random public books', (await page.$$eval('#cityGrid .book', bs => bs.length)) === 6);
-t('city bar visible', await page.$eval('#cityBar', e => getComputedStyle(e).display !== 'none'));
-t('random sort active by default', await page.$eval('.city-sort[data-sort="random"]', e => e.classList.contains('on')));
+t('featured section shows 6 random books', (await page.$$eval('#cityGrid .book', bs => bs.length)) === 6);
+t('both sections shown stacked', await page.$eval('#cityFeaturedSec', e => getComputedStyle(e).display !== 'none') && await page.$eval('#cityLatestSec', e => getComputedStyle(e).display !== 'none'));
+t('section titles are 精品推荐 + 最新发布', (await page.textContent('#cityFeaturedSec .city-sec-title')).trim() === '精品推荐' && (await page.textContent('#cityLatestSec .city-sec-title')).trim() === '最新发布');
+t('latest empty tip when no recent 7-day books', await page.$eval('#latestEmpty', e => getComputedStyle(e).display !== 'none'));
 const firstPick = await page.$$eval('#cityGrid .book .cover', bs => bs.map(b => b.textContent).join('|'));
 await page.click('#cityReroll');
 await page.waitForTimeout(300);
-t('reroll changes the 6 books', (await page.$$eval('#cityGrid .book', bs => bs.length)) === 6 && (await page.$$eval('#cityGrid .book .cover', bs => bs.map(b => b.textContent).join('|'))) !== firstPick);
+t('featured reroll changes the 6 books', (await page.$$eval('#cityGrid .book', bs => bs.length)) === 6 && (await page.$$eval('#cityGrid .book .cover', bs => bs.map(b => b.textContent).join('|'))) !== firstPick);
 
-// 最新发布排序：显示所有书（不被随机 6 本限制）
-await page.click('.city-sort[data-sort="latest"]');
-await page.waitForTimeout(250);
-t('latest sort shows all 12 books', (await page.$$eval('#cityGrid .book', bs => bs.length)) === 12);
-t('reroll button hidden in latest sort', await page.$eval('#cityReroll', e => getComputedStyle(e).display === 'none'));
-await page.click('.city-sort[data-sort="random"]');
-await page.waitForTimeout(250);
+// 最新发布：注入 7 天内 8 本 + 8 天前 1 本，验证只取 7 天内最多 6 本且可换一批
+await page.evaluate(() => {
+  window.USER_BOOKS = [];
+  for (var i = 0; i < 8; i++) window.USER_BOOKS.push({ id: 'recent-' + i, title: '近期新书' + i, author: '作者', tags: [], summary: '', cover: ['#123','#456'], chapters: [{ id: 'r' + i + 'c1', title: '第1章', body: '正文', words: 2, approved: true }], owner_id: 'u1', created_at: new Date().toISOString() });
+  window.USER_BOOKS.push({ id: 'old-1', title: '过期老书', author: '作者', tags: [], summary: '', cover: ['#123','#456'], chapters: [{ id: 'o1c1', title: '第1章', body: '正文', words: 2, approved: true }], owner_id: 'u1', created_at: new Date(Date.now() - 8 * 86400000).toISOString() });
+  window.rebuildBooks();
+  window.cityLatestPick = null;
+  window.renderCity();
+});
+await page.waitForTimeout(200);
+t('latest shows only 7-day books (max 6)', (await page.$$eval('#cityLatestGrid .book', bs => bs.length)) === 6);
+t('latest excludes >7-day book', !(await page.textContent('#cityLatestGrid')).includes('过期老书'));
+const latest1 = await page.$$eval('#cityLatestGrid .book .cover', bs => bs.map(b => b.textContent).join('|'));
+await page.click('#latestReroll');
+await page.waitForTimeout(300);
+t('latest reroll changes 6 books', (await page.$$eval('#cityLatestGrid .book', bs => bs.length)) === 6 && (await page.$$eval('#cityLatestGrid .book .cover', bs => bs.map(b => b.textContent).join('|'))) !== latest1);
+await page.evaluate(() => { window.USER_BOOKS = []; window.rebuildBooks(); window.cityLatestPick = null; window.cityPublicPick = null; window.renderCity(); });
 
 // 搜索命中全部 12 本（含未在随机 6 本里的）+ 清除×
 await page.fill('#searchInput', '西游记');

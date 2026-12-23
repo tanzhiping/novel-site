@@ -289,22 +289,44 @@ var USER_BOOKS = [];
 var BOOKS = [];
 function rebuildBooks() { BOOKS = PUBLIC_BOOKS.concat(USER_BOOKS, LOCAL_BOOKS); }
 
-// 书城随机推荐 6 本公版书（搜索时仍可命中全部公版书）
+// 书城「精品推荐」随机 6 本（公版优先，不足补用户书）；「最新发布」最近 7 天内的 6 本
 var CITY_REROLL_N = 6;
+var LATEST_DAYS = 7;
 var cityPublicPick = null;
-function pickPublicCity(avoid) {
-  var ids = PUBLIC_BOOKS.map(function(b){ return b.id; });
+var cityLatestPick = null;
+function shuffleIds(arr) {
+  var ids = arr.slice();
   for (var i = ids.length - 1; i > 0; i--) {
     var j = Math.floor(Math.random() * (i + 1));
     var tmp = ids[i]; ids[i] = ids[j]; ids[j] = tmp;
   }
-  // 尽量避开上一批（若剩余足够）
+  return ids;
+}
+function avoidPrevious(ids, avoid, n) {
   if (avoid && avoid.length) {
     var fresh = ids.filter(function(id){ return avoid.indexOf(id) < 0; });
-    if (fresh.length >= Math.min(CITY_REROLL_N, ids.length)) ids = fresh.concat(ids.filter(function(id){ return avoid.indexOf(id) >= 0; }));
+    if (fresh.length >= Math.min(n, ids.length)) ids = fresh.concat(ids.filter(function(id){ return avoid.indexOf(id) >= 0; }));
   }
-  cityPublicPick = ids.slice(0, CITY_REROLL_N);
+  return ids.slice(0, n);
+}
+function pickPublicCity(avoid) {
+  // 公版书优先，不足 6 本时用用户书补齐（保证测试/小书库也有内容）
+  var pub = shuffleIds(PUBLIC_BOOKS.filter(function(b){ return visibleChapters(b).length > 0; }).map(function(b){ return b.id; }));
+  var usr = shuffleIds(USER_BOOKS.filter(function(b){ return visibleChapters(b).length > 0; }).map(function(b){ return b.id; }));
+  cityPublicPick = avoidPrevious(pub.concat(usr), avoid, CITY_REROLL_N);
   return cityPublicPick;
+}
+function latestCandidates() {
+  var cutoff = Date.now() - LATEST_DAYS * 86400000;
+  return shuffleIds(USER_BOOKS.filter(function(b) {
+    if (!b.created_at || visibleChapters(b).length === 0) return false;
+    var t = new Date(b.created_at).getTime();
+    return !isNaN(t) && t >= cutoff;
+  }).map(function(b){ return b.id; }));
+}
+function pickLatestCity(avoid) {
+  cityLatestPick = avoidPrevious(latestCandidates(), avoid, CITY_REROLL_N);
+  return cityLatestPick;
 }
 
 // 公版书正文按书拆在 data/books/<id>.js，打开阅读时按需注入 script 加载、合并到章节对象，并缓存到本地
@@ -519,6 +541,7 @@ async function sbLoadBooks() {
     };
   });
   rebuildBooks();
+  cityPublicPick = null; cityLatestPick = null; // 书库变化后重算精品/最新分区
 }
 // 解析封面字段：data URL / JSON 字符串 / 数组
 function parseCover(c) {
@@ -910,43 +933,50 @@ function removeFromShelf(id) {
   renderShelf(); renderCity();
 }
 
-// ---- 书城（全部小说 + 搜索 + 分类）----
+// ---- 书城（精品推荐 + 最新发布上下分区 + 搜索）----
 var cityQuery = '';
-var citySort = 'random'; // 'random' 随机推荐 / 'latest' 最新发布
 function openCity() { go('city'); renderCity(); }
 function renderCity() {
   var q = cityQuery.trim().toLowerCase();
-  // 无搜索时：随机推荐=6 本公版书（可换一批）；最新发布=全部书按发布时间倒序
-  if (!cityPublicPick && PUBLIC_BOOKS.length) pickPublicCity();
-  var sortMode = citySort || 'random';
-  var pubs = (q || sortMode === 'latest')
-    ? PUBLIC_BOOKS
-    : PUBLIC_BOOKS.filter(function(b){ return cityPublicPick.indexOf(b.id) >= 0; });
-  // 书城展示公版书 + 有已上架章节的用户书（待审核/全下架的用户书不出现；本机导入书不在书城）
-  var list = pubs.concat(USER_BOOKS).filter(function(b) {
-    if (visibleChapters(b).length === 0) return false; // 没有已上架章节则对外隐藏
-    if (!q) return true;
-    var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
-    return hay.indexOf(q) >= 0;
-  });
-  if (sortMode === 'latest' && !q) {
-    list.sort(function(x, y){ return String(y.created_at || '').localeCompare(String(x.created_at || '')); });
-  }
-  $('#cityGrid').innerHTML = list.map(function(b){ return bookCard(b, 'city'); }).join('');
-  $('#cityEmpty').style.display = list.length ? 'none' : 'block';
-  $('#cityEmpty').innerHTML = q
-    ? '没有找到匹配「' + esc(cityQuery) + '」的小说<br><span class="sub">试试换个关键词，或清空搜索看全部推荐</span>'
-    : '没有找到匹配的小说';
-  $('#cityGrid').style.display = list.length ? 'grid' : 'none';
-  var cc = $('#deskCityCount'); if (cc) cc.textContent = list.length;
-  var bar = $('#cityBar');
-  if (bar) bar.style.display = q ? 'none' : 'flex';
-  var reroll = $('#cityReroll');
-  if (reroll) reroll.style.display = (!q && sortMode === 'random' && PUBLIC_BOOKS.length > CITY_REROLL_N) ? '' : 'none';
-  document.querySelectorAll('.city-sort').forEach(function(btn){
-    btn.classList.toggle('on', btn.getAttribute('data-sort') === sortMode);
-  });
+  if (!cityPublicPick) pickPublicCity();
+  if (!cityLatestPick) pickLatestCity();
+  var featSec = $('#cityFeaturedSec'), latestSec = $('#cityLatestSec');
   var sx = $('#searchX'); if (sx) sx.style.display = (searchEl && searchEl.value) ? 'block' : 'none';
+  var cc = $('#deskCityCount'); if (cc) cc.textContent = (PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b){ return visibleChapters(b).length > 0; })).length;
+
+  if (q) {
+    // 搜索结果：隐藏两个分区，用 #cityGrid 显示命中全部书的搜索结果
+    if (featSec) featSec.style.display = 'none';
+    if (latestSec) latestSec.style.display = 'none';
+    var res = PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b) {
+      if (visibleChapters(b).length === 0) return false;
+      var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    $('#cityGrid').innerHTML = res.map(function(b){ return bookCard(b, 'city'); }).join('');
+    $('#cityGrid').style.display = res.length ? 'grid' : 'none';
+    $('#cityEmpty').style.display = res.length ? 'none' : 'block';
+    $('#cityEmpty').innerHTML = '没有找到匹配「' + esc(cityQuery) + '」的小说<br><span class="sub">试试换个关键词，或清空搜索看全部推荐</span>';
+    return;
+  }
+
+  // 无搜索：精品推荐 + 最新发布上下分区
+  if (featSec) featSec.style.display = 'block';
+  if (latestSec) latestSec.style.display = 'block';
+  $('#cityEmpty').style.display = 'none';
+  var byId = {};
+  BOOKS.forEach(function(b){ byId[b.id] = b; });
+  var feat = cityPublicPick.map(function(id){ return byId[id]; }).filter(function(b){ return b && visibleChapters(b).length > 0; });
+  $('#cityGrid').innerHTML = feat.map(function(b){ return bookCard(b, 'city'); }).join('');
+  $('#cityGrid').style.display = feat.length ? 'grid' : 'none';
+  var rr = $('#cityReroll');
+  if (rr) rr.style.display = (PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b){ return visibleChapters(b).length > 0; }).length > CITY_REROLL_N) ? '' : 'none';
+
+  var latest = cityLatestPick.map(function(id){ return byId[id]; }).filter(function(b){ return b && visibleChapters(b).length > 0; });
+  $('#cityLatestGrid').innerHTML = latest.map(function(b){ return bookCard(b, 'city'); }).join('');
+  $('#cityLatestGrid').style.display = latest.length ? 'grid' : 'none';
+  var le = $('#latestEmpty'); if (le) le.style.display = latest.length ? 'none' : 'block';
+  var lr = $('#latestReroll'); if (lr) lr.style.display = latestCandidates().length > 0 ? '' : 'none';
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
 // 书架书卡长按选项卡：移除 / 详情
@@ -1014,13 +1044,17 @@ if (searchX) searchX.onclick = function() {
 };
 var searchClear = $('#searchClear'); // "搜索"按钮
 if (searchClear) searchClear.onclick = citySearchNow;
-document.querySelectorAll('.city-sort').forEach(function(btn){
-  btn.onclick = function(){ citySort = btn.getAttribute('data-sort'); renderCity(); };
-});
 var cityRerollBtn = $('#cityReroll');
 if (cityRerollBtn) cityRerollBtn.onclick = function() {
   withBtnLoading(this, '换一批…', function() {
     pickPublicCity(cityPublicPick || []);
+    renderCity();
+  });
+};
+var latestRerollBtn = $('#latestReroll');
+if (latestRerollBtn) latestRerollBtn.onclick = function() {
+  withBtnLoading(this, '换一批…', function() {
+    pickLatestCity(cityLatestPick || []);
     renderCity();
   });
 };
