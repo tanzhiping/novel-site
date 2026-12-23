@@ -108,6 +108,7 @@ novel-site/
 - **章节驳回（2026-12）**：管理后台待审核章节在「通过」旁新增「驳回」按钮（`data-reject`），审阅弹层也加 `#revReject`；点驳回弹 `prompt` 填理由（可空）→ RPC `reject_chapter(p_book,p_ch,p_reason)` 设 `approved=false, rejected=true, reject_reason`，通知作者 `chapter_reject`「审核未通过」(不跳转书籍)。`set_chapter_approved` 通过时用 `(chs -> i) - 'rejected' - 'reject_reason'` 清除驳回标记（⚠️ 必须给 `chs -> i` 加括号，否则 `-` 优先级高于 `->` 报 22P02）。徽标 `.adm-badge.reject`（红色"已驳回"）+ 理由显示，管理后台/审阅弹层/作者后台章节列表三处同步。作者改内容重新发布时 entry 新建不含 rejected → 自动清除驳回标记重新待审核。⚠️ `bookHasPending` 用 `approved===false`，驳回章仍计入待审核数。
 - **自检优化 3-7（2026-12）**：③**存储保护**：`store.put` 捕获 `QuotaExceededError` 等写入异常，toast 提示"本机存储空间已满，请删除部分本地导入的小说或换张更小的头像"，返回 false 不崩溃。④**通知 30 天清理**：`loadNotifications()` 先调 `cleanup_old_notifications`，在 boot/登录/注册/打开通知四处触发（pg_cron 未启用，按登录触发已够用）。⑤**应用内弹窗**：统一组件 `#uiToast` + `#uiDialogMask/#uiDialog`（`toast()` 轻提示2.6s；`uiConfirm()`/`uiPrompt()` 返回 Promise，"确定/取消"，点遮罩=取消，Enter 提交），全站 63 处 `alert`→`toast`、9 处 `confirm`→`await uiConfirm`、1 处 `prompt`→`await uiPrompt`（`#rpRemoveShelf` 的 onclick 改 async）；测试同步覆盖 `window.uiConfirm`/`window.uiPrompt`。⑥**清理**：删 `tools/dbg.mjs`；修正 config.js 注释、`schema.sql` 去掉宽松读策略（只建表，读策略由 admin.sql 建立并加"四份SQL都要执行"警示）、HANDOVER 过时待办。⑦**老浏览器 CSS**：`min()`/`max()`/`clamp()` 全改为 `宽度+max-width` 传统写法，无 `inset` 残留（flex gap 因目标内核已支持且改动风险高暂留）。
 - **文件导入（本地书，只给自己看）**：书架页或作者后台可上传 TXT / EPUB，浏览器里自动识别章节（第X章/回/节/卷/部、Chapter N、数字标题；EPUB 按 spine 切章），先预览（书名/简介/标签/章节列表可改）再「加入我的书架」；识别不到章节则整本当一章。书存本机 localStorage `yg-localbooks`（id 前缀 `local-`），**不进 Supabase、不进书城、只本机能读**；移出书架时一并删除本地书。文件不上传服务器，纯前端处理（EPUB 用本地 JSZip 解压）
+- **本地书正文缓存 + 导入预览改版 + 搜索框醒目（2026-12 最新）**：①**正文缓存统一**：正文缓存从公版书扩展到**本地导入书**，统一写 `yg-body-<id>`。`cacheBody(bookId,bd,local)` 泛化原 `cachePublicBody`，公版书仍受 `body-lru` 最多 4 本淘汰，本地书加 `local-` 前缀**常驻不参与 LRU**、且从 `body-lru` 过滤；`saveImportedBook()` 先写正文缓存成功才把章节正文从 `yg-localbooks` 剥离（只留目录，避免双份占空间；写入失败则保留正文兜底）。`openReader()` 对本地书先 `hydrateLocalBody()` 按需合并回内存章节，`removeLocalBook()` 同步删 `yg-body-<id>`，删除本地书章节同步更新缓存；`migrateLocalBooks()` 启动时兼容旧数据（补章节 id、正文迁缓存）。⚠️ 原导入章节无 `id` 导致缓存键与目录定位异常，现保存时补 `c1/c2…` 稳定 id。②**导入预览卡片式改版**：`.import-preview` 卡片容器 + 头部图标统计，`.ip-main` 左封面(108px)/右表单分栏，`.ip-chapters` 章节目录带序号/标题/字数与隔行底色可滚动，底部 `.ip-bar` 明确「取消 / 加入我的书架」按钮。③**搜索框醒目无黄框**：`.searchbar input` 常态 2px 蓝框 + 浅蓝底 + 蓝阴影、按钮实心蓝，显式 `outline:none` 与 `-webkit-autofill` 覆盖去掉点击/输入时的黄色高亮；桌面端媒体查询不再把边框覆盖回普通 `--line`。
 
 ## 常见坑（都踩过）
 
@@ -149,7 +150,7 @@ cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
 # 期望：301 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
-# 期望：23 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，⋯设置按钮移出，不发布，自包含样本）
+# 期望：28 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，本地书正文缓存/阅读/清理，⋯设置按钮移出，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs
 # 期望：28 项 PASS，errors: none（手机390/桌面1280视口切换，验证两套布局）
 CHROME=/usr/bin/chromium node tools/books-test.mjs

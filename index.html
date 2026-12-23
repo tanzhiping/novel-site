@@ -38,14 +38,20 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .searchbar input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 11px 36px 11px 13px; font-size: 14px; background: var(--card); color: var(--ink); }
 .search-x { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--bg); color: var(--dim); font-size: 18px; line-height: 1; cursor: pointer; padding: 0; }
 .searchbar > button { flex: none; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--dim); font-size: 13px; }
-/* 书城分区：标题视觉高亮 + 搜索框高亮 */
+/* 书城分区：标题视觉高亮 */
 .city-sec { margin-top: 18px; }
 .city-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .city-sec-title { font-size: 16px; font-weight: 800; color: var(--ink); padding-left: 11px; border-left: 4px solid var(--accent); line-height: 1.2; }
 .city-reroll { border: 1px solid var(--accent); background: #eef3ff; color: var(--accent); border-radius: 20px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer; flex: none; }
 body.dark .city-reroll { background: #26304a; }
-.searchbar input { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91,141,239,.12); }
-.searchbar > button { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+/* 搜索框：常态醒目（蓝色边框+浅蓝底+实心按钮），聚焦/输入不再出现黄色高亮 */
+.searchbar { margin: 14px 0 6px; }
+.searchbar input { border: 2px solid #5b8def; background: #f0f5ff; box-shadow: 0 3px 12px rgba(91,141,239,.14); outline: none; -webkit-tap-highlight-color: transparent; }
+.searchbar input:focus, .searchbar input:focus-visible { outline: none; border-color: #5b8def; box-shadow: 0 0 0 3px rgba(91,141,239,.18); }
+.searchbar input:-webkit-autofill, .searchbar input:-webkit-autofill:hover, .searchbar input:-webkit-autofill:focus { -webkit-text-fill-color: var(--ink); -webkit-box-shadow: 0 0 0 1000px #f0f5ff inset; transition: background-color 9999s ease-out 0s; }
+.searchbar > button { border: 1px solid #5b8def; background: #5b8def; color: #fff; font-weight: 700; }
+body.dark .searchbar input { background: #232c45; border-color: #6c9bff; }
+body.dark .searchbar input:-webkit-autofill, body.dark .searchbar input:-webkit-autofill:focus { -webkit-box-shadow: 0 0 0 1000px #232c45 inset; }
 .book .shelf-act { display: block; width: 100%; margin-top: 8px; padding: 7px 0; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); }
 .book .shelf-act.added { color: var(--dim); }
 .book-acts { display: flex; gap: 6px; }
@@ -135,9 +141,40 @@ body.reading .top { display: none; } /* 阅读时隐藏手机顶栏(含‹返回
 .import-divider { text-align: center; color: var(--dim); font-size: 12px; margin: 12px 0 8px; position: relative; }
 .import-divider::before, .import-divider::after { content: ''; position: absolute; top: 50%; width: 38%; height: 1px; background: var(--line); }
 .import-divider::before { left: 0; } .import-divider::after { right: 0; }
-.import-preview .ch-list { max-height: 180px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
-.import-preview .ch-list div { padding: 6px 10px; font-size: 12px; border-bottom: 1px solid var(--line); }
+/* 导入预览：卡片式布局，封面与信息分栏、章节目录滚动、操作栏清晰 */
+.import-preview { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-top: 14px; box-shadow: 0 4px 18px rgba(60,90,150,.07); }
+.ip-head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.ip-ico { width: 38px; height: 38px; flex: none; border-radius: 11px; background: #eef3ff; color: #5b8def; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+.ip-head h2 { margin: 0; font-size: 17px; }
+.ip-head .sub { margin: 2px 0 0; font-size: 12px; line-height: 1.4; }
+.ip-main { display: flex; gap: 14px; margin-top: 14px; align-items: flex-start; }
+.ip-cover { width: 108px; flex: none; }
+.ip-cover .cover-picker { margin: 0; }
+.ip-cover .cover-picker-preview { height: 144px; border-radius: 10px; font-size: 11px; padding: 8px 4px; }
+.ip-cover .cover-custom { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.ip-cover .cover-custom .btn { padding: 6px 4px; font-size: 11px; width: 100%; }
+.ip-cover .cover-custom .sub { display: none; }
+.ip-fields { flex: 1; min-width: 0; }
+.ip-fields label { display: block; font-size: 12px; font-weight: 600; color: var(--dim); margin-bottom: 9px; }
+.ip-fields input, .ip-fields textarea { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; font-size: 14px; background: var(--bg); color: var(--ink); margin-top: 5px; outline: none; }
+.ip-fields input:focus, .ip-fields textarea:focus { border-color: var(--accent); }
+.ip-fields textarea { height: 74px; resize: vertical; line-height: 1.5; }
+.ip-chapters { margin-top: 6px; }
+.ip-ch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.ip-ch-head span:last-child { font-size: 11px; font-weight: 400; color: var(--dim); }
+.import-preview .ch-list { max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; margin: 0; background: var(--bg); }
+.import-preview .ch-list div { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; font-size: 12px; border-bottom: 1px solid var(--line); }
+.import-preview .ch-list div:nth-child(even) { background: rgba(91,141,239,.04); }
 .import-preview .ch-list div:last-child { border: 0; }
+.import-preview .ch-list .cn { color: var(--dim); flex: none; min-width: 24px; }
+.import-preview .ch-list .ct { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-preview .ch-list .cw { color: var(--dim); flex: none; font-size: 11px; }
+.ip-bar { display: flex; gap: 10px; margin-top: 14px; }
+.ip-bar .btn { border-radius: 11px; }
+.ip-bar .btn:last-child { flex: 2; }
+.ip-note { font-size: 11px; color: var(--dim); line-height: 1.6; margin: 10px 0 0; }
+body.dark .ip-ico { background: #26304a; color: #8fb2ff; }
+body.dark .import-preview .ch-list div:nth-child(even) { background: rgba(140,175,255,.04); }
 .draft-tag { font-size: 10px; color: #fff; background: var(--dim); border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
 /* 审核状态徽标 */
 .adm-badge { font-size: 11px; border-radius: 4px; padding: 2px 7px; font-weight: 600; white-space: nowrap; }
@@ -452,8 +489,8 @@ body.hide-para .para-bubble { display: none !important; }
   .continue-card .cc-bar { height: 4px; border-radius: 4px; background: rgba(91,141,239,.18); margin-top: 6px; overflow: hidden; }
   .continue-card .cc-bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
   /* 书城分类标签 */
-  /* 搜索框：圆润 */
-  .searchbar input { border-radius: 12px; border-color: var(--line); box-shadow: 0 2px 10px rgba(60,90,150,.05); }
+  /* 搜索框：圆润（保持醒目蓝色边框，不覆盖回普通边框） */
+  .searchbar input { border-radius: 12px; }
   .searchbar > button { border-radius: 12px; }
   /* 空状态：图标 + 温度文案 */
   .empty-tip { color: var(--dim); }
@@ -734,12 +771,12 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.1237-ae22f0de</div>
+<div class="buildver" id="buildVer">版本 20261223.1253-fffb48a0</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=b53cd73c8f"></script>
-<script src="app.js?v=0222167a5d"></script>
+<script src="app.js?v=002a44d452"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

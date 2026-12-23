@@ -54,6 +54,27 @@ t('saved to localbooks', await p.evaluate(() => JSON.parse(localStorage.getItem(
 t('local book saved custom cover', await p.evaluate(() => { var b = JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[0]; return typeof b.cover === 'string' && b.cover.indexOf('data:image/jpeg') === 0; }));
 t('added to shelf with local- id', await p.evaluate(() => { var s = JSON.parse(localStorage.getItem('yg-shelf') || '[]'); return s.length === 1 && s[0].indexOf('local-') === 0; }));
 t('shelf shows the book', (await p.textContent('#shelf')).includes('测试小说'));
+t('local book body cached to yg-body-<id>', await p.evaluate(() => {
+  var b = JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[0];
+  var bd = JSON.parse(localStorage.getItem('yg-body-' + b.id) || 'null');
+  return !!bd && bd[b.chapters[0].id].includes('这是第一章的正文内容');
+}));
+t('localbooks stores catalog only (no duplicate body)', await p.evaluate(() => {
+  var b = JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[0];
+  return b.chapters.every(c => !('body' in c));
+}));
+t('local body NOT in public LRU list', await p.evaluate(() => {
+  var b = JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[0];
+  return (JSON.parse(localStorage.getItem('yg-body-lru') || '[]')).indexOf(b.id) < 0;
+}));
+await p.evaluate(() => {
+  var b = JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[0];
+  window.openReader(b.id, b.chapters[0].id);
+});
+await p.waitForTimeout(300);
+t('local book reads from cache', (await p.textContent('#sheet')).includes('这是第一章的正文内容'));
+await p.evaluate(() => location.hash = '#shelf');
+await p.waitForTimeout(200);
 
 // ---- 书城不显示本地书 ----
 await p.evaluate(() => location.hash = '#city');
@@ -80,7 +101,11 @@ await p.waitForTimeout(700);
 t('EPUB saved locally (2 books total)', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').length === 2));
 t('EPUB still NOT published', rows.length === 0);
 const libs = await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]'));
-t('EPUB body extracted', libs[1].chapters[0].body.includes('EPUB第一章正文'));
+t('EPUB body cached', await p.evaluate(() => {
+  var b = JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[1];
+  var bd = JSON.parse(localStorage.getItem('yg-body-' + b.id) || 'null');
+  return !!bd && bd[b.chapters[0].id].includes('EPUB第一章正文');
+}));
 
 // ---- 移出书架时删除本地书 ----
 await p.evaluate(() => location.hash = '#shelf');
@@ -95,6 +120,7 @@ t('long-press action sheet opens', await p.$eval('#bookActions', el => getComput
 await p.click('#baRemove');
 await p.waitForTimeout(300);
 t('removed local book deleted from localbooks', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').length === 1));
+t('removed local book body cache deleted', await p.evaluate((id) => !localStorage.getItem('yg-body-' + id), firstLocalId));
 
 console.log('errors:', errs.length ? errs : 'none');
 await b.close();

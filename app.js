@@ -185,6 +185,7 @@ var drafts = store.get('drafts', {});
 var progress = store.get('progress', {});
 var shelfIds = store.get('shelf', []); // 书架收藏的书 id 列表（本机）
 var LOCAL_BOOKS = store.get('localbooks', []); // 本机导入的书（只给自己看，不上服务器、不进书城）
+migrateLocalBooks(); // 兼容旧版本地书：补章节 id、正文迁入统一缓存
 var session = store.get('session', null);
 var me = function() { return session && session.user ? session.user : null; };
 var myUid = function() { var u = me(); return u ? u.id : null; };
@@ -329,10 +330,12 @@ function pickLatestCity(avoid) {
   return cityLatestPick;
 }
 
-// 公版书正文按书拆在 data/books/<id>.js，打开阅读时按需注入 script 加载、合并到章节对象，并缓存到本地
+// 正文缓存：公版书按书拆在 data/books/<id>.js 按需加载；本地导入书正文统一缓存到 yg-body-<id>
+// 统一缓存体系中，公版书受 LRU 上限保护，本地书常驻（用户自己导入，不能被淘汰），且正文只存一份省空间
 var bookBodyPromises = {};
 var bookBodyLoaded = {};
-var BODY_CACHE_MAX = 4; // 本地最多缓存 4 本正文（约 1.2MB），LRU 淘汰，避免占满 localStorage
+var BODY_CACHE_MAX = 4; // 公版书本地最多缓存 4 本正文（约 1.2MB），LRU 淘汰，避免占满 localStorage
+function isLocalBookId(id) { return typeof id === 'string' && id.indexOf('local-') === 0; }
 function buildAssetVer() {
   var el = document.getElementById('buildVer');
   var m = el && el.textContent.match(/-([a-f0-9]{8})$/);
@@ -345,14 +348,55 @@ function applyPublicBody(b, bd) {
   (b.chapters || []).forEach(function(c){ if (bd[c.id] !== undefined) c.body = bd[c.id]; });
 }
 function putBodyCache(k, v) { try { localStorage.setItem('yg-' + k, JSON.stringify(v)); return true; } catch(e) { return false; } }
-function cachePublicBody(bookId, bd) {
-  if (!bd) return;
+function cacheBody(bookId, bd, local) {
+  if (!bd) return false;
   var wrapped = Object.assign({}, bd, { __v: buildAssetVer() });
-  if (!putBodyCache('body-' + bookId, wrapped)) return; // 容量不足则静默放弃缓存，不影响阅读
-  var lru = store.get('body-lru', []).filter(function(x){ return x !== bookId; });
-  lru.push(bookId);
-  while (lru.length > BODY_CACHE_MAX) { var old = lru.shift(); store.del('body-' + old); }
-  store.put('body-lru', lru);
+  if (!putBodyCache('body-' + bookId, wrapped)) return false; // 容量不足则放弃缓存，不影响阅读
+  if (!local) {
+    var lru = store.get('body-lru', []).filter(function(x){ return x !== bookId && !isLocalBookId(x); });
+    lru.push(bookId);
+    while (lru.length > BODY_CACHE_MAX) { var old = lru.shift(); store.del('body-' + old); }
+    store.put('body-lru', lru);
+  }
+  return true;
+}
+function cachePublicBody(bookId, bd) { return cacheBody(bookId, bd, false); }
+function cacheLocalBody(bookId, bd) { return cacheBody(bookId, bd, true); }
+// 把本地书正文从 yg-body-<id> 合并回内存章节对象（按需调用，避免启动加载全部导入书正文）
+function hydrateLocalBody(bookId) {
+  if (!isLocalBookId(bookId)) return true;
+  var b = LOCAL_BOOKS.find(function(x){ return x.id === bookId; });
+  if (!b) return true;
+  var cached = store.get('body-' + bookId, null);
+  if (cached) {
+    (b.chapters || []).forEach(function(c){ if (cached[c.id] !== undefined) c.body = cached[c.id]; });
+    return true;
+  }
+  // 兼容旧版本地书（正文仍在 yg-localbooks 中）：回填缓存
+  var bd = {};
+  (b.chapters || []).forEach(function(c){ if (c.body !== undefined) bd[c.id] = c.body; });
+  return Object.keys(bd).length ? cacheLocalBody(bookId, bd) : false;
+}
+// 旧版本地书迁移：补齐章节 id（目录/缓存键依赖），把正文从书目迁到统一缓存
+function migrateLocalBooks() {
+  var changed = false;
+  LOCAL_BOOKS.forEach(function(b) {
+    if (!Array.isArray(b.chapters)) return;
+    var hasBody = false;
+    b.chapters.forEach(function(c, i) {
+      if (!c.id) { c.id = 'c' + (i + 1); changed = true; }
+      if (c.body !== undefined) hasBody = true;
+    });
+    if (hasBody) {
+      var bd = {};
+      b.chapters.forEach(function(c){ if (c.body !== undefined) bd[c.id] = c.body; });
+      if (cacheLocalBody(b.id, bd)) {
+        b.chapters.forEach(function(c){ delete c.body; });
+        changed = true;
+      }
+    }
+  });
+  if (changed) store.put('localbooks', LOCAL_BOOKS);
 }
 function ensurePublicBody(bookId) {
   var b = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
@@ -1123,6 +1167,8 @@ function fillReaderBookInfo(b) {
   loadCommentCount(b.id, null, null, '#rpCmtCnt');
 }
 async function openReader(bookId, chId, preview) {
+  // 本地导入书正文从统一缓存按需合并回章节对象
+  if (isLocalBookId(bookId)) hydrateLocalBody(bookId);
   // 公版书正文按需加载：点开阅读时才注入 data/books/<id>.js
   var pub = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
   if (pub && !bookBodyLoaded[bookId]) {
@@ -2720,25 +2766,34 @@ function showImportPreview() {
   $('#editor').style.display = 'none';
   var v = $('#importView');
   v.style.display = 'block';
+  v.style.marginTop = '0';
   var totalWords = importDraft.chapters.reduce(function(s, c){ return s + c.words; }, 0);
   v.innerHTML = '<div class="import-preview">' +
-    '<h2>导入预览</h2>' +
-    '<p class="sub">已识别 ' + importDraft.chapters.length + ' 章 · 共 ' + totalWords + ' 字。这本书只加到你的书架，不会发布到网站。</p>' +
-    '<input id="impTitle" placeholder="书名" value="' + esc(importDraft.title) + '">' +
-    '<textarea id="impSummary" placeholder="简介">' + esc(importDraft.summary) + '</textarea>' +
-    '<input id="impTags" placeholder="标签（逗号分隔）" value="' + esc(importDraft.tags.join(',')) + '">' +
-    coverPickerHtml('impCover', importDraft.cover || DEFAULT_COVER) +
-    '<div class="ch-list">' + importDraft.chapters.map(function(c, i) {
-      return '<div>' + (i + 1) + '. ' + esc(c.title) + ' <span class="sub">(' + c.words + ' 字)</span></div>';
-    }).join('') + '</div>' +
-    '<div class="bar"><button class="btn ghost" id="impCancel">取消</button>' +
+    '<div class="ip-head"><div class="ip-ico">📥</div><div>' +
+      '<h2>导入预览</h2>' +
+      '<p class="sub">已识别 ' + importDraft.chapters.length + ' 章 · 共 ' + totalWords + ' 字，仅保存在这台设备</p>' +
+    '</div></div>' +
+    '<div class="ip-main">' +
+      '<div class="ip-cover">' + coverPickerHtml('impCover', importDraft.cover || DEFAULT_COVER) + '</div>' +
+      '<div class="ip-fields">' +
+        '<label>书名<input id="impTitle" placeholder="书名" value="' + esc(importDraft.title) + '"></label>' +
+        '<label>标签<input id="impTags" placeholder="标签（逗号分隔）" value="' + esc(importDraft.tags.join(',')) + '"></label>' +
+        '<label>简介<textarea id="impSummary" placeholder="简介">' + esc(importDraft.summary) + '</textarea></label>' +
+      '</div>' +
+    '</div>' +
+    '<div class="ip-chapters">' +
+      '<div class="ip-ch-head"><span>章节目录</span><span>共 ' + importDraft.chapters.length + ' 章 · 可上下滚动</span></div>' +
+      '<div class="ch-list">' + importDraft.chapters.map(function(c, i) {
+        return '<div><span class="cn">' + (i + 1) + '.</span><span class="ct">' + esc(c.title) + '</span><span class="cw">' + c.words + ' 字</span></div>';
+      }).join('') + '</div>' +
+    '</div>' +
+    '<div class="ip-bar"><button class="btn ghost" id="impCancel">取消</button>' +
     '<button class="btn" id="impSaveLocal">加入我的书架</button></div>' +
-    '<p class="pub-note">导入的书只保存在这台设备、只给你自己看，不会出现在书城，也不会发布到网站。识别不准可在上方修改书名/简介/标签。</p>' +
+    '<p class="ip-note">这本书只保存在这台设备、只给你自己看，不会出现在书城，也不会发布到网站。识别不准可在上方修改书名/简介/标签。</p>' +
     '</div>';
-  $('#impSummary').style.height = '80px';
+  bindCoverPicker('impCover');
   $('#impCancel').onclick = closeImportPreview;
   $('#impSaveLocal').onclick = saveImportedBook;
-  bindCoverPicker('impCover');
 }
 function closeImportPreview() {
   $('#importView').style.display = 'none';
@@ -2752,13 +2807,22 @@ function saveImportedBook() {
   importDraft.tags = parseTags($('#impTags').value);
   if (!importDraft.tags.length) importDraft.tags = ['原创'];
   // 本地书用 local- 前缀 id，避免与线上书冲突；只存本机，不进 Supabase
+  // 正文统一存进 yg-body-<id> 缓存（常驻、不参与公版书 LRU 淘汰），书目里只留章节目录，避免重复占用空间
+  importDraft.chapters.forEach(function(c, i) { if (!c.id) c.id = 'c' + (i + 1); });
+  var bodyMap = {};
+  var chapters = importDraft.chapters.map(function(c) {
+    bodyMap[c.id] = c.body;
+    return { id: c.id, title: c.title, words: c.words };
+  });
   var book = {
     id: 'local-' + Date.now(), title: importDraft.title,
     author: importDraft.author || '本机导入', tags: importDraft.tags,
     status: '本地书', summary: importDraft.summary || '（暂无简介）',
-    cover: readCoverPicker('impCover'), chapters: importDraft.chapters,
+    cover: readCoverPicker('impCover'), chapters: chapters,
     local: true
   };
+  // 先写正文缓存，成功才剥离书目里的正文；写入失败则保留正文兜底，避免丢数据
+  if (!cacheLocalBody(book.id, bodyMap)) book.chapters = importDraft.chapters;
   LOCAL_BOOKS.push(book);
   store.put('localbooks', LOCAL_BOOKS);
   if (shelfIds.indexOf(book.id) < 0) shelfIds.push(book.id);
@@ -2768,10 +2832,11 @@ function saveImportedBook() {
   closeImportPreview();
   renderAuthorBooks(); renderShelf(); renderCity();
 }
-// 从书架移除本地书时，同时从本机书库删除（释放空间）
+// 从书架移除本地书时，同时从本机书库与正文缓存删除（释放空间）
 function removeLocalBook(id) {
   LOCAL_BOOKS = LOCAL_BOOKS.filter(function(b){ return b.id !== id; });
   store.put('localbooks', LOCAL_BOOKS);
+  store.del('body-' + id);
   rebuildBooks();
 }
 
@@ -2982,7 +3047,12 @@ async function deletePublishedChapter(chId) {
   if (aBook.local) {
     // 本地书
     var lb = LOCAL_BOOKS.find(function(b){ return b.id === aBook.id; });
-    if (lb) { lb.chapters = chapters; store.put('localbooks', LOCAL_BOOKS); rebuildBooks(); aBook = bookById(aBook.id); }
+    if (lb) {
+      lb.chapters = chapters;
+      var bd = store.get('body-' + lb.id, null);
+      if (bd) { delete bd[chId]; cacheLocalBody(lb.id, bd); }
+      store.put('localbooks', LOCAL_BOOKS); rebuildBooks(); aBook = bookById(aBook.id);
+    }
     toast('章节已删除。');
     renderAuthorChapters(); renderShelf();
     return;
