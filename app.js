@@ -859,8 +859,7 @@ function bookCard(b, mode) {
   // 书城/书架书卡只显示封面+书名；书城点书进详情页，书架点书直接阅读
   var href = mode === 'city' ? '#book/' + esc(b.id) : '#read/' + esc(b.id);
   return '<div class="book"' + (mode === 'shelf' ? ' data-shelf-card="' + esc(b.id) + '"' : '') + '><a href="' + href + '">' +
-    '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
-    '<div class="bt">' + esc(b.title) + '</div>' +
+    '<div class="cover" style="' + cover(b) + '">' + esc(b.title) + '</div>' +
     '</a>' +
     (mode === 'shelf' ? '<button class="book-more" data-book-set="' + esc(b.id) + '" title="书籍设置" aria-label="书籍设置">⋯</button>' : '') +
     '</div>';

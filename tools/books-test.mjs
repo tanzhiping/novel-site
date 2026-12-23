@@ -28,10 +28,10 @@ await page.waitForTimeout(300);
 t('city shows 6 random public books', (await page.$$eval('#cityGrid .book', bs => bs.length)) === 6);
 t('city bar visible', await page.$eval('#cityBar', e => getComputedStyle(e).display !== 'none'));
 t('random sort active by default', await page.$eval('.city-sort[data-sort="random"]', e => e.classList.contains('on')));
-const firstPick = await page.$$eval('#cityGrid .bt', bs => bs.map(b => b.textContent).join('|'));
+const firstPick = await page.$$eval('#cityGrid .book .cover', bs => bs.map(b => b.textContent).join('|'));
 await page.click('#cityReroll');
 await page.waitForTimeout(300);
-t('reroll changes the 6 books', (await page.$$eval('#cityGrid .book', bs => bs.length)) === 6 && (await page.$$eval('#cityGrid .bt', bs => bs.map(b => b.textContent).join('|'))) !== firstPick);
+t('reroll changes the 6 books', (await page.$$eval('#cityGrid .book', bs => bs.length)) === 6 && (await page.$$eval('#cityGrid .book .cover', bs => bs.map(b => b.textContent).join('|'))) !== firstPick);
 
 // 最新发布排序：显示所有书（不被随机 6 本限制）
 await page.click('.city-sort[data-sort="latest"]');

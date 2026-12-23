@@ -376,11 +376,14 @@ await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(350);
 t('city shows 5 public books', (await page.$$eval('#cityGrid .book', (bs) => bs.length)) === 5);
 t('book cards have no action buttons', (await page.$$eval('#cityGrid [data-cmt], #cityGrid [data-add], #cityGrid [data-remove]', (bs) => bs.length)) === 0);
-t('book cards show only cover + title', await page.evaluate(() => {
+t('book cards show only cover with title', await page.evaluate(() => {
   var cards = document.querySelectorAll('#cityGrid .book, #shelf .book');
-  return cards.length > 0 && [].every.call(cards, function(c) { return c.querySelector('.cover') && c.querySelector('.bt') && !c.querySelector('.ba'); });
+  return cards.length > 0 && [].every.call(cards, function(c) {
+    var cv = c.querySelector('.cover');
+    return cv && cv.textContent.trim().length > 0 && !c.querySelector('.bt') && !c.querySelector('.ba');
+  });
 }));
-const cityTitles = await page.$$eval('#cityGrid .bt', (bs) => bs.map((b) => b.textContent));
+const cityTitles = await page.$$eval('#cityGrid .book .cover', (bs) => bs.map((b) => b.textContent));
 t('no demo book remains', !cityTitles.some((x) => x.includes('别人修仙我养鬼')));
 // 搜索：输入不即时过滤，点「搜索」按钮后才出结果
 await page.fill('#searchInput', '阿Q');
@@ -699,7 +702,7 @@ await page.evaluate(() => sbLoadBooks().then(function(){ renderCity(); }));
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(250);
 t('custom cover renders in city card', await page.evaluate(() => {
-  var card = [].find.call(document.querySelectorAll('#cityGrid .book'), function(e){ return e.querySelector('.bt').textContent === '我的测试小说'; });
+  var card = [].find.call(document.querySelectorAll('#cityGrid .book'), function(e){ return e.querySelector('.cover').textContent === '我的测试小说'; });
   if (!card) return false;
   var st = card.querySelector('.cover').getAttribute('style') || '';
   return st.indexOf('data:image/jpeg') >= 0 && st.indexOf('base64') >= 0;
