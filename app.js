@@ -2122,7 +2122,7 @@ async function renderAdminReports(box) {
       return [r.detail, (r.reasons || []).join(' '), b ? b.title : '', r.book_id].join(' ').toLowerCase().indexOf(q) >= 0;
     });
     if (!list.length) { box.innerHTML = tabsHtml + '<p class="sub">' + (reportFilter === 'pending' ? '暂无待处理的举报。' : '暂无已处理的举报。') + '</p>'; bindRptTabs(box); return; }
-    var statusName = { pending: '待处理', taken_down: '已下架', need_auth: '要求补授权', rejected: '已驳回' };
+    var statusName = { pending: '待处理', taken_down: '已下架', rejected: '已驳回' };
     box.innerHTML = tabsHtml + list.map(function(r){
       var b = bookById(r.book_id);
       var chTitle = '';
@@ -2139,7 +2139,6 @@ async function renderAdminReports(box) {
       if (r.status === 'pending') {
         html += '<div class="rp-admin-btns">' +
           '<button class="btn ghost danger" data-rpt-act="taken_down" data-rpt-id="' + esc(r.id) + '">下架</button>' +
-          '<button class="btn ghost" data-rpt-act="need_auth" data-rpt-id="' + esc(r.id) + '">要求补授权</button>' +
           '<button class="btn ghost" data-rpt-act="rejected" data-rpt-id="' + esc(r.id) + '">驳回</button></div>';
       } else {
         html += '<div class="rp-meta">处理说明：' + esc(r.handle_note || '（无）') + '</div>';
@@ -2158,7 +2157,7 @@ function bindRptTabs(box) {
   });
 }
 async function adminHandleReport(id, status) {
-  var label = { taken_down: '下架', need_auth: '要求补授权', rejected: '驳回' }[status] || '处理';
+  var label = { taken_down: '下架', rejected: '驳回' }[status] || '处理';
   var note = await uiPrompt('处理说明（选填，将随站内通知告知举报人）', '');
   if (note === null) return;
   try {

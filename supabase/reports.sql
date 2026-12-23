@@ -1,4 +1,4 @@
--- 书籍/章节举报：读者提交 → 管理员处理（下架/要求补授权/驳回）→ 站内通知告知举报人
+-- 书籍/章节举报：读者提交 → 管理员处理（下架/驳回）→ 站内通知告知举报人
 -- 执行顺序：... → copyright.sql → reports.sql（第八份，幂等）
 
 create table if not exists public.reports (
@@ -8,7 +8,7 @@ create table if not exists public.reports (
   reporter_id uuid not null references auth.users(id) on delete cascade,
   reasons     text[] not null default '{}', -- 多选举报原因
   detail      text not null default '',
-  status      text not null default 'pending', -- pending / taken_down / need_auth / rejected
+  status      text not null default 'pending', -- pending / taken_down / rejected
   handle_note text not null default '',
   handled_by  uuid,
   handled_at  timestamptz,
@@ -57,7 +57,7 @@ begin
 end $$;
 grant execute on function public.submit_report(text, text, text[], text) to authenticated;
 
--- 管理员处理举报：下架 / 要求补授权 / 驳回；写处理记录 + 站内通知告知举报人
+-- 管理员处理举报：下架 / 驳回；写处理记录 + 站内通知告知举报人
 create or replace function public.handle_report(
   p_id uuid, p_status text, p_note text default ''
 )
@@ -69,7 +69,7 @@ declare
   v_msg text;
 begin
   if not public.is_admin() then raise exception '只有管理员可以处理举报'; end if;
-  if p_status not in ('taken_down', 'need_auth', 'rejected') then raise exception '无效的处理状态'; end if;
+  if p_status not in ('taken_down', 'rejected') then raise exception '无效的处理状态'; end if;
   select * into v_rec from public.reports where id = p_id;
   if not found then raise exception '举报不存在'; end if;
   select title into v_title from public.books where id = v_rec.book_id;
@@ -91,8 +91,6 @@ begin
     v_msg := '你举报的《' || coalesce(v_title, '作品') || '》' ||
       (case when v_rec.chapter_id is not null then '（《' || coalesce(v_ch_title, '指定章节') || '》）' else '' end) ||
       '已核实并下架';
-  elsif p_status = 'need_auth' then
-    v_msg := '你举报的《' || coalesce(v_title, '作品') || '》已要求作者补充授权证明，待复核';
   else
     v_msg := '你举报的《' || coalesce(v_title, '作品') || '》经核实暂不作处理';
   end if;

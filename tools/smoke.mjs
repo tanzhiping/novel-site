@@ -337,7 +337,7 @@ await page.route(SUPA + '/**', async (route) => {
     const rec = reportRows.find((r) => r.id === body.p_id);
     if (rec) { rec.status = body.p_status; rec.handle_note = body.p_note || ''; rec.handled_at = new Date().toISOString(); }
     const bk = rows.find((r) => r.id === (rec && rec.book_id));
-    notificationRows.push({ id: 'n-rpth-' + Date.now(), user_id: UID, type: 'report_status', title: '举报处理结果', body: body.p_status === 'taken_down' ? '已下架' : (body.p_status === 'need_auth' ? '要求补授权' : '已驳回'), is_read: false, created_at: new Date().toISOString() });
+    notificationRows.push({ id: 'n-rpth-' + Date.now(), user_id: UID, type: 'report_status', title: '举报处理结果', body: body.p_status === 'taken_down' ? '已下架' : '已驳回', is_read: false, created_at: new Date().toISOString() });
     return json(200, null);
   }
   if (url.includes('/rest/v1/reports')) {
@@ -1186,7 +1186,7 @@ await page.click('.adm-tab[data-filter="reports"]');
 await page.waitForTimeout(400);
 t('reports tab active', await page.$eval('.adm-tab[data-filter="reports"]', e => e.classList.contains('on')));
 t('admin report list shows pending report', (await page.textContent('#adminList')).includes('测试举报说明') && (await page.textContent('#adminList')).includes('侵权'));
-t('admin report has handle buttons', !!(await page.$('#adminList [data-rpt-act="taken_down"]')) && !!(await page.$('#adminList [data-rpt-act="rejected"]')));
+t('admin report has only takedown and reject buttons', !!(await page.$('#adminList [data-rpt-act="taken_down"]')) && !!(await page.$('#adminList [data-rpt-act="rejected"]')) && !(await page.$('#adminList [data-rpt-act="need_auth"]')));
 await page.evaluate(() => { window.uiPrompt = () => Promise.resolve('已核实下架'); });
 await page.click('#adminList [data-rpt-act="taken_down"]');
 await page.waitForTimeout(400);
