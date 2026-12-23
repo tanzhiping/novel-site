@@ -4,4 +4,4 @@
 window.__SUPA_URL__ = 'https://vufrrvpgcgewoplyrsaf.supabase.co';
 window.__SUPA_ANON__ = 'sb_publishable_YelCsH5yE5K83JNDoe1nYA_KR6aN6hk';
 // 侵权投诉公示邮箱（收到权利人有效通知后依法及时处理）；上线前请填一个真实可收信的邮箱
-window.__COPYRIGHT_EMAIL__ = '';
+window.__COPYRIGHT_EMAIL__ = '3036916205@qq.com';
