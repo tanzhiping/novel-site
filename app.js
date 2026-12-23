@@ -205,14 +205,23 @@ function avatarHtml(size, extraClass) {
 }
 // 全站用户资料字典（uid -> {nick, avatar}），profiles 表所有人可读，用于任意名字旁配对应头像
 var userProfiles = {};
+var userProfilesLoaded = false;
+var userProfilesPromise = null;
 async function loadUserProfiles() {
   if (!SUPA_READY) return;
-  try {
-    var rows = await supaFetch('/rest/v1/profiles?select=user_id,nick,avatar', { auth: false });
-    (rows || []).forEach(function(r){ if (r && r.user_id) userProfiles[r.user_id] = { nick: r.nick || '', avatar: r.avatar || '' }; });
-    if (notifyRowsCache && notifyRowsCache.length) renderNotifications(notifyRowsCache);
-  } catch(e) {}
+  if (userProfilesPromise) return userProfilesPromise;
+  userProfilesPromise = (async function(){
+    try {
+      var rows = await supaFetch('/rest/v1/profiles?select=user_id,nick,avatar', { auth: false });
+      (rows || []).forEach(function(r){ if (r && r.user_id) userProfiles[r.user_id] = { nick: r.nick || '', avatar: r.avatar || '' }; });
+      userProfilesLoaded = true;
+      if (notifyRowsCache && notifyRowsCache.length) renderNotifications(notifyRowsCache);
+    } catch(e) {} finally { userProfilesPromise = null; }
+  })();
+  return userProfilesPromise;
 }
+// 需要展示他人头像时确保字典已就绪（首屏错峰加载后的兜底）
+function ensureUserProfiles() { if (!userProfilesLoaded) loadUserProfiles(); }
 // 指定 uid+名字 的「头像+名字」组合：有真实头像显示图片，否则显示首字占位圆；名字优先用资料里的昵称
 function avatarForUser(uid, name, size, extraClass) {
   size = size || 22;
@@ -360,6 +369,7 @@ var bookBodyPromises = {};
 var bookBodyLoaded = {};
 var BODY_CACHE_MAX = 4; // 公版书本地最多缓存 4 本正文（约 1.2MB），LRU 淘汰，避免占满 localStorage
 function isLocalBookId(id) { return typeof id === 'string' && id.indexOf('local-') === 0; }
+function isPublicBookId(id) { return PUBLIC_BOOKS.some(function(x){ return x.id === id; }); }
 function buildAssetVer() {
   var el = document.getElementById('buildVer');
   var m = el && el.textContent.match(/-([a-f0-9]{8})$/);
@@ -368,8 +378,15 @@ function buildAssetVer() {
 function applyPublicBody(b, bd) {
   if (!bd) return;
   window.__BOOK_BODIES__ = window.__BOOK_BODIES__ || {};
-  window.__BOOK_BODIES__[b.id] = bd;
-  (b.chapters || []).forEach(function(c){ if (bd[c.id] !== undefined) c.body = bd[c.id]; });
+  var cur = window.__BOOK_BODIES__[b.id] = window.__BOOK_BODIES__[b.id] || {}; // 增量合并，按章加载不覆盖已加载章节
+  Object.keys(bd).forEach(function(k){ cur[k] = bd[k]; });
+  (b.chapters || []).forEach(function(c){ if (cur[c.id] !== undefined) c.body = cur[c.id]; });
+}
+function mergeBodyCache(bookId, chId, body) {
+  var cur = store.get('body-' + bookId, null);
+  if (!cur || cur.__v !== buildAssetVer()) cur = { __v: buildAssetVer() };
+  cur[chId] = body;
+  cachePublicBody(bookId, cur); // 合并单章进按书缓存并刷新 LRU
 }
 function putBodyCache(k, v) { try { localStorage.setItem('yg-' + k, JSON.stringify(v)); return true; } catch(e) { return false; } }
 function cacheBody(bookId, bd, local) {
@@ -421,6 +438,41 @@ function migrateLocalBooks() {
     }
   });
   if (changed) store.put('localbooks', LOCAL_BOOKS);
+}
+var chapterBodyPromises = {};
+// 按章加载公版书正文：单章约 2~24KB（整本约 400KB），打开阅读器只取当前章及前后各一章
+function ensureChapterBody(bookId, chId) {
+  var b = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
+  if (!b || !chId) return Promise.resolve(true);
+  var ch = (b.chapters || []).find(function(x){ return x.id === chId; });
+  if (!ch || ch.body !== undefined) return Promise.resolve(true); // 已在内存
+  var key = bookId + '|' + chId;
+  if (chapterBodyPromises[key]) return chapterBodyPromises[key];
+  // 命中按书本地缓存中的该章
+  var cached = store.get('body-' + bookId, null);
+  if (cached && cached.__v === buildAssetVer() && cached[chId] !== undefined) {
+    var one = {}; one[chId] = cached[chId];
+    applyPublicBody(b, one);
+    cachePublicBody(bookId, cached); // 刷新 LRU
+    return Promise.resolve(true);
+  }
+  var p = new Promise(function(resolve) {
+    var s = document.createElement('script');
+    s.src = 'data/books/' + encodeURIComponent(bookId) + '/' + encodeURIComponent(chId) + '.js' + (buildAssetVer() ? '?v=' + buildAssetVer() : '');
+    s.onload = function() {
+      var bd = window.__BOOK_BODIES__ && window.__BOOK_BODIES__[bookId];
+      if (bd && bd[chId] !== undefined) { applyPublicBody(b, bd); mergeBodyCache(bookId, chId, bd[chId]); }
+      resolve(!!(bd && bd[chId] !== undefined));
+    };
+    s.onerror = function() { delete chapterBodyPromises[key]; resolve(false); };
+    document.head.appendChild(s);
+  });
+  chapterBodyPromises[key] = p;
+  return p;
+}
+function ensurePublicChapters(bookId, chIds) {
+  return Promise.all((chIds || []).map(function(id){ return ensureChapterBody(bookId, id); }))
+    .then(function(rs){ return rs.every(Boolean); });
 }
 function ensurePublicBody(bookId) {
   var b = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
@@ -733,6 +785,7 @@ if (typeof document !== 'undefined') {
 // ---- Realtime 触发的即时刷新（审核结果 / 新通知 / 评论 / 书架 / 资料）----
 var rtNotifyTimer = null, rtBookTimer = null, rtCmtTimer = null, rtShelfTimer = null, rtProfileTimer = null, rtReportTimer = null;
 function onRealtimeNotify(rec) {
+  ensureUserProfiles();
   // 轻提示新通知标题（避免与多次连续通知刷屏，简单节流）
   if (rec && rec.title) toast('🔔 ' + rec.title);
   if (rtNotifyTimer) clearTimeout(rtNotifyTimer);
@@ -1209,16 +1262,24 @@ function fillReaderBookInfo(b) {
 async function openReader(bookId, chId, preview) {
   // 本地导入书正文从统一缓存按需合并回章节对象
   if (isLocalBookId(bookId)) hydrateLocalBody(bookId);
-  // 公版书正文按需加载：点开阅读时才注入 data/books/<id>.js
+  // 公版书正文按章按需加载：只取当前章及前后各一章（renderSheet 预渲染 3 章），首开从 400KB 降到约 40~60KB
   var pub = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
-  if (pub && !bookBodyLoaded[bookId]) {
-    var sheet = $('#sheet');
-    if (sheet) sheet.innerHTML = '<div class="sub" style="padding:40px 0;text-align:center">正在加载正文…</div>';
-    var ok = await ensurePublicBody(bookId);
-    if (!ok) {
-      if (sheet) sheet.innerHTML = '<div style="padding:40px 20px;text-align:center"><div class="sub">正文加载失败，请检查网络后重试</div><button class="btn" id="bodyRetry" style="margin-top:14px">重新加载</button></div>';
-      var rb = $('#bodyRetry'); if (rb) rb.onclick = function(){ openReader(bookId, chId, preview); };
-      return;
+  if (pub) {
+    var chs = pub.chapters || [];
+    var ci = chs.findIndex(function(x){ return x.id === chId; });
+    var need = [chId];
+    if (ci > 0) need.push(chs[ci - 1].id);
+    if (ci >= 0 && ci < chs.length - 1) need.push(chs[ci + 1].id);
+    var missing = need.filter(function(id){ var c = chs.find(function(x){ return x.id === id; }); return c && c.body === undefined; });
+    if (missing.length) {
+      var sheet = $('#sheet');
+      if (sheet) sheet.innerHTML = '<div class="sub" style="padding:40px 0;text-align:center">正在加载正文…</div>';
+      var ok = await ensurePublicChapters(bookId, missing);
+      if (!ok) {
+        if (sheet) sheet.innerHTML = '<div style="padding:40px 20px;text-align:center"><div class="sub">正文加载失败，请检查网络后重试</div><button class="btn" id="bodyRetry" style="margin-top:14px">重新加载</button></div>';
+        var rb = $('#bodyRetry'); if (rb) rb.onclick = function(){ openReader(bookId, chId, preview); };
+        return;
+      }
     }
   }
   // preview=true（作者预览自己的待审核章）时用完整章节，否则读者视角只看已上架章
@@ -1234,10 +1295,29 @@ async function openReader(bookId, chId, preview) {
   syncHash(); // 从书详情页按钮进阅读器时同步 hash（a href 进入时 hash 已正确）
   go('reader');
 }
+// 章节正文未就绪时：渲染占位并异步按章加载后回填（滚动切章 donc 无需改异步，避免打断连续滚动）
+function ensureSegBody(ch) {
+  if (!state.book || !ch || !isPublicBookId(state.book.id) || ch.body !== undefined) return;
+  var bid = state.book.id, cid = ch.id;
+  ensureChapterBody(bid, cid).then(function(ok){
+    var seg = $('#sheet').querySelector('.ch-seg[data-ch="' + cid + '"]');
+    if (!seg) return;
+    if (!ok) {
+      seg.innerHTML = '<div class="sub" style="text-align:center;padding:30px 0">正文加载失败</div><button class="btn" id="bodyRetry" style="display:block;margin:0 auto">重新加载</button>';
+      var rb = $('#bodyRetry'); if (rb) rb.onclick = function(){ openReader(bid, cid); };
+      return;
+    }
+    seg.outerHTML = chapterSegHtml(ch);
+  });
+}
 // 生成单个章节的 DOM 段（data-ch 用来在滚动时识别当前章）
 function chapterSegHtml(ch) {
   var draft = drafts[state.book.id] && drafts[state.book.id][ch.id];
   var c = draft ? { title: draft.title, body: draft.body } : ch;
+  if (c.body === undefined) {
+    setTimeout(function(){ ensureSegBody(ch); }, 0); // 插入 DOM 后再回填，避免在 insertAdjacentHTML 途中替换
+    return '<div class="ch-seg" data-ch="' + esc(ch.id) + '"><h3>' + esc(c.title) + '</h3><div class="sub" style="text-align:center;padding:30px 0">正在加载正文…</div></div>';
+  }
   var paras = c.body.split('\n');
   var segHtml = '<div class="ch-seg" data-ch="' + esc(ch.id) + '">' +
     '<h3>' + esc(c.title) + '</h3>' +
@@ -1609,6 +1689,7 @@ async function loadCommentCount(bookId, chapterId, para, sel) {
 }
 // 打开评论弹层（段评/章评）
 function openComment(type, bookId, chapterId, para) {
+  ensureUserProfiles();
   if (!SUPA_READY) return toast('站点未配置数据库，评论暂不可用');
   cmtCtx = { type: type, bookId: bookId, chapterId: chapterId, para: para };
   var b = bookById(bookId);
@@ -1754,6 +1835,7 @@ var adminQuery = '';
 // 章节是否"正在等待审核"：approved=false 且未被驳回（已驳回的章节已处理过，不再等待审核）
 function chAwaitingReview(c) { return c.approved === false && !c.rejected; }
 function renderAdmin() {
+  ensureUserProfiles();
   var box = $('#adminList'); if (!box) return;
   // tab 高亮（所有分支通用）
   document.querySelectorAll('.adm-tab').forEach(function(t){ t.classList.toggle('on', t.getAttribute('data-filter') === adminFilter); });
@@ -1948,6 +2030,7 @@ function goLink(link) {
   location.hash = link;
 }
 async function openNotify() {
+  ensureUserProfiles();
   $('#notifyMask').style.display = 'block'; $('#notifyBox').style.display = 'flex';
   notifyVisualUnread = {}; // 每次打开重置视觉高亮集合
   if (SUPA_READY && me()) {
@@ -1992,14 +2075,17 @@ async function renderAdminComments(box) {
   box.innerHTML = '<p class="sub">加载评论…</p>';
   try {
     var rows = await supaFetch('/rest/v1/comments?select=*&order=created_at.desc', { auth: true });
-    // 段评原文需要正文：按需加载涉及到的公版书正文（用户书正文本就在内存）
-    var needBodies = [];
+    // 段评原文需要正文：按章加载涉及到的公版书章节（用户书正文本就在内存）
+    var needChs = [];
     (rows || []).forEach(function(r){
       if (r.para === null || r.para === undefined || !r.chapter_id) return;
-      if (PUBLIC_BOOKS.some(function(p){ return p.id === r.book_id; }) && !bookBodyLoaded[r.book_id] && needBodies.indexOf(r.book_id) < 0) needBodies.push(r.book_id);
+      if (isPublicBookId(r.book_id)) {
+        var key = r.book_id + '|' + r.chapter_id;
+        if (needChs.indexOf(key) < 0) needChs.push(key);
+      }
     });
-    if (needBodies.length) {
-      await Promise.all(needBodies.map(function(id){ return ensurePublicBody(id); }));
+    if (needChs.length) {
+      await Promise.all(needChs.map(function(k){ var p = k.split('|'); return ensureChapterBody(p[0], p[1]); }));
     }
     var q = adminQuery.trim().toLowerCase();
     var pendingCnt = (rows || []).filter(function(r){ return r.approved === false; }).length;
@@ -2836,9 +2922,25 @@ function parseTxt(text, filename) {
   }
   return { title: title, summary: summary, chapters: chapters };
 }
+// JSZip 按需加载：只在导入 EPUB 时才注入脚本，首屏省 96KB 下载
+var jsZipPromise = null;
+function ensureJsZip() {
+  if (typeof JSZip !== 'undefined') return Promise.resolve();
+  if (jsZipPromise) return jsZipPromise;
+  jsZipPromise = new Promise(function(resolve, reject) {
+    var tag = document.getElementById('jszipLazy');
+    var src = tag ? tag.getAttribute('src') : 'vendor/jszip.min.js';
+    var s = document.createElement('script');
+    s.src = src;
+    s.onload = function(){ if (typeof JSZip !== 'undefined') resolve(); else { jsZipPromise = null; reject(new Error('EPUB 解压组件加载失败')); } };
+    s.onerror = function(){ jsZipPromise = null; reject(new Error('EPUB 解压组件加载失败，请检查网络')); };
+    document.head.appendChild(s);
+  });
+  return jsZipPromise;
+}
 // 从 EPUB 文件解析章节（返回 Promise）
 async function parseEpub(file) {
-  if (typeof JSZip === 'undefined') throw new Error('EPUB 解压组件未加载');
+  await ensureJsZip();
   var zip = await JSZip.loadAsync(file);
   function findFile(regex) {
     var keys = Object.keys(zip.files);
@@ -3300,16 +3402,17 @@ function boot() {
   if (SUPA_READY) {
     // 老会话补齐 sid（升级到单设备登录体系），需在校验前完成
     if (session && session.user && !session.sid) { session.sid = newSid(); store.put('session', session); }
-    // 并行发起，缩短首屏等待（原来串行 4 步，任一慢请求会拖垮整个启动）
+    // 首屏只并行等待必需的书库/书架/资料/管理员判定；头像字典与通知延后错峰，减少首屏请求争抢带宽
     Promise.all([
       sbLoadProfile().catch(function(e){ console.error('加载资料失败', e); }),
-      loadUserProfiles(),
       sbLoadBooks().catch(function(e){ console.error('加载用户书失败', e); }),
       sbLoadShelf().catch(function(e){ console.error('加载书架失败', e); }),
       sbCheckAdmin().catch(function(e){ console.error('检测管理员失败', e); })
     ]).then(function(){
       renderShelf(); renderCity(); renderDeskUser(); renderAuthUI();
-      loadNotifications();
+      // 非关键请求错峰：先让首屏可交互，再空闲加载全站头像字典与通知
+      var defer = window.requestIdleCallback || function(f){ setTimeout(f, 300); };
+      defer(function(){ ensureUserProfiles(); loadNotifications(); });
       if (cur === 'author') renderAuthorBooks();
       // 直接访问 #admin：检测完成后，管理员渲染列表，非管理员踢回书架
       if (cur === 'admin') { if (isAdmin) renderAdmin(); else go('shelf'); }

@@ -814,12 +814,13 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.1633-6bc8d0af</div>
+<div class="buildver" id="buildVer">版本 20261223.1649-fc77338f</div>
 
-<script src="vendor/jszip.min.js?v=acc7e41455"></script>
+<!-- JSZip 仅导入 EPUB 时需要，按需注入（此标签不执行，仅携带版本化地址供 app.js 读取） -->
+<script id="jszipLazy" type="text/plain" src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=b53cd73c8f"></script>
-<script src="app.js?v=2e1778b301"></script>
+<script src="app.js?v=89cf4f3ed8"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
@@ -828,21 +829,24 @@ setTimeout(function(){
     if (s) s.innerHTML = '<p style="color:#c0392b;padding:16px;line-height:1.7">脚本未能加载。<br>请确认浏览器为较新版本（Chrome 80+），或换系统浏览器打开；<br>也可下拉强制刷新。</p>';
   }
 }, 2500);
-// 自动版本检测：发现缓存的旧页面就自动刷新到新版（避免"上线了却看不到新功能"）
+// 自动版本检测：空闲时只拉几十字节的 version.txt 比对，避免首屏拉整页 HTML + 二次重载
 (function(){
   try {
-    var cur = (document.getElementById('buildVer') || {}).textContent || '';
+    var cur = ((document.getElementById('buildVer') || {}).textContent || '').replace(/版本\s*/, '').trim();
     if (!cur || sessionStorage.getItem('tz-autoreloaded') === cur) return;
-    setTimeout(function(){
-      fetch(location.origin + '/?_cv=' + Date.now(), { cache: 'no-store' }).then(function(r){ return r.text(); }).then(function(html){
-        var m = html.match(/版本\s*([0-9.]+-[a-f0-9]+)/);
-        var latest = m ? m[1] : null;
-        if (latest && latest !== cur.replace(/版本\s*/, '').trim()) {
+    var check = function(){
+      fetch(location.origin + '/version.txt?_cv=' + Date.now(), { cache: 'no-store' }).then(function(r){ return r.text(); }).then(function(latest){
+        latest = (latest || '').trim();
+        if (latest && /^\d/.test(latest) && latest !== cur) {
           sessionStorage.setItem('tz-autoreloaded', latest); // 只自动刷新一次，防止循环
           location.replace(location.origin + location.pathname + '?_refresh=' + Date.now() + (location.hash || ''));
+        } else {
+          sessionStorage.setItem('tz-autoreloaded', cur); // 已是最新，本会话不再重复检测
         }
       }).catch(function(){});
-    }, 1500);
+    };
+    var defer = window.requestIdleCallback || function(f){ setTimeout(f, 4000); };
+    defer(check);
   } catch(e) {}
 })();
 </script>

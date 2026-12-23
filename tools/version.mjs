@@ -57,6 +57,8 @@ if (/<div class="buildver"[^>]*id="buildVer"[^>]*>[\s\S]*?<\/div>/.test(html)) {
 }
 
 fs.writeFileSync(htmlPath, html, 'utf8');
+// 轻量版本文件：自动版本检测只拉这一个几十字节的文件，不再拉整页 HTML
+fs.writeFileSync(path.join(root, 'version.txt'), build, 'utf8');
 console.log('版本号已更新：');
 for (const [a, h] of Object.entries(hashes)) if (a !== '__index__') console.log(`  ${a} -> ?v=${h}`);
 console.log(`  index.html 内容hash：${htmlHash}`);

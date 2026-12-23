@@ -19,6 +19,10 @@ const meta = JSON.parse(fs.readFileSync('data/novels.json', 'utf-8'));
 t('novels.json has 12 books (meta only)', meta.length === 12 && meta.every(b => b.chapters.every(c => !c.body)));
 t('novels.js is lightweight (<100KB)', fs.statSync('data/novels.js').size < 100000);
 t('12 body files exist', meta.every(b => fs.existsSync('data/books/' + b.id + '.js')));
+t('per-chapter body files exist and are small', meta.every(b => b.chapters.every(c => {
+  const p = 'data/books/' + b.id + '/' + c.id + '.js';
+  return fs.existsSync(p) && fs.statSync(p).size < 80000;
+})));
 const loadedAtBoot = await page.evaluate(() => Object.keys(window.__BOOK_BODIES__ || {}).length);
 t('no book body loaded at boot (on-demand)', loadedAtBoot === 0);
 
@@ -76,10 +80,15 @@ await page.waitForTimeout(200);
 const xiyou = meta.find(b => b.title === '西游记');
 await page.evaluate((id) => location.hash = '#book/' + id, xiyou.id);
 await page.waitForTimeout(250);
+const firstReq = [];
+const onFirstReq = (r) => { if (r.url().includes('data/books/')) firstReq.push(r.url()); };
+page.on('request', onFirstReq);
 await page.click('#bookStartRead');
 await page.waitForTimeout(600);
+page.off('request', onFirstReq);
 const loadedIds = await page.evaluate(() => Object.keys(window.__BOOK_BODIES__ || {}));
 t('only clicked book body loaded on demand', loadedIds.length === 1 && loadedIds[0] === xiyou.id);
+t('first open fetches only a few chapter files (not whole book)', firstReq.length > 0 && firstReq.length <= 3 && firstReq.every(u => u.includes('/data/books/' + xiyou.id + '/')));
 t('reader shows chapter body after on-demand load', (await page.textContent('#sheet')).includes('混沌未分天地乱'));
 t('reading auto-adds book to shelf', await page.evaluate((id) => JSON.parse(localStorage.getItem('yg-shelf') || '[]').indexOf(id) >= 0, xiyou.id));
 t('body cached to localStorage', await page.evaluate((id) => !!localStorage.getItem('yg-body-' + id), xiyou.id));
