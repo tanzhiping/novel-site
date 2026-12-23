@@ -571,6 +571,16 @@ await page.evaluate(() => {
 await page.waitForTimeout(600);
 t('long-press opens book actions', await page.$eval('#bookActions', e => getComputedStyle(e).display !== 'none'));
 t('book actions has detail + remove', !!(await page.$('#baDetail')) && !!(await page.$('#baRemove')));
+// 系统 contextmenu 长按：拦截原生工具卡并改弹自定义选项卡
+await page.evaluate(() => window.closeBookActions());
+await page.evaluate(() => {
+  var card = document.querySelector('#shelf [data-shelf-card]');
+  var ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  card.dispatchEvent(ev);
+  window.__ctxPrevented = ev.defaultPrevented;
+});
+t('contextmenu prevented (no native tool card)', await page.evaluate(() => window.__ctxPrevented === true));
+t('contextmenu opens custom book actions', await page.$eval('#bookActions', e => getComputedStyle(e).display !== 'none'));
 await page.click('#baRemove');
 await page.waitForTimeout(250);
 t('remove from shelf cleared localStorage', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-shelf') || '[]').length === 0));

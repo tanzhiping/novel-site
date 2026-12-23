@@ -912,8 +912,6 @@ function renderCity() {
   var cc = $('#deskCityCount'); if (cc) cc.textContent = list.length; // 与实际展示数量一致
   var bar = $('#cityRerollBar');
   if (bar) bar.style.display = (!q && PUBLIC_BOOKS.length > CITY_REROLL_N) ? 'flex' : 'none';
-  var hint = $('#cityRerollHint');
-  if (hint) hint.textContent = '公版经典 · 随机 ' + Math.min(CITY_REROLL_N, pubs.length) + ' 本 / 共 ' + PUBLIC_BOOKS.length + ' 本';
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
 // 书架书卡长按选项卡：移除 / 详情
@@ -930,18 +928,32 @@ function closeBookActions() {
 }
 function bindShelfActions(container) {
   if (!container) return;
-  // 长按书架书卡（500ms）弹出选项卡
+  // 长按书架书卡弹出选项卡；同时阻止浏览器原生长按工具卡（contextmenu / -webkit-touch-callout）
   var lpTimer = null, lpFired = false, lpCard = null;
+  function cancelLong() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } }
+  function fireLongPress(card) {
+    lpFired = true;
+    openBookActions(card.getAttribute('data-shelf-card'));
+    try { if (navigator.vibrate) navigator.vibrate(20); } catch(e){}
+  }
   container.addEventListener('touchstart', function(e) {
     var card = e.target.closest('[data-shelf-card]');
     if (!card) return;
     lpCard = card; lpFired = false;
-    lpTimer = setTimeout(function(){ lpFired = true; openBookActions(card.getAttribute('data-shelf-card')); }, 500);
+    cancelLong();
+    lpTimer = setTimeout(function(){ lpTimer = null; fireLongPress(card); }, 450);
   }, { passive: true });
-  function cancelLong() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } }
   container.addEventListener('touchmove', cancelLong, { passive: true });
   container.addEventListener('touchend', cancelLong, { passive: true });
   container.addEventListener('touchcancel', cancelLong, { passive: true });
+  // 长按触发系统 contextmenu 时：拦截原生工具卡，改为弹出自定义选项卡
+  container.addEventListener('contextmenu', function(e) {
+    var card = e.target.closest('[data-shelf-card]');
+    if (!card) return;
+    e.preventDefault();
+    cancelLong();
+    fireLongPress(card);
+  });
   // 长按触发后，阻止随后的 click 跳转
   container.addEventListener('click', function(e) {
     if (lpFired) { e.preventDefault(); e.stopPropagation(); lpFired = false; return; }

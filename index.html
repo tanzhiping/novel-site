@@ -27,7 +27,7 @@ h2 { font-size: 17px; margin: 0 0 10px; }
 .top .me { font-size: 13px; color: var(--dim); }
 /* bookshelf */
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.book { background: var(--card); border-radius: 12px; padding: 12px; border: 1px solid var(--line); }
+.book { background: var(--card); border-radius: 12px; padding: 12px; border: 1px solid var(--line); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .cover { height: 130px; border-radius: 8px; margin-bottom: 8px; display: flex; align-items: flex-end; padding: 10px; color: #fff; font-weight: 700; font-size: 15px; text-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .book .bt { font-size: 14px; font-weight: 600; line-height: 1.3; }
 .book .ba { font-size: 11px; color: var(--dim); margin-top: 3px; }
@@ -511,7 +511,7 @@ body.hide-para .para-bubble { display: none !important; }
     </div>
     <h1 class="mob-only">书城</h1><p class="sub mob-only">发现本站所有小说</p>
     <div class="searchbar"><input id="searchInput" placeholder="搜索书名 / 作者 / 标签"><button id="searchClear">搜索</button></div>
-    <div id="cityRerollBar" style="display:flex;align-items:center;justify-content:space-between;margin:10px 0 2px"><span class="sub" id="cityRerollHint">公版经典 · 随机推荐</span><button class="btn ghost" id="cityReroll" style="padding:6px 12px;font-size:12px;flex:none">换一批 ↻</button></div>
+    <div id="cityRerollBar" style="display:flex;align-items:center;justify-content:flex-end;margin:10px 0 2px"><button class="btn ghost" id="cityReroll" style="padding:6px 12px;font-size:12px;flex:none">换一批 ↻</button></div>
     <div class="grid" id="cityGrid"></div>
     <div class="empty-tip" id="cityEmpty" style="display:none">没有找到匹配的小说</div>
   </section>
@@ -710,12 +710,12 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.1057-96188636</div>
+<div class="buildver" id="buildVer">版本 20261223.1110-b557e9ac</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=b53cd73c8f"></script>
-<script src="app.js?v=2d28702a34"></script>
+<script src="app.js?v=e8c9d3d75e"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
