@@ -265,7 +265,7 @@ body.hide-para .para-bubble { display: none !important; }
 .nb-close:hover { color: var(--ink); }
 .nb-body { padding: 16px 18px 20px; }
 .nb-body .bookform { margin-top: 0; border: 0; padding: 0; }
-/* 原创协议勾选 + 协议全文弹窗 + 页脚免责声明 */
+/* 免责声明勾选 + 声明全文弹窗 */
 .agree-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--dim); line-height: 1.6; margin: 4px 0 12px; cursor: pointer; }
 .agree-row input { flex: none; margin: 3px 0 0; width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
 .agree-link { color: var(--accent); text-decoration: underline; cursor: pointer; }
@@ -787,10 +787,10 @@ body.hide-para .para-bubble { display: none !important; }
   </div>
 </div>
 
-<!-- 原创承诺与发布协议全文弹窗 -->
+<!-- 免责声明全文弹窗 -->
 <div id="agreeMask" class="cmt-mask" style="display:none"></div>
 <div id="agreeModal" class="nb-modal" style="display:none">
-  <div class="nb-head"><b>原创承诺与发布协议</b><button class="btn ghost" id="agreeClose" style="flex:none;padding:6px 12px">关闭</button></div>
+  <div class="nb-head"><b>免责声明</b><button class="btn ghost" id="agreeClose" style="flex:none;padding:6px 12px">关闭</button></div>
   <div class="nb-body">
     <div class="agree-text" id="agreeText"></div>
   </div>
@@ -814,13 +814,13 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.1649-fc77338f</div>
+<div class="buildver" id="buildVer">版本 20261223.1715-ce553b7f</div>
 
 <!-- JSZip 仅导入 EPUB 时需要，按需注入（此标签不执行，仅携带版本化地址供 app.js 读取） -->
 <script id="jszipLazy" type="text/plain" src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=b53cd73c8f"></script>
-<script src="app.js?v=89cf4f3ed8"></script>
+<script src="app.js?v=346c0f8294"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

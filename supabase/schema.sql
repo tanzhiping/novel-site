@@ -1,5 +1,5 @@
 -- 兔子 · Supabase 数据库结构（初始建表）
--- ⚠️ 完整初始化顺序：schema.sql → admin.sql → comments.sql → features.sql → auth.sql → profiles.sql → copyright.sql → reports.sql → avatars.sql（九份都要执行）。
+-- ⚠️ 完整初始化顺序：schema.sql → admin.sql → comments.sql → features.sql → auth.sql → profiles.sql → reports.sql → avatars.sql（八份都要执行）。
 -- ⚠️ 不要单独重复执行本文件：其读策略是基础版本，审核权限以 admin.sql 为准，
 --    admin.sql 会删除这里的宽松读策略并重建带审核的策略。重复执行本文件会让审核失效。
 -- 设计：登录用户只能增删改 owner_id 等于自己 uid 的书；审核由 admin.sql 的 RLS + 函数控制。

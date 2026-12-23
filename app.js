@@ -2755,16 +2755,15 @@ function renderAuthorBooks() {
   if (tnb) tnb.onclick = openNewBookModal;
   if (me()) initNewBookForm();
 }
-// ---- 原创承诺与发布协议 + 免责声明（作者全权负责版权，平台仅提供信息存储/展示）----
-var AGREEMENT_VERSION = '2026-12-23-v1';
-var AGREEMENT_HTML = '<p>版本：' + AGREEMENT_VERSION + '　｜　生效日期：2026-12-23</p>' +
+// ---- 免责声明（作者全权负责版权，平台仅提供信息存储/展示服务）----
+var DISCLAIMER_HTML = '<p>生效日期：2026-12-23</p>' +
   '<h4>一、服务定位</h4><p>本站仅提供信息存储空间与作品展示服务，不做编辑推荐、不参与收益分成、不代理作者对外维权、不承诺维权结果。作者自行上传、发布、管理作品，并全权负责作品的版权合法性。</p>' +
-  '<h4>二、原创承诺与授权</h4><p>作者保证所上传作品为本人原创，或已依法取得著作权人完整、有效的授权，不侵犯任何第三方的著作权、名誉权、肖像权及其他合法权益；授权本站按服务需要存储、展示、传播该作品。</p>' +
-  '<h4>三、责任边界</h4><p>因上传内容产生的一切版权及法律责任由上传者自行承担，与本站无关。平台不代为存证、不代发律师函、不承诺维权成功；作者如需维权，请自行取证并向侵权方或相关平台主张权利。</p>' +
-  '<h4>四、通知与处置</h4><p>平台接到权利人有效侵权通知后依法及时处理（删除、下架等）；对涉嫌违法违规的内容，平台有权不经通知直接删除、下架并封停相关账号。作者如认为被误处置，可通过公示邮箱提交说明与权属证明。</p>' +
-  '<h4>五、其他</h4><p>勾选本协议即表示你已阅读并同意上述全部条款，平台将记录协议版本、勾选时间、设备信息（UA，IP 尽力记录仅供参考）作为同意留痕。本协议及免责声明不构成法律意见，具体以适用法律为准。</p>';
+  '<h4>二、作者责任</h4><p>作者应保证所上传作品为本人原创，或已依法取得著作权人完整、有效的授权，不侵犯任何第三方的著作权、名誉权、肖像权及其他合法权益。因上传内容产生的一切版权及法律责任由上传者自行承担，与本站无关。</p>' +
+  '<h4>三、平台不担责范围</h4><p>平台不代为存证、不代发律师函、不承诺维权成功；作者如需维权，请自行取证并向侵权方或相关平台主张权利。因使用本站服务产生的任何争议或损失，由作者与相关方自行解决，平台不承担赔偿责任。</p>' +
+  '<h4>四、通知与处置</h4><p>平台接到权利人有效侵权通知后依法及时处理（删除、下架等）；对涉嫌违法违规的内容，平台有权不经通知直接删除、下架并封停相关账号。</p>' +
+  '<h4>五、其他</h4><p>本声明不构成法律意见，具体以适用法律为准。继续上传或发布作品即视为你已阅读并接受本免责声明。</p>';
 function openAgreeModal() {
-  var t = $('#agreeText'); if (t && !t.innerHTML) t.innerHTML = AGREEMENT_HTML;
+  var t = $('#agreeText'); if (t && !t.innerHTML) t.innerHTML = DISCLAIMER_HTML;
   var m = $('#agreeMask'), b = $('#agreeModal');
   if (m) m.style.display = 'block'; if (b) b.style.display = 'block';
 }
@@ -2777,16 +2776,6 @@ function closeAgreeModal() {
   if (am) am.onclick = closeAgreeModal;
   if (ac) ac.onclick = closeAgreeModal;
 })();
-// 写入一条协议同意留痕（失败不阻断建书，仅提示，保证向后兼容）
-async function sbRecordConsent() {
-  if (!SUPA_READY || !me()) return;
-  try {
-    await supaFetch('/rest/v1/agreement_consents', {
-      method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' },
-      body: JSON.stringify({ user_id: myUid(), agreement_version: AGREEMENT_VERSION, ua: (navigator.userAgent || '').slice(0, 500), ip: '' })
-    });
-  } catch(e) { console.warn('协议同意记录保存失败', e); }
-}
 // 创建书弹窗：表单只初始化一次，每次打开重置字段
 var nbInited = false;
 function initNewBookForm() {
@@ -2798,7 +2787,7 @@ function initNewBookForm() {
     '<input id="newBookTags" placeholder="标签：用逗号分隔，如 玄幻,热血,升级">' +
     '<div class="hint">标签用中文或英文逗号分隔，最多 6 个</div>' +
     coverPickerHtml('nbCover', DEFAULT_COVER) +
-    '<label class="agree-row"><input type="checkbox" id="nbAgree"><span>我已阅读并同意<a class="agree-link" id="nbAgreeLink">《原创承诺与发布协议》</a>，承诺作品为原创或已获合法授权，因上传内容产生的一切侵权责任由本人承担。</span></label>' +
+    '<label class="agree-row"><input type="checkbox" id="nbAgree"><span>我已阅读并了解<a class="agree-link" id="nbAgreeLink">《免责声明》</a>，作品为本人原创或已获合法授权，因上传内容产生的一切侵权责任由本人自行承担。</span></label>' +
     '<div class="hint">新书发布后需管理员审核通过才会在书城显示，创建后为「待审核」状态。</div>' +
     '<button class="btn" id="makeBook" style="width:100%" disabled>创建</button>' +
     '</div>';
@@ -3142,7 +3131,7 @@ function removeLocalBook(id) {
 async function makeBook() {
   if (!requireLogin()) return;
   var ag = $('#nbAgree');
-  if (!ag || !ag.checked) return toast('请先阅读并勾选《原创承诺与发布协议》');
+  if (!ag || !ag.checked) return toast('请先阅读并勾选《免责声明》');
   var title = $('#newBookTitle').value.trim();
   if (!title) return toast('请填书名');
   var summary = $('#newBookSummary').value.trim();
@@ -3154,7 +3143,6 @@ async function makeBook() {
   };
   try {
     await supaFetch('/rest/v1/books', { method: 'POST', auth: true, headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(rec) });
-    await sbRecordConsent();
     await sbLoadBooks();
     closeNewBookModal();
     toast('新书已创建！现在可以为它写章节了。');

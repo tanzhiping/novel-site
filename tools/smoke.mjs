@@ -688,7 +688,7 @@ t('new book modal opens on click', await page.$eval('#nbModal', e => getComputed
 t('new book form has summary and tags inputs', !!(await page.$('#newBookSummary')) && !!(await page.$('#newBookTags')));
 t('new book form has cover picker', !!(await page.$('[data-prefix="nbCover"]')) && !!(await page.$('#nbCoverFile')));
 t('create button disabled until agreement checked', await page.$eval('#makeBook', e => e.disabled));
-t('agreement dialog opens from link', await (async () => { await page.click('#nbAgreeLink'); await page.waitForTimeout(100); const on = await page.$eval('#agreeModal', e => getComputedStyle(e).display !== 'none'); await page.click('#agreeClose'); return on; })());
+t('disclaimer dialog opens from link', await (async () => { await page.click('#nbAgreeLink'); await page.waitForTimeout(100); const on = await page.$eval('#agreeModal', e => getComputedStyle(e).display !== 'none') && (await page.textContent('#agreeModal .nb-head')).includes('免责声明') && (await page.textContent('#agreeText')).includes('一切版权及法律责任由上传者自行承担'); await page.click('#agreeClose'); return on; })());
 t('footer removed', !(await page.$('#siteFoot')) && !(await page.$('#footContact')));
 await page.fill('#newBookTitle', '我的测试小说');
 await page.fill('#newBookSummary', '这是一本自定义的测试简介。');
@@ -707,7 +707,7 @@ await page.click('#makeBook');
 await page.waitForTimeout(500);
 const created = rows.find((r) => r.title === '我的测试小说');
 t('create issued POST to books', calls.some((c) => c.method === 'POST' && c.url.includes('/rest/v1/books')));
-t('agreement consent recorded with version and ua', consentRows.length === 1 && consentRows[0].agreement_version === '2026-12-23-v1' && consentRows[0].user_id === UID && typeof consentRows[0].ua === 'string');
+t('no consent record written (disclaimer only)', consentRows.length === 0 && !calls.some(c => c.url.includes('agreement_consents')));
 t('new book owner_id is current user', created && created.owner_id === UID);
 t('new book saved custom summary', created && created.summary === '这是一本自定义的测试简介。');
 t('new book parsed tags correctly', created && Array.isArray(created.tags) && created.tags.length === 3 && created.tags[0] === '玄幻');

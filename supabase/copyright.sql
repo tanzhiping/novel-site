@@ -1,7 +1,6 @@
--- 作者原创承诺与发布协议：同意留痕（极简，仅一张表）
--- 定位：平台仅提供信息存储/展示服务，版权责任由作者全权负责；
---       本表只记录「某账户在某版本协议下勾选同意」的事实，作为责任边界的举证依据。
--- 执行顺序：schema.sql → admin.sql → comments.sql → features.sql → auth.sql → profiles.sql → copyright.sql
+-- 【已停用，无需执行】原「原创承诺与发布协议」同意留痕表。
+-- 2026-12-23 起改为单方《免责声明》（作者全权负责版权，平台不承诺存证/留痕），
+-- 前端已不再写入 agreement_consents，本文件仅保留作历史参考，不纳入初始化顺序。
 
 create table if not exists public.agreement_consents (
   id                bigserial primary key,
