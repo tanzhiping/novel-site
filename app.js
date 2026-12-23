@@ -288,6 +288,52 @@ var PUBLIC_BOOKS = Array.isArray(window.__NOVELS__) ? window.__NOVELS__ : [];
 var USER_BOOKS = [];
 var BOOKS = [];
 function rebuildBooks() { BOOKS = PUBLIC_BOOKS.concat(USER_BOOKS, LOCAL_BOOKS); }
+
+// 书城随机推荐 6 本公版书（搜索时仍可命中全部公版书）
+var CITY_REROLL_N = 6;
+var cityPublicPick = null;
+function pickPublicCity(avoid) {
+  var ids = PUBLIC_BOOKS.map(function(b){ return b.id; });
+  for (var i = ids.length - 1; i > 0; i--) {
+    var j = Math.floor(Math.random() * (i + 1));
+    var tmp = ids[i]; ids[i] = ids[j]; ids[j] = tmp;
+  }
+  // 尽量避开上一批（若剩余足够）
+  if (avoid && avoid.length) {
+    var fresh = ids.filter(function(id){ return avoid.indexOf(id) < 0; });
+    if (fresh.length >= Math.min(CITY_REROLL_N, ids.length)) ids = fresh.concat(ids.filter(function(id){ return avoid.indexOf(id) >= 0; }));
+  }
+  cityPublicPick = ids.slice(0, CITY_REROLL_N);
+  return cityPublicPick;
+}
+
+// 公版书正文按书拆在 data/books/<id>.js，打开阅读时按需注入 script 加载并合并到章节对象
+var bookBodyPromises = {};
+var bookBodyLoaded = {};
+function buildAssetVer() {
+  var el = document.getElementById('buildVer');
+  var m = el && el.textContent.match(/-([a-f0-9]{8})$/);
+  return m ? m[1] : '';
+}
+function ensurePublicBody(bookId) {
+  var b = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
+  if (!b || bookBodyLoaded[bookId]) return Promise.resolve(true);
+  if (bookBodyPromises[bookId]) return bookBodyPromises[bookId];
+  var p = new Promise(function(resolve) {
+    var s = document.createElement('script');
+    s.src = 'data/books/' + encodeURIComponent(bookId) + '.js' + (buildAssetVer() ? '?v=' + buildAssetVer() : '');
+    s.onload = function() {
+      var bd = window.__BOOK_BODIES__ && window.__BOOK_BODIES__[bookId];
+      if (bd) (b.chapters || []).forEach(function(c){ if (bd[c.id] !== undefined) c.body = bd[c.id]; });
+      bookBodyLoaded[bookId] = true;
+      resolve(!!bd);
+    };
+    s.onerror = function() { delete bookBodyPromises[bookId]; resolve(false); };
+    document.head.appendChild(s);
+  });
+  bookBodyPromises[bookId] = p;
+  return p;
+}
 var bookById = function(id) { return BOOKS.find(function(b){ return b.id === id; }); };
 // 章节审核：旧章无 approved 字段视为已上架；草稿章不对读者显示
 function chApproved(c) { return c.approved !== false && !c.draft; }
@@ -848,8 +894,13 @@ var cityQuery = '';
 function openCity() { go('city'); renderCity(); }
 function renderCity() {
   var q = cityQuery.trim().toLowerCase();
+  // 无搜索时公版书随机展示 6 本（可「换一批」）；搜索时命中全部 12 本公版书 + 用户书
+  if (!cityPublicPick && PUBLIC_BOOKS.length) pickPublicCity();
+  var pubs = q
+    ? PUBLIC_BOOKS
+    : PUBLIC_BOOKS.filter(function(b){ return cityPublicPick.indexOf(b.id) >= 0; });
   // 书城展示公版书 + 有已上架章节的用户书（待审核/全下架的用户书不出现；本机导入书不在书城）
-  var list = PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b) {
+  var list = pubs.concat(USER_BOOKS).filter(function(b) {
     if (visibleChapters(b).length === 0) return false; // 没有已上架章节则对外隐藏
     if (!q) return true;
     var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
@@ -858,7 +909,11 @@ function renderCity() {
   $('#cityGrid').innerHTML = list.map(function(b){ return bookCard(b, 'city'); }).join('');
   $('#cityEmpty').style.display = list.length ? 'none' : 'block';
   $('#cityGrid').style.display = list.length ? 'grid' : 'none';
-  var cc = $('#deskCityCount'); if (cc) cc.textContent = list.length; // 与实际展示数量一致（已过滤无上架章的书）
+  var cc = $('#deskCityCount'); if (cc) cc.textContent = list.length; // 与实际展示数量一致
+  var bar = $('#cityRerollBar');
+  if (bar) bar.style.display = (!q && PUBLIC_BOOKS.length > CITY_REROLL_N) ? 'flex' : 'none';
+  var hint = $('#cityRerollHint');
+  if (hint) hint.textContent = '公版经典 · 随机 ' + Math.min(CITY_REROLL_N, pubs.length) + ' 本 / 共 ' + PUBLIC_BOOKS.length + ' 本';
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
 // 书架书卡长按选项卡：移除 / 详情
@@ -918,6 +973,13 @@ function citySearchNow() {
 if (searchEl) searchEl.addEventListener('keydown', function(e) { if (e.key === 'Enter') citySearchNow(); });
 var searchClear = $('#searchClear'); // "搜索"按钮
 if (searchClear) searchClear.onclick = citySearchNow;
+var cityRerollBtn = $('#cityReroll');
+if (cityRerollBtn) cityRerollBtn.onclick = function() {
+  withBtnLoading(this, '换一批…', function() {
+    pickPublicCity(cityPublicPick || []);
+    renderCity();
+  });
+};
 // 桌面搜索框：点「搜索」按钮或回车后才跳书城并执行搜索，同步手机搜索框
 var deskSearch = $('#deskSearch');
 function deskSearchNow() {
@@ -982,7 +1044,15 @@ function fillReaderBookInfo(b) {
   var au = $('#rpBkAuthor'); if (au) au.innerHTML = myAvatarTag(b.author || b.owner_name || '', {size:18});
   loadCommentCount(b.id, null, null, '#rpCmtCnt');
 }
-function openReader(bookId, chId, preview) {
+async function openReader(bookId, chId, preview) {
+  // 公版书正文按需加载：点开阅读时才注入 data/books/<id>.js
+  var pub = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
+  if (pub && !bookBodyLoaded[bookId]) {
+    var sheet = $('#sheet');
+    if (sheet) sheet.innerHTML = '<div class="sub" style="padding:40px 0;text-align:center">正在加载正文…</div>';
+    var ok = await ensurePublicBody(bookId);
+    if (!ok) return toast('书籍内容加载失败，请检查网络后重试');
+  }
   // preview=true（作者预览自己的待审核章）时用完整章节，否则读者视角只看已上架章
   var b = preview ? bookById(bookId) : readerBook(bookById(bookId));
   var c = b && b.chapters.find(function(x){ return x.id === chId; });
@@ -1750,6 +1820,15 @@ async function renderAdminComments(box) {
   var pendingTip = $('#adminHint'); if (pendingTip) pendingTip.textContent = '评论管理：新评论默认待审核，通过后读者可见；可下架或删除任意评论。';
   try {
     var rows = await supaFetch('/rest/v1/comments?select=*&order=created_at.desc', { auth: true });
+    // 段评原文需要正文：按需加载涉及到的公版书正文（用户书正文本就在内存）
+    var needBodies = [];
+    (rows || []).forEach(function(r){
+      if (r.para === null || r.para === undefined || !r.chapter_id) return;
+      if (PUBLIC_BOOKS.some(function(p){ return p.id === r.book_id; }) && !bookBodyLoaded[r.book_id] && needBodies.indexOf(r.book_id) < 0) needBodies.push(r.book_id);
+    });
+    if (needBodies.length) {
+      await Promise.all(needBodies.map(function(id){ return ensurePublicBody(id); }));
+    }
     var q = adminQuery.trim().toLowerCase();
     var pendingCnt = (rows || []).filter(function(r){ return r.approved === false; }).length;
     var approvedCnt = (rows || []).length - pendingCnt;

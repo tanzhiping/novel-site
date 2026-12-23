@@ -7,7 +7,7 @@
 ## 架构（2026-12 重大改造）
 
 前端纯静态（GitHub Pages），**数据层用 Supabase**（账号 + Postgres + RLS）。
-- **公版书（2026-12 重新批量导入）**：`data/novels.js` 的 `window.__NOVELS__` 与 `data/novels.json` 含 12 本公版古典名著节选（四大名著各 20 回 + 封神演义/聊斋志异/儒林外史/三言二拍，共 184 章约 125 万字，静态约 3.77MB）。来源：开源整理仓库 `x-itg/guwen`（原文本公有领域，繁转简 OpenCC t2s、清洗 HTML 实体/标签），每本配简介、双色封面、tags，status「节选」、owner「public」。`renderCity()` 恢复 `PUBLIC_BOOKS.concat(USER_BOOKS)`，公版书章节无 `approved` 字段视为已上架，免审核即显示；搜索/详情/阅读器/段评全部可用。实测首屏 114ms、导航 16ms 无卡顿。⚠️ 三套主测试在测试里把 `data/novels.js` 路由覆盖为空数组以隔离真实书库、保持各自精确计数；新增 `tools/books-test.mjs` 专测真实书库（10 项）。
+- **公版书 + 正文按需加载 + 随机推荐（2026-12）**：`data/novels.js` 的 `window.__NOVELS__` 与 `data/novels.json` 含 12 本公版古典名著节选（四大名著各 20 回 + 封神演义/聊斋志异/儒林外史/三言二拍，共 184 章约 125 万字）的**元信息 + 章节目录（不含 body，仅 23KB）**；每本正文按书拆在 `data/books/<id>.js`（`window.__BOOK_BODIES__[bookId] = {chId: body}`，共约 3.75MB）。来源：开源整理仓库 `x-itg/guwen`（公有领域，繁转简 OpenCC t2s、清洗 HTML），每本配简介、双色封面、tags，status「节选」、owner「public」。`renderCity()` 无搜索时公版书随机取 6 本（`CITY_REROLL_N`），加「换一批 ↻」按钮 `#cityReroll`（`pickPublicCity` 避开上一批）；**搜索时命中全部 12 本**。正文按需加载：`ensurePublicBody(bookId)` 动态注入 `<script src="data/books/<id>.js?v=构建hash">`（用 script 而非 fetch 以防老 WebView 卡死），`onload` 合并 body 到章节并缓存 `bookBodyLoaded`/`bookBodyPromises`；`openReader()` 改 async、渲染前 await 加载并显示「正在加载正文…」，失败 toast；管理后台段评原文 `renderAdminComments()` 也按需加载涉及公版书正文。公版书章节无 `approved` 字段视为已上架、免审核即显示。首屏静态 JS 从 3.77MB 降到 23KB，实测 boot 136ms、书城导航 13ms。⚠️ 三套主测试把 `data/novels.js` 路由覆盖为空数组隔离真实书库；`tools/books-test.mjs` 专测真实书库（10 项：元信息轻量/12 正文文件/启动不加载正文/随机 6 本/换一批/搜索全部/按需加载单本/阅读正文）。
 - **用户书**：存 Supabase `books` 表，注册登录即可写作，发布/下架走 REST API，**RLS 在服务端强制只能改自己的书**。
 - **彻底去掉了 GitHub token**：以前让作者填 token 是错误设计（普通用户不会用、且 token 有整库写权限不安全）。现在是标准的"注册登录"模式。
 
@@ -28,7 +28,8 @@ novel-site/
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
 ├── tools/smoke.mjs       # 主无头测试（293 项，mock Supabase API，手机视口，含章节级审核+三级评论+账号验证/找回密码/单设备登录+资料跨账户同步+搜索+按钮loading+Realtime全表即时同步+启动导航性能+待审核过滤+通知展示+全部驳回）
-├── tools/books-test.mjs  # 真实静态公版书库测试（10 项：12 本加载/清洗/书城展示/搜索/详情/阅读正文）
+├── tools/books-test.mjs  # 真实静态公版书库测试（10 项：元信息轻量/按需正文/随机6本/换一批/搜索全部/阅读正文）
+├── data/books/           # 12 本公版书正文（按书独立文件，点开阅读时按需加载）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
 ```
@@ -152,5 +153,5 @@ CHROME=/usr/bin/chromium node tools/import-test.mjs
 CHROME=/usr/bin/chromium node tools/desk-test.mjs
 # 期望：28 项 PASS，errors: none（手机390/桌面1280视口切换，验证两套布局）
 CHROME=/usr/bin/chromium node tools/books-test.mjs
-# 期望：10 项 PASS，errors: none（真实 data/novels.js 12 本公版书加载/清洗/书城展示/搜索/阅读）
+# 期望：10 项 PASS，errors: none（真实书库元信息轻量/按需正文/随机6本/换一批/搜索全部/阅读正文）
 ```
