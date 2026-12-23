@@ -62,6 +62,7 @@ let loginAccount = { uid: UID, email: 'author@test.com' }; // 测试用：passwo
 let loginDelay = 0; // 测试用：登录接口延迟毫秒（观察"登录中…"）
 let loginFail = false; // 测试用：登录接口返回 400（观察失败复原）
 let expect400 = false; // 测试用：故意触发 400 时忽略浏览器 console 噪声
+let consentRows = []; // 模拟 agreement_consents 表（原创承诺同意留痕）
 
 // 注入测试配置，覆盖 config.js
 await page.route('**/config.js*', async (route) => {
@@ -102,6 +103,10 @@ await page.route(SUPA + '/**', async (route) => {
   if (forceExpired && url.includes('/rest/v1/books') && method === 'POST') {
     forceExpired = false;
     return json(401, { message: 'JWT expired' });
+  }
+  if (url.includes('/rest/v1/agreement_consents')) {
+    if (method === 'POST') { consentRows.push(body); return json(201, [body]); }
+    return json(200, consentRows);
   }
   if (url.includes('/auth/v1/logout')) return json(204, {});
   // 模拟 admins 表查询（前端 sbCheckAdmin 用）：返回当前用户是否在 admins 表
@@ -661,6 +666,9 @@ await page.waitForTimeout(150);
 t('new book modal opens on click', await page.$eval('#nbModal', e => getComputedStyle(e).display !== 'none'));
 t('new book form has summary and tags inputs', !!(await page.$('#newBookSummary')) && !!(await page.$('#newBookTags')));
 t('new book form has cover picker', !!(await page.$('[data-prefix="nbCover"]')) && !!(await page.$('#nbCoverFile')));
+t('create button disabled until agreement checked', await page.$eval('#makeBook', e => e.disabled));
+t('agreement dialog opens from link', await (async () => { await page.click('#nbAgreeLink'); await page.waitForTimeout(100); const on = await page.$eval('#agreeModal', e => getComputedStyle(e).display !== 'none'); await page.click('#agreeClose'); return on; })());
+t('footer shows disclaimer and agreement link', (await page.textContent('#siteFoot')).includes('信息存储空间') && !!(await page.$('#footAgreeLink')));
 await page.fill('#newBookTitle', '我的测试小说');
 await page.fill('#newBookSummary', '这是一本自定义的测试简介。');
 await page.fill('#newBookTags', '玄幻，热血, 升级');
@@ -672,10 +680,13 @@ t('cover image compressed to data URL', await page.$eval('#nbCoverData', e => e.
 await page.setInputFiles('#nbCoverFile', { name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64') });
 await page.waitForTimeout(300);
 t('reselect same cover file still works', await page.$eval('#nbCoverData', e => e.value.indexOf('data:image/jpeg') === 0));
+await page.check('#nbAgree');
+t('create button enabled after agreement checked', !(await page.$eval('#makeBook', e => e.disabled)));
 await page.click('#makeBook');
 await page.waitForTimeout(500);
 const created = rows.find((r) => r.title === '我的测试小说');
 t('create issued POST to books', calls.some((c) => c.method === 'POST' && c.url.includes('/rest/v1/books')));
+t('agreement consent recorded with version and ua', consentRows.length === 1 && consentRows[0].agreement_version === '2026-12-23-v1' && consentRows[0].user_id === UID && typeof consentRows[0].ua === 'string');
 t('new book owner_id is current user', created && created.owner_id === UID);
 t('new book saved custom summary', created && created.summary === '这是一本自定义的测试简介。');
 t('new book parsed tags correctly', created && Array.isArray(created.tags) && created.tags.length === 3 && created.tags[0] === '玄幻');
@@ -1205,6 +1216,7 @@ const refreshBefore = refreshCalls;
 forceExpired = true; // 让下一次 POST /books 先返回 401 JWT expired
 if (await page.$eval('#nbModal', e => getComputedStyle(e).display === 'none')) await page.click('#toggleNewBook');
 await page.fill('#newBookTitle', '过期刷新测试书');
+await page.check('#nbAgree');
 await page.click('#makeBook');
 await page.waitForTimeout(700);
 t('expired JWT triggered token refresh', refreshCalls > refreshBefore);
@@ -1245,6 +1257,7 @@ const checkBefore2 = checkCalls.length;
 if (await page.$eval('#nbModal', e => getComputedStyle(e).display === 'none')) await page.click('#toggleNewBook');
 await page.waitForTimeout(100);
 await page.fill('#newBookTitle', '单设备测试书');
+await page.check('#nbAgree');
 await page.click('#makeBook');
 await page.waitForTimeout(500);
 t('write op checks session', checkCalls.length > checkBefore2);
