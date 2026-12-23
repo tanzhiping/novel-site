@@ -203,6 +203,30 @@ function avatarHtml(size, extraClass) {
   if (av) return '<span class="' + cls + '" style="' + st + '"><img src="' + av + '" alt=""></span>';
   return '<span class="' + cls + ' avatar-empty" style="' + st + '"></span>';
 }
+// 全站用户资料字典（uid -> {nick, avatar}），profiles 表所有人可读，用于任意名字旁配对应头像
+var userProfiles = {};
+async function loadUserProfiles() {
+  if (!SUPA_READY) return;
+  try {
+    var rows = await supaFetch('/rest/v1/profiles?select=user_id,nick,avatar', { auth: false });
+    (rows || []).forEach(function(r){ if (r && r.user_id) userProfiles[r.user_id] = { nick: r.nick || '', avatar: r.avatar || '' }; });
+    if (notifyRowsCache && notifyRowsCache.length) renderNotifications(notifyRowsCache);
+  } catch(e) {}
+}
+// 指定 uid+名字 的「头像+名字」组合：有真实头像显示图片，否则显示首字占位圆；名字优先用资料里的昵称
+function avatarForUser(uid, name, size, extraClass) {
+  size = size || 22;
+  var p = (uid && userProfiles[uid]) || {};
+  var av = (uid === myUid()) ? myAvatar() : (p.avatar || '');
+  if (av) return '<span class="avatar ' + (extraClass || 'ava-inline') + '" style="width:' + size + 'px;height:' + size + 'px"><img src="' + av + '" alt=""></span>';
+  var initial = (name || p.nick || '?').slice(0, 1);
+  return '<span class="avatar avatar-initial ' + (extraClass || 'ava-inline') + '" style="width:' + size + 'px;height:' + size + 'px">' + esc(initial) + '</span>';
+}
+function userAvatarTag(uid, name, size, extraClass) {
+  var p = (uid && userProfiles[uid]) || {};
+  var nm = esc(name || p.nick || '读者');
+  return '<span class="name-with-avatar">' + avatarForUser(uid, name, size, extraClass) + '<span>' + nm + '</span></span>';
+}
 // 名字旁的头像+名字：仅当该名字就是"我"时附带我的头像（公版书作者等不显示）
 function myAvatarTag(name, opt) {
   opt = opt || {};
@@ -771,6 +795,7 @@ function onRealtimeProfileChange() {
   rtProfileTimer = setTimeout(function(){
     rtProfileTimer = null;
     if (!session || !session.user) return;
+    loadUserProfiles();
     sbLoadProfile().then(function(){
       renderAuthUI(); renderDeskUser(); renderAuthorBooks(); renderShelf(); renderCity();
       if (cur === 'book' && $('#bookMeta') && $('#bookMeta').getAttribute('data-id')) openBook($('#bookMeta').getAttribute('data-id'));
@@ -907,9 +932,7 @@ function renderDeskUser() {
   var adminLink = isAdmin ? ' · <a href="#admin">管理后台</a>' : '';
   if (me()) {
     var nick = displayName();
-    box.innerHTML = (myAvatar()
-      ? '<span class="du-nick">' + avatarHtml(22, 'ava-inline') + esc(nick) + '</span>'
-      : '<span class="du-nick">' + esc(nick) + '</span>') + ' · <a href="#author">用户中心</a>' + adminLink;
+    box.innerHTML = '<span class="du-nick">' + avatarHtml(22, 'ava-inline') + esc(nick) + '</span>' + ' · <a href="#author">用户中心</a>' + adminLink;
   } else {
     box.innerHTML = '<a href="#author">登录 / 注册</a>';
   }
@@ -1145,7 +1168,7 @@ function openBook(id) {
   $('#bookMeta').innerHTML =
     '<div class="cover" style="' + cover(b) + '">' + esc(b.title) + '</div>' +
     '<div class="info"><h1>' + esc(b.title) + '</h1>' +
-      '<div class="sub">' + myAvatarTag(b.author, {size:22}) + ' · ' + esc(b.status) + '</div>' +
+      '<div class="sub">' + userAvatarTag(b.owner_id, b.author, 22) + ' · ' + esc(b.status) + '</div>' +
       '<p class="sub" style="margin:8px 0">' + esc(b.summary) + '</p>' +
       '<div class="tags">' + (b.tags || []).map(function(t){ return '<span>' + esc(t) + '</span>'; }).join('') + '</div>' +
       bookDetailActs(b) +
@@ -1180,7 +1203,7 @@ function openContinue(bookId) {
 function fillReaderBookInfo(b) {
   var cv = $('#rpBkCover'); if (cv) { cv.style.cssText = cover(b); cv.textContent = b.title.slice(0, 2); }
   var bt = $('#rpBkTitle'); if (bt) bt.textContent = b.title;
-  var au = $('#rpBkAuthor'); if (au) au.innerHTML = myAvatarTag(b.author || b.owner_name || '', {size:18});
+  var au = $('#rpBkAuthor'); if (au) au.innerHTML = userAvatarTag(b.owner_id, b.author || b.owner_name || '', 18);
   loadCommentCount(b.id, null, null, '#rpCmtCnt');
 }
 async function openReader(bookId, chId, preview) {
@@ -1607,9 +1630,7 @@ function commentItemHtml(r) {
   var pending = r.approved === false ? '<span class="cmt-pending">待审核</span>' : '';
   var liked = !!myLikes[r.id];
   var likeBtn = '<button class="cmt-like' + (liked ? ' liked' : '') + '" data-like="' + esc(r.id) + '">' + (liked ? '👍' : '👍︎') + ' ' + (r.likes || 0) + '</button>';
-  var avHtml = (own && myAvatar())
-    ? avatarHtml(28, 'cmt-av')
-    : '<div class="cmt-av">' + esc(name.slice(0,1)) + '</div>';
+  var avHtml = avatarForUser(r.user_id, name, 28, 'cmt-av');
   return '<div class="cmt-item"><div class="cmt-meta">' +
     avHtml +
     '<span class="cmt-name">' + esc(name) + '</span><span class="cmt-time">' + esc(time) + '</span>' + pending +
@@ -1782,7 +1803,7 @@ function renderAdmin() {
       (adminFilter === 'pending'
         ? '<span class="adm-badge off">' + chs.length + ' 待审核</span>'
         : '<span class="adm-badge on">' + chs.length + ' 已审</span>') + '</div>' +
-      '<div class="sub">' + myAvatarTag(b.author, {size:18}) + ' · ' + chs.length + ' 章</div></div>' +
+      '<div class="sub">' + userAvatarTag(b.owner_id, b.author, 18) + ' · ' + chs.length + ' 章</div></div>' +
       '<span class="adm-fold-arrow" style="color:var(--dim);transition:transform .2s;transform:rotate(' + (open ? '180' : '0') + 'deg)">▾</span>' +
       '</div>' +
       '<div style="display:flex;gap:6px;flex:none">' +
@@ -1849,7 +1870,12 @@ function notifyItemHtml(n) {
   }
   var unread = !n.is_read; // 红点/未读标签/分组/淡化全按真实已读状态
   var cls = 'notify-item ' + (unread ? 'unread' : 'read') + (notifyVisualUnread[n.id] ? ' nt-highlight' : '');
+  var actorHtml = '';
+  var actor = n.actor_id && userProfiles[n.actor_id];
+  var actorName = actor ? (actor.nick || '读者') : (n.actor_id === myUid() ? displayName() : '');
+  if (n.actor_id) actorHtml = '<div class="nt-actor">' + userAvatarTag(n.actor_id, actorName, 20) + '</div>';
   return '<div class="' + cls + '" data-notify="' + esc(n.id) + '" data-link="' + esc(link) + '">' +
+    actorHtml +
     '<div class="nt-title">' + (unread ? '<span class="nt-dot"></span>' : '') + esc(n.title || '通知') + (unread ? '<span class="nt-unread-tag">未读</span>' : '') + '</div>' +
     '<div class="nt-body">' + esc(n.body || '') + '</div>' +
     '<div class="nt-time">' + esc(time) + countdown + '</div></div>';
@@ -2019,7 +2045,7 @@ async function renderAdminComments(box) {
       html += '<div class="adm-row" style="border:1px solid var(--line);border-radius:9px;padding:11px 12px;margin-top:8px">' +
         '<div style="flex:1;min-width:0">' +
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:13px">' + esc(b ? b.title : r.book_id) + '</b>' + badge + '<span class="adm-badge">' + type + '</span></div>' +
-        '<div class="sub">' + esc(r.user_name || '读者') + ' · ' + esc(time) + ' · 👍' + (r.likes || 0) + '</div>' +
+        '<div class="sub">' + userAvatarTag(r.user_id, r.user_name || '读者', 18) + ' · ' + esc(time) + ' · 👍' + (r.likes || 0) + '</div>' +
         origHtml +
         '<div style="font-size:13px;line-height:1.6;margin-top:6px;word-break:break-word">' + esc(r.content) + '</div></div>' +
         '<div style="display:flex;gap:6px;margin-top:8px">' + act +
@@ -2137,7 +2163,7 @@ async function renderAdminReports(box) {
       var html = '<div class="rp-admin-item">' +
         '<div><b>' + esc(b ? b.title : r.book_id) + '</b>' + (r.chapter_id ? ' · 章节《' + esc(chTitle) + '》' : ' · 整本书') +
           ' <span class="adm-badge ' + (r.status === 'pending' ? 'off' : (r.status === 'taken_down' ? 'reject' : 'on')) + '">' + (statusName[r.status] || esc(r.status)) + '</span></div>' +
-        '<div class="rp-meta">原因：' + esc((r.reasons || []).join('、')) + ' · ' + esc(time) + '</div>' +
+        '<div class="rp-meta">' + userAvatarTag(r.reporter_id, (userProfiles[r.reporter_id] && userProfiles[r.reporter_id].nick) || '举报人', 18) + ' · 原因：' + esc((r.reasons || []).join('、')) + ' · ' + esc(time) + '</div>' +
         (r.detail ? '<div class="rp-meta">说明：' + esc(r.detail) + '</div>' : '');
       if (r.status === 'pending') {
         html += '<div class="rp-admin-btns">' +
@@ -3277,6 +3303,7 @@ function boot() {
     // 并行发起，缩短首屏等待（原来串行 4 步，任一慢请求会拖垮整个启动）
     Promise.all([
       sbLoadProfile().catch(function(e){ console.error('加载资料失败', e); }),
+      loadUserProfiles(),
       sbLoadBooks().catch(function(e){ console.error('加载用户书失败', e); }),
       sbLoadShelf().catch(function(e){ console.error('加载书架失败', e); }),
       sbCheckAdmin().catch(function(e){ console.error('检测管理员失败', e); })

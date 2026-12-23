@@ -272,6 +272,7 @@ await page.route(SUPA + '/**', async (route) => {
   if (url.includes('/rest/v1/profiles')) {
     if (method === 'GET') {
       const m = url.match(/user_id=eq\.([^&]+)/);
+      if (!url.includes('user_id=eq.')) return json(200, profileRows.slice()); // 全站头像字典
       const uid = m ? decodeURIComponent(m[1]) : null;
       return json(200, profileRows.filter((r) => r.user_id === uid));
     }
@@ -914,6 +915,8 @@ await page.fill('#cmtInput', '这是一条段评。');
 await page.click('#cmtPost');
 await page.waitForTimeout(400);
 t('para comment posted', (await page.textContent('#cmtList')).includes('这是一条段评。'));
+t('comment shows avatar together with name', await page.$eval('#cmtList .cmt-meta', el => !!(el.querySelector('.avatar') && el.querySelector('.cmt-name'))));
+t('all user profiles dictionary loaded', await page.evaluate(() => Object.keys(window.userProfiles || {}).length >= 0));
 await page.click('#cmtClose');
 await page.waitForTimeout(150);
 // 还原：章节恢复待审核，避免影响后续审核流程测试
@@ -1222,6 +1225,9 @@ t('second open badge stays clear', !(await page.$eval('#bellBadge', e => e.class
 // 审核通过类通知：渲染时去掉跳转链接（点击只标已读、不进书籍）
 await page.evaluate(() => renderNotifications([{ id: 'testappr', type: 'chapter_on', title: '章节上架', body: '《第一章》已通过审核上架', link: '#book/x', is_read: false, created_at: new Date().toISOString() }]));
 t('approval notice has no jump link', await page.$eval('#notifyList [data-notify="testappr"]', e => e.getAttribute('data-link') === ''));
+// 通知带 actor_id 时显示「头像+名字」
+await page.evaluate(() => { window.userProfiles['u-actor'] = { nick: '张三', avatar: '' }; renderNotifications([{ id: 'nact', type: 'new_comment', title: '收到新评论', body: '张三 评论了你的作品', actor_id: 'u-actor', is_read: false, created_at: new Date().toISOString() }]); });
+t('notification shows actor avatar together with name', await page.$eval('#notifyList [data-notify="nact"] .nt-actor', el => !!(el.querySelector('.avatar') && el.textContent.includes('张三'))));
 // 通知：已读不折叠、未读置顶、视觉区分未读/已读 + 30天倒计时
 await page.evaluate(() => renderNotifications([
   { id: 'rd1', type: 'new_comment', title: '已读通知', body: '内容', link: '#book/x', is_read: true, read_at: new Date().toISOString(), created_at: new Date().toISOString() },

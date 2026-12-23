@@ -286,6 +286,8 @@ body.hide-para .para-bubble { display: none !important; }
 .notify-item.nt-highlight:hover { background: rgba(91,141,239,.16); }
 .notify-item.read { opacity: .72; }
 .notify-item.read .nt-title { color: var(--dim); font-weight: 600; }
+.notify-item .nt-actor { display: flex; align-items: center; font-size: 12px; font-weight: 600; color: var(--dim); margin-bottom: 4px; }
+.notify-item .nt-actor .avatar-initial { font-size: 10px; }
 .notify-item .nt-title { font-size: 14px; font-weight: 700; color: var(--ink); }
 .notify-item .nt-body { font-size: 13px; color: var(--ink); margin-top: 3px; }
 .notify-item .nt-time { font-size: 11px; color: var(--dim); margin-top: 4px; }
@@ -345,6 +347,7 @@ body.hide-para .para-bubble { display: none !important; }
 .avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; overflow: hidden; flex: none; background: var(--bg); box-sizing: border-box; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .avatar-empty { border: 1px dashed var(--line); background: transparent; }
+.avatar-initial { background: linear-gradient(135deg,var(--accent),#e08b6a); color: #fff; font-size: 12px; font-weight: 700; }
 .pc-avatar-btn { position: relative; border: 0; background: none; padding: 0; cursor: pointer; flex: none; }
 .pc-avatar { box-shadow: 0 4px 12px rgba(91,141,239,.2); }
 .pc-avatar-cam { position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--card); }
@@ -811,12 +814,12 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.1619-9d87eb75</div>
+<div class="buildver" id="buildVer">版本 20261223.1633-6bc8d0af</div>
 
 <script src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=b53cd73c8f"></script>
-<script src="app.js?v=877b4304b7"></script>
+<script src="app.js?v=2e1778b301"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){
