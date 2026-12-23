@@ -307,24 +307,49 @@ function pickPublicCity(avoid) {
   return cityPublicPick;
 }
 
-// 公版书正文按书拆在 data/books/<id>.js，打开阅读时按需注入 script 加载并合并到章节对象
+// 公版书正文按书拆在 data/books/<id>.js，打开阅读时按需注入 script 加载、合并到章节对象，并缓存到本地
 var bookBodyPromises = {};
 var bookBodyLoaded = {};
+var BODY_CACHE_MAX = 4; // 本地最多缓存 4 本正文（约 1.2MB），LRU 淘汰，避免占满 localStorage
 function buildAssetVer() {
   var el = document.getElementById('buildVer');
   var m = el && el.textContent.match(/-([a-f0-9]{8})$/);
   return m ? m[1] : '';
 }
+function applyPublicBody(b, bd) {
+  if (!bd) return;
+  window.__BOOK_BODIES__ = window.__BOOK_BODIES__ || {};
+  window.__BOOK_BODIES__[b.id] = bd;
+  (b.chapters || []).forEach(function(c){ if (bd[c.id] !== undefined) c.body = bd[c.id]; });
+}
+function putBodyCache(k, v) { try { localStorage.setItem('yg-' + k, JSON.stringify(v)); return true; } catch(e) { return false; } }
+function cachePublicBody(bookId, bd) {
+  if (!bd) return;
+  var wrapped = Object.assign({}, bd, { __v: buildAssetVer() });
+  if (!putBodyCache('body-' + bookId, wrapped)) return; // 容量不足则静默放弃缓存，不影响阅读
+  var lru = store.get('body-lru', []).filter(function(x){ return x !== bookId; });
+  lru.push(bookId);
+  while (lru.length > BODY_CACHE_MAX) { var old = lru.shift(); store.del('body-' + old); }
+  store.put('body-lru', lru);
+}
 function ensurePublicBody(bookId) {
   var b = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
   if (!b || bookBodyLoaded[bookId]) return Promise.resolve(true);
   if (bookBodyPromises[bookId]) return bookBodyPromises[bookId];
+  // 命中本地缓存（带构建版本校验）：直接合并，秒开且无需网络
+  var cached = store.get('body-' + bookId, null);
+  if (cached && cached.__v === buildAssetVer()) {
+    applyPublicBody(b, cached);
+    bookBodyLoaded[bookId] = true;
+    cachePublicBody(bookId, cached); // 刷新 LRU
+    return Promise.resolve(true);
+  }
   var p = new Promise(function(resolve) {
     var s = document.createElement('script');
     s.src = 'data/books/' + encodeURIComponent(bookId) + '.js' + (buildAssetVer() ? '?v=' + buildAssetVer() : '');
     s.onload = function() {
       var bd = window.__BOOK_BODIES__ && window.__BOOK_BODIES__[bookId];
-      if (bd) (b.chapters || []).forEach(function(c){ if (bd[c.id] !== undefined) c.body = bd[c.id]; });
+      if (bd) { applyPublicBody(b, bd); cachePublicBody(bookId, bd); }
       bookBodyLoaded[bookId] = true;
       resolve(!!bd);
     };
@@ -490,7 +515,7 @@ async function sbLoadBooks() {
       chapters: sortChapters((typeof b.chapters === 'string' ? JSON.parse(b.chapters) : (b.chapters || [])).map(function(c){
         return Object.assign({}, c, { approved: c.approved === undefined ? true : (c.approved === true) });
       })),
-      owner_id: b.owner_id, owner_name: b.owner_name || ''
+      owner_id: b.owner_id, owner_name: b.owner_name || '', created_at: b.created_at || ''
     };
   });
   rebuildBooks();
@@ -841,7 +866,9 @@ function bookCard(b, mode) {
     '<div class="cover" style="' + cover(b) + '">' + esc(b.title.slice(0, 6)) + '</div>' +
     '<div class="bt">' + esc(b.title) + '</div>' +
     '<div class="ba">' + myAvatarTag(b.author, {size:18}) + ' · ' + done + ' 章' + (p ? ' · 已读至 ' + pct + '%' : '') + '</div>' +
-    '</a></div>';
+    '</a>' +
+    (mode === 'shelf' ? '<button class="book-more" data-book-set="' + esc(b.id) + '" title="书籍设置" aria-label="书籍设置">⋯</button>' : '') +
+    '</div>';
 }
 
 // ---- 书架（我的收藏）----
@@ -891,12 +918,14 @@ function removeFromShelf(id) {
 
 // ---- 书城（全部小说 + 搜索 + 分类）----
 var cityQuery = '';
+var citySort = 'random'; // 'random' 随机推荐 / 'latest' 最新发布
 function openCity() { go('city'); renderCity(); }
 function renderCity() {
   var q = cityQuery.trim().toLowerCase();
-  // 无搜索时公版书随机展示 6 本（可「换一批」）；搜索时命中全部 12 本公版书 + 用户书
+  // 无搜索时：随机推荐=6 本公版书（可换一批）；最新发布=全部书按发布时间倒序
   if (!cityPublicPick && PUBLIC_BOOKS.length) pickPublicCity();
-  var pubs = q
+  var sortMode = citySort || 'random';
+  var pubs = (q || sortMode === 'latest')
     ? PUBLIC_BOOKS
     : PUBLIC_BOOKS.filter(function(b){ return cityPublicPick.indexOf(b.id) >= 0; });
   // 书城展示公版书 + 有已上架章节的用户书（待审核/全下架的用户书不出现；本机导入书不在书城）
@@ -906,61 +935,55 @@ function renderCity() {
     var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
     return hay.indexOf(q) >= 0;
   });
+  if (sortMode === 'latest' && !q) {
+    list.sort(function(x, y){ return String(y.created_at || '').localeCompare(String(x.created_at || '')); });
+  }
   $('#cityGrid').innerHTML = list.map(function(b){ return bookCard(b, 'city'); }).join('');
   $('#cityEmpty').style.display = list.length ? 'none' : 'block';
+  $('#cityEmpty').innerHTML = q
+    ? '没有找到匹配「' + esc(cityQuery) + '」的小说<br><span class="sub">试试换个关键词，或清空搜索看全部推荐</span>'
+    : '没有找到匹配的小说';
   $('#cityGrid').style.display = list.length ? 'grid' : 'none';
-  var cc = $('#deskCityCount'); if (cc) cc.textContent = list.length; // 与实际展示数量一致
-  var bar = $('#cityRerollBar');
-  if (bar) bar.style.display = (!q && PUBLIC_BOOKS.length > CITY_REROLL_N) ? 'flex' : 'none';
+  var cc = $('#deskCityCount'); if (cc) cc.textContent = list.length;
+  var bar = $('#cityBar');
+  if (bar) bar.style.display = q ? 'none' : 'flex';
+  var reroll = $('#cityReroll');
+  if (reroll) reroll.style.display = (!q && sortMode === 'random' && PUBLIC_BOOKS.length > CITY_REROLL_N) ? '' : 'none';
+  document.querySelectorAll('.city-sort').forEach(function(btn){
+    btn.classList.toggle('on', btn.getAttribute('data-sort') === sortMode);
+  });
+  var sx = $('#searchX'); if (sx) sx.style.display = (searchEl && searchEl.value) ? 'block' : 'none';
 }
 // 书卡按钮事件委托（加入/移出书架），避免与 <a> 跳转冲突
 // 书架书卡长按选项卡：移除 / 详情
 var sheetBookId = null;
 function openBookActions(id) {
   sheetBookId = id;
+  var b = bookById(id);
+  var title = $('#baBookTitle'); if (title) title.textContent = b ? b.title : '书籍设置';
   var m = $('#bookActionsMask'); if (m) m.style.display = 'block';
-  var s = $('#bookActions'); if (s) s.style.display = 'block';
+  var s = $('#bookActions'); if (s) s.style.display = 'flex';
 }
 function closeBookActions() {
   var m = $('#bookActionsMask'); if (m) m.style.display = 'none';
   var s = $('#bookActions'); if (s) s.style.display = 'none';
   sheetBookId = null;
 }
+// 书架书卡右上角「⋯」按钮点击弹出设置面板（弃用长按，避免与浏览器原生工具卡冲突）
 function bindShelfActions(container) {
   if (!container) return;
-  // 长按书架书卡弹出选项卡；同时阻止浏览器原生长按工具卡（contextmenu / -webkit-touch-callout）
-  var lpTimer = null, lpFired = false, lpCard = null;
-  function cancelLong() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } }
-  function fireLongPress(card) {
-    lpFired = true;
-    openBookActions(card.getAttribute('data-shelf-card'));
-    try { if (navigator.vibrate) navigator.vibrate(20); } catch(e){}
-  }
-  container.addEventListener('touchstart', function(e) {
-    var card = e.target.closest('[data-shelf-card]');
-    if (!card) return;
-    lpCard = card; lpFired = false;
-    cancelLong();
-    lpTimer = setTimeout(function(){ lpTimer = null; fireLongPress(card); }, 450);
-  }, { passive: true });
-  container.addEventListener('touchmove', cancelLong, { passive: true });
-  container.addEventListener('touchend', cancelLong, { passive: true });
-  container.addEventListener('touchcancel', cancelLong, { passive: true });
-  // 长按触发系统 contextmenu 时：拦截原生工具卡，改为弹出自定义选项卡
-  container.addEventListener('contextmenu', function(e) {
-    var card = e.target.closest('[data-shelf-card]');
-    if (!card) return;
-    e.preventDefault();
-    cancelLong();
-    fireLongPress(card);
-  });
-  // 长按触发后，阻止随后的 click 跳转
   container.addEventListener('click', function(e) {
-    if (lpFired) { e.preventDefault(); e.stopPropagation(); lpFired = false; return; }
-  }, true);
+    var btn = e.target.closest('[data-book-set]');
+    if (!btn) return;
+    e.preventDefault(); e.stopPropagation();
+    openBookActions(btn.getAttribute('data-book-set'));
+  });
+  // 兜底拦截原生长按菜单，避免误长按时弹出浏览器工具卡
+  container.addEventListener('contextmenu', function(e) {
+    if (e.target.closest('[data-shelf-card]')) e.preventDefault();
+  });
 }
 bindShelfActions($('#shelf'));
-bindShelfActions($('#cityGrid'));
 // 选项卡按钮绑定（静态 DOM，绑定一次）
 (function(){
   var m = $('#bookActionsMask'); if (m) m.onclick = closeBookActions;
@@ -982,9 +1005,24 @@ function citySearchNow() {
   if (deskSearch) deskSearch.value = cityQuery;
   renderCity();
 }
-if (searchEl) searchEl.addEventListener('keydown', function(e) { if (e.key === 'Enter') citySearchNow(); });
+if (searchEl) {
+  searchEl.addEventListener('keydown', function(e) { if (e.key === 'Enter') citySearchNow(); });
+  searchEl.addEventListener('input', function() {
+    var sx = $('#searchX'); if (sx) sx.style.display = searchEl.value ? 'block' : 'none';
+  });
+}
+var searchX = $('#searchX');
+if (searchX) searchX.onclick = function() {
+  if (searchEl) searchEl.value = '';
+  if (deskSearch) deskSearch.value = '';
+  cityQuery = '';
+  renderCity();
+};
 var searchClear = $('#searchClear'); // "搜索"按钮
 if (searchClear) searchClear.onclick = citySearchNow;
+document.querySelectorAll('.city-sort').forEach(function(btn){
+  btn.onclick = function(){ citySort = btn.getAttribute('data-sort'); renderCity(); };
+});
 var cityRerollBtn = $('#cityReroll');
 if (cityRerollBtn) cityRerollBtn.onclick = function() {
   withBtnLoading(this, '换一批…', function() {
@@ -1063,13 +1101,19 @@ async function openReader(bookId, chId, preview) {
     var sheet = $('#sheet');
     if (sheet) sheet.innerHTML = '<div class="sub" style="padding:40px 0;text-align:center">正在加载正文…</div>';
     var ok = await ensurePublicBody(bookId);
-    if (!ok) return toast('书籍内容加载失败，请检查网络后重试');
+    if (!ok) {
+      if (sheet) sheet.innerHTML = '<div style="padding:40px 20px;text-align:center"><div class="sub">正文加载失败，请检查网络后重试</div><button class="btn" id="bodyRetry" style="margin-top:14px">重新加载</button></div>';
+      var rb = $('#bodyRetry'); if (rb) rb.onclick = function(){ openReader(bookId, chId, preview); };
+      return;
+    }
   }
   // preview=true（作者预览自己的待审核章）时用完整章节，否则读者视角只看已上架章
   var b = preview ? bookById(bookId) : readerBook(bookById(bookId));
   var c = b && b.chapters.find(function(x){ return x.id === chId; });
   if (!c) return;
   state = { book: b, ch: c, para: obj(progress[bookId]).chId === chId ? val(obj(progress[bookId]).para, 0) : 0, readMode: store.get('readmode', 'scroll') };
+  // 阅读过的书自动加入书架（addToShelf 内部去重并同步云端）
+  if (shelfIds.indexOf(bookId) < 0) addToShelf(bookId);
   fillReaderBookInfo(b);
   if ($('#reader').classList.contains('panel-on')) closePanel();
   renderSheet();

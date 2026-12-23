@@ -395,6 +395,11 @@ await page.fill('#searchInput', '不存在的书xyz');
 await page.click('#searchClear');
 await page.waitForTimeout(250);
 t('search no-result tip', await page.evaluate(() => getComputedStyle(document.querySelector('#cityEmpty')).display !== 'none'));
+t('empty result shows suggestion', (await page.textContent('#cityEmpty')).includes('换个关键词'));
+t('search clear × visible when typing', await page.$eval('#searchX', e => getComputedStyle(e).display !== 'none'));
+await page.click('#searchX');
+await page.waitForTimeout(200);
+t('search × clears and restores list', (await page.inputValue('#searchInput')) === '' && (await page.$$eval('#cityGrid .book', bs => bs.length)) === 5);
 // 搜索按钮（原清除按钮）：清空输入后点搜索恢复列表
 t('search button label is 搜索', (await page.textContent('#searchClear')).trim() === '搜索');
 await page.fill('#searchInput', '');
@@ -558,20 +563,17 @@ t('current chapter stays in rendered segments', await page.evaluate(() => {
   return ids.indexOf(state.ch.id) >= 0;
 }));
 
-// ---- 从书架长按选项卡移出 ----
+// ---- 书架书卡「⋯」设置按钮 ----
 await page.evaluate(() => location.hash = '#shelf');
 await page.waitForTimeout(300);
 t('shelf card has no action buttons', (await page.$$eval('#shelf [data-remove], #shelf [data-cmt]', (bs) => bs.length)) === 0);
-// 派发 touchstart 触发长按（500ms）
-await page.evaluate(() => {
-  var card = document.querySelector('#shelf [data-shelf-card]');
-  var t = new Touch({ identifier: 1, target: card, clientX: 100, clientY: 200 });
-  card.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
-});
-await page.waitForTimeout(600);
-t('long-press opens book actions', await page.$eval('#bookActions', e => getComputedStyle(e).display !== 'none'));
+t('shelf card has ⋯ settings button', !!(await page.$('#shelf .book-more[data-book-set]')));
+await page.click('#shelf .book-more');
+await page.waitForTimeout(150);
+t('⋯ button opens book settings', await page.$eval('#bookActions', e => getComputedStyle(e).display !== 'none'));
+t('settings shows book title', (await page.textContent('#baBookTitle')).length > 0);
 t('book actions has detail + remove', !!(await page.$('#baDetail')) && !!(await page.$('#baRemove')));
-// 系统 contextmenu 长按：拦截原生工具卡并改弹自定义选项卡
+// 原生长按菜单只拦截、不弹自定义面板（避免与浏览器工具卡同时出现）
 await page.evaluate(() => window.closeBookActions());
 await page.evaluate(() => {
   var card = document.querySelector('#shelf [data-shelf-card]');
@@ -580,7 +582,9 @@ await page.evaluate(() => {
   window.__ctxPrevented = ev.defaultPrevented;
 });
 t('contextmenu prevented (no native tool card)', await page.evaluate(() => window.__ctxPrevented === true));
-t('contextmenu opens custom book actions', await page.$eval('#bookActions', e => getComputedStyle(e).display !== 'none'));
+t('contextmenu does not open settings sheet', await page.$eval('#bookActions', e => getComputedStyle(e).display === 'none'));
+await page.click('#shelf .book-more'); // 重新打开设置面板再移出
+await page.waitForTimeout(150);
 await page.click('#baRemove');
 await page.waitForTimeout(250);
 t('remove from shelf cleared localStorage', await page.evaluate(() => JSON.parse(localStorage.getItem('yg-shelf') || '[]').length === 0));
@@ -880,11 +884,11 @@ await page.evaluate(() => sbLoadBooks());
 await page.evaluate(() => location.hash = '#shelf');
 await page.waitForTimeout(200);
 
-// ---- 发布的书不进书架，只在作者后台显示 ----
+// ---- 阅读过的书自动加入书架（此前 855 行打开过该书阅读器）----
 await page.evaluate(() => location.hash = '#shelf');
 await page.waitForTimeout(300);
-t('published book not in shelf', !(await page.textContent('#shelf')).includes('我的测试小说'));
-t('published book not in shelfIds', await page.evaluate((id) => JSON.parse(localStorage.getItem('yg-shelf') || '[]').indexOf(id) < 0, created.id));
+t('read book auto-added to shelf', (await page.textContent('#shelf')).includes('我的测试小说'));
+t('read book in shelfIds', await page.evaluate((id) => JSON.parse(localStorage.getItem('yg-shelf') || '[]').indexOf(id) >= 0, created.id));
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
 t('pending book hidden from city (all chapters pending)', !(await page.textContent('#cityGrid')).includes('我的测试小说（改名）'));
