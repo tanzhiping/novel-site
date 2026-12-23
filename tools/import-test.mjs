@@ -30,6 +30,7 @@ await p.waitForTimeout(400);
 await p.evaluate(() => location.hash = '#shelf');
 await p.waitForTimeout(300);
 t('import button present on shelf', !!(await p.$('#shelfImportBtn')));
+t('file input has no accept filter (UC browser compat)', !(await p.$eval('#shelfImportFile', e => e.hasAttribute('accept'))));
 t('no import button in author backend', await p.evaluate(() => { location.hash = '#author'; return true; }).then(async () => { await p.waitForTimeout(200); return !(await p.$('#importBtn')); }));
 await p.evaluate(() => location.hash = '#shelf');
 await p.waitForTimeout(200);
@@ -73,6 +74,14 @@ await p.evaluate(() => {
 });
 await p.waitForTimeout(300);
 t('local book reads from cache', (await p.textContent('#sheet')).includes('这是第一章的正文内容'));
+t('local book reader has no paragraph comment bubbles', (await p.$$eval('#sheet .para-bubble', els => els.length)) === 0);
+t('local book reader hides book-comment entry', await p.$eval('#rpCmtEntry', e => getComputedStyle(e).display === 'none'));
+var firstLocalId2 = await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]')[0].id);
+await p.evaluate((id) => window.openBookActions(id), firstLocalId2);
+await p.waitForTimeout(150);
+t('local book action sheet hides detail & report', await p.evaluate(() => getComputedStyle(document.querySelector('#baDetail')).display === 'none' && getComputedStyle(document.querySelector('#baReport')).display === 'none' && getComputedStyle(document.querySelector('#baRemove')).display !== 'none'));
+t('local book cannot open report modal', await p.evaluate((id) => { window.openReportModal(id); return getComputedStyle(document.querySelector('#reportMask')).display === 'none'; }, firstLocalId2));
+await p.evaluate(() => window.closeBookActions());
 await p.evaluate(() => location.hash = '#shelf');
 await p.waitForTimeout(200);
 

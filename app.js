@@ -1081,7 +1081,11 @@ var sheetBookId = null;
 function openBookActions(id) {
   sheetBookId = id;
   var b = bookById(id);
+  var local = isLocalBookId(id);
   var title = $('#baBookTitle'); if (title) title.textContent = b ? b.title : '书籍设置';
+  // 本地书只保留「移出书架」，隐藏详情/举报等联网功能
+  var d = $('#baDetail'); if (d) d.style.display = local ? 'none' : '';
+  var rp = $('#baReport'); if (rp) rp.style.display = local ? 'none' : '';
   var m = $('#bookActionsMask'); if (m) m.style.display = 'block';
   var s = $('#bookActions'); if (s) s.style.display = 'flex';
 }
@@ -1179,6 +1183,7 @@ function bookDetailActs(b) {
 function openBook(id) {
   var b = bookById(id);
   if (!b) return go('shelf');
+  if (isLocalBookId(id)) return openContinue(id); // 本地书只保留基本阅读，不进详情页（无书评/举报）
   $('#topTitle').textContent = b.title;
   var p = progress[id];
   $('#bookMeta').innerHTML =
@@ -1220,7 +1225,8 @@ function fillReaderBookInfo(b) {
   var cv = $('#rpBkCover'); if (cv) { cv.style.cssText = cover(b); cv.textContent = b.title.slice(0, 2); }
   var bt = $('#rpBkTitle'); if (bt) bt.textContent = b.title;
   var au = $('#rpBkAuthor'); if (au) au.innerHTML = userAvatarTag(b.owner_id, b.author || b.owner_name || '', 18);
-  loadCommentCount(b.id, null, null, '#rpCmtCnt');
+  var ce = $('#rpCmtEntry'); if (ce) ce.style.display = isLocalBookId(b.id) ? 'none' : '';
+  if (!isLocalBookId(b.id)) loadCommentCount(b.id, null, null, '#rpCmtCnt');
 }
 async function openReader(bookId, chId, preview) {
   // 本地导入书正文从统一缓存按需合并回章节对象
@@ -1282,11 +1288,14 @@ function chapterSegHtml(ch) {
     return '<div class="ch-seg" data-ch="' + esc(ch.id) + '"><h3>' + esc(c.title) + '</h3><div class="sub" style="text-align:center;padding:30px 0">正在加载正文…</div></div>';
   }
   var paras = c.body.split('\n');
+  var localBook = isLocalBookId(state.book.id);
   var segHtml = '<div class="ch-seg" data-ch="' + esc(ch.id) + '">' +
     '<h3>' + esc(c.title) + '</h3>' +
     paras.map(function(p, i){
-      var n = paraCmtCount(ch.id, i);
-      var bubble = '<span class="para-bubble' + (n > 0 ? '' : ' zero') + '" data-para="' + i + '" title="段评">' + (n > 0 ? '💬' + n : '＋') + '</span>';
+      var bubble = localBook ? '' : (function(){
+        var n = paraCmtCount(ch.id, i);
+        return '<span class="para-bubble' + (n > 0 ? '' : ' zero') + '" data-para="' + i + '" title="段评">' + (n > 0 ? '💬' + n : '＋') + '</span>';
+      })();
       return '<p data-i="' + i + '">' + (esc(p) || '&nbsp;') + bubble + '</p>';
     }).join('') +
     '</div>';
@@ -1626,6 +1635,7 @@ async function loadCmtCache(bookId) {
 }
 // 渲染完正文后：加载评论缓存并刷新气泡/章末区
 async function decorateComments(bookId) {
+  if (isLocalBookId(bookId)) return;
   await loadCmtCache(bookId);
   $('#sheet').querySelectorAll('.ch-seg').forEach(function(seg) {
     var chId = seg.getAttribute('data-ch');
@@ -1643,6 +1653,7 @@ async function decorateComments(bookId) {
 }
 // 加载书评计数到书页按钮
 async function loadCommentCount(bookId, chapterId, para, sel) {
+  if (isLocalBookId(bookId)) return;
   var el = typeof sel === 'string' ? $(sel) : sel;
   if (!el || !SUPA_READY) return;
   try {
@@ -1652,6 +1663,7 @@ async function loadCommentCount(bookId, chapterId, para, sel) {
 }
 // 打开评论弹层（段评/章评）
 function openComment(type, bookId, chapterId, para) {
+  if (isLocalBookId(bookId)) return; // 本地书不支持评论
   ensureUserProfiles();
   if (!SUPA_READY) return toast('站点未配置数据库，评论暂不可用');
   cmtCtx = { type: type, bookId: bookId, chapterId: chapterId, para: para };
@@ -1713,6 +1725,7 @@ function bindCmtItemEvents(box) {
   });
 }
 function afterCommentChange() {
+  if (isLocalBookId(cmtCtx.bookId)) return;
   loadCmtCache(cmtCtx.bookId).then(function(){
     renderComments();
     if (cur === 'reader') decorateComments(cmtCtx.bookId);
@@ -1748,7 +1761,9 @@ async function deleteComment(id) {
 // 书详情页内嵌书评区（起点/番茄式：列表 + 发表框）
 async function renderBookCmt() {
   var box = $('#bookCmtSection'); if (!box) return;
-  await loadCmtCache(box.getAttribute('data-book'));
+  var bid = box.getAttribute('data-book');
+  if (isLocalBookId(bid)) { box.innerHTML = ''; return; }
+  await loadCmtCache(bid);
   var mine = cmtCache.rows.filter(function(r){ return !r.chapter_id; });
   var html = '<h3 style="margin:0 0 10px;font-size:16px">书评 <span class="sub" style="font-weight:400">(' + mine.length + ')</span></h3>';
   if (!me()) html += '<p class="sub">登录后发表书评</p>';
@@ -2131,6 +2146,7 @@ function bindCmtTabs(box) {
 var REPORT_REASONS = ['侵权', '辱骂', '暴力', '违法', '色情低俗', '垃圾广告', '诈骗', '其他'];
 var reportCtx = { bookId: null, chapters: [] };
 function openReportModal(bookId) {
+  if (isLocalBookId(bookId)) return; // 本地书不支持举报
   if (!requireLogin()) return;
   var b = bookById(bookId); if (!b) return;
   reportCtx = { bookId: bookId, chapters: sortChapters(visibleChapters(b)) };
@@ -2971,8 +2987,8 @@ async function parseEpub(file) {
 // ---- 导入预览与发布 ----
 var importDraft = null;
 async function handleImportFile(e) {
-  var file = e.target.files && e.target.files[0];
-  e.target.value = ''; // 允许重复选同一文件
+  var input = e.target;
+  var file = input.files && input.files[0];
   if (!file) return;
   var name = file.name || '';
   var isEpub = /\.epub$/i.test(name);
@@ -2998,6 +3014,7 @@ async function handleImportFile(e) {
   } catch(err) {
     toast('解析失败：' + err.message);
   } finally {
+    input.value = ''; // 解析完成后再清空，允许重复选同一文件（UC 等内核读文件期间清空易失效）
     if (btn) { btn.disabled = false; btn.textContent = '📥 导入 TXT / EPUB 到书架'; }
   }
 }
