@@ -18,7 +18,7 @@ await page.waitForFunction(() => !!window.__APP_OK__);
 const meta = JSON.parse(fs.readFileSync('data/novels.json', 'utf-8'));
 t('novels.json has 12 books (meta only)', meta.length === 12 && meta.every(b => b.chapters.every(c => !c.body)));
 t('novels.js is lightweight (<100KB)', fs.statSync('data/novels.js').size < 100000);
-t('12 body files exist', meta.every(b => fs.existsSync('data/books/' + b.id + '.js')));
+t('no redundant whole-book files', meta.every(b => !fs.existsSync('data/books/' + b.id + '.js')));
 t('per-chapter body files exist and are small', meta.every(b => b.chapters.every(c => {
   const p = 'data/books/' + b.id + '/' + c.id + '.js';
   return fs.existsSync(p) && fs.statSync(p).size < 80000;
