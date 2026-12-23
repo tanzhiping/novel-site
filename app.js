@@ -2987,8 +2987,8 @@ async function parseEpub(file) {
 // ---- 导入预览与发布 ----
 var importDraft = null;
 async function handleImportFile(e) {
-  var input = e.target;
-  var file = input.files && input.files[0];
+  var file = e.target.files && e.target.files[0];
+  e.target.value = ''; // 允许重复选同一文件
   if (!file) return;
   var name = file.name || '';
   var isEpub = /\.epub$/i.test(name);
@@ -3014,7 +3014,6 @@ async function handleImportFile(e) {
   } catch(err) {
     toast('解析失败：' + err.message);
   } finally {
-    input.value = ''; // 解析完成后再清空，允许重复选同一文件（UC 等内核读文件期间清空易失效）
     if (btn) { btn.disabled = false; btn.textContent = '📥 导入 TXT / EPUB 到书架'; }
   }
 }

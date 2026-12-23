@@ -551,7 +551,7 @@ body.hide-para .para-bubble { display: none !important; }
     <div class="grid" id="shelf"></div>
     <div class="empty-tip" id="shelfEmpty" style="display:none">书架还是空的<br>去书城发现好书，或导入本地小说（只给自己看）</div>
     <button class="newbook" id="shelfImportBtn" style="cursor:pointer">📥 导入本地小说（TXT / EPUB）</button>
-    <input type="file" id="shelfImportFile" accept=".txt,.epub" style="position:absolute;left:-9999px;top:0;width:1px;height:1px;opacity:0">
+    <input type="file" id="shelfImportFile" accept=".txt,.epub,text/plain,application/epub+zip" style="display:none">
     <a class="newbook" href="#city" style="margin-top:10px">＋ 去书城找书</a>
   </section>
 
@@ -786,13 +786,13 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.2303-d147c9f2</div>
+<div class="buildver" id="buildVer">版本 20261223.2309-2acdb4e7</div>
 
 <!-- JSZip 仅导入 EPUB 时需要，按需注入（此标签不执行，仅携带版本化地址供 app.js 读取） -->
 <script id="jszipLazy" type="text/plain" src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=b08123753d"></script>
-<script src="app.js?v=00f07d3c61"></script>
+<script src="app.js?v=1555a3fd18"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

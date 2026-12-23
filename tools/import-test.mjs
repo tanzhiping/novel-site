@@ -30,7 +30,7 @@ await p.waitForTimeout(400);
 await p.evaluate(() => location.hash = '#shelf');
 await p.waitForTimeout(300);
 t('import button present on shelf', !!(await p.$('#shelfImportBtn')));
-t('file input uses extension-only accept (UC browser compat)', (await p.$eval('#shelfImportFile', e => e.getAttribute('accept'))) === '.txt,.epub');
+t('file input accepts txt and epub', /\.txt/.test(await p.$eval('#shelfImportFile', e => e.getAttribute('accept') || '')) && /\.epub/.test(await p.$eval('#shelfImportFile', e => e.getAttribute('accept') || '')));
 t('no import button in author backend', await p.evaluate(() => { location.hash = '#author'; return true; }).then(async () => { await p.waitForTimeout(200); return !(await p.$('#importBtn')); }));
 await p.evaluate(() => location.hash = '#shelf');
 await p.waitForTimeout(200);
