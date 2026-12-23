@@ -22,13 +22,13 @@ t('12 body files exist', meta.every(b => fs.existsSync('data/books/' + b.id + '.
 const loadedAtBoot = await page.evaluate(() => Object.keys(window.__BOOK_BODIES__ || {}).length);
 t('no book body loaded at boot (on-demand)', loadedAtBoot === 0);
 
-// 书城上下分区：精品推荐 6 本 + 最新发布（7 天内）
+// 书城上下分区：随便看看 6 本 + 最新发布（7 天内）
 await page.evaluate(() => location.hash = '#city');
 await page.waitForTimeout(300);
 t('featured section shows 6 random books', (await page.$$eval('#cityGrid .book', bs => bs.length)) === 6);
 t('both sections shown stacked', await page.$eval('#cityFeaturedSec', e => getComputedStyle(e).display !== 'none') && await page.$eval('#cityLatestSec', e => getComputedStyle(e).display !== 'none'));
-t('最新发布 is above 精品推荐', await page.evaluate(() => document.getElementById('cityLatestSec').getBoundingClientRect().top < document.getElementById('cityFeaturedSec').getBoundingClientRect().top));
-t('section titles are 精品推荐 + 最新发布', (await page.textContent('#cityFeaturedSec .city-sec-title')).trim() === '精品推荐' && (await page.textContent('#cityLatestSec .city-sec-title')).trim() === '最新发布');
+t('最新发布 is above 随便看看', await page.evaluate(() => document.getElementById('cityLatestSec').getBoundingClientRect().top < document.getElementById('cityFeaturedSec').getBoundingClientRect().top));
+t('section titles are 随便看看 + 最新发布', (await page.textContent('#cityFeaturedSec .city-sec-title')).trim() === '随便看看' && (await page.textContent('#cityLatestSec .city-sec-title')).trim() === '最新发布');
 t('latest empty tip when no recent 7-day books', await page.$eval('#latestEmpty', e => getComputedStyle(e).display !== 'none'));
 const firstPick = await page.$$eval('#cityGrid .book .cover', bs => bs.map(b => b.textContent).join('|'));
 await page.click('#cityReroll');

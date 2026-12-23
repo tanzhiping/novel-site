@@ -290,7 +290,7 @@ var USER_BOOKS = [];
 var BOOKS = [];
 function rebuildBooks() { BOOKS = PUBLIC_BOOKS.concat(USER_BOOKS, LOCAL_BOOKS); }
 
-// 书城「精品推荐」随机 6 本（公版优先，不足补用户书）；「最新发布」最近 7 天内的 6 本
+// 书城「随便看看」随机 6 本（公版优先，不足补用户书）；「最新发布」最近 7 天内的 6 本
 var CITY_REROLL_N = 6;
 var LATEST_DAYS = 7;
 var cityPublicPick = null;
@@ -988,7 +988,7 @@ function removeFromShelf(id) {
   renderShelf(); renderCity();
 }
 
-// ---- 书城（精品推荐 + 最新发布上下分区 + 搜索）----
+// ---- 书城（随便看看 + 最新发布上下分区 + 搜索）----
 var cityQuery = '';
 function openCity() { go('city'); renderCity(); }
 function renderCity() {
@@ -1015,7 +1015,7 @@ function renderCity() {
     return;
   }
 
-  // 无搜索：精品推荐 + 最新发布上下分区
+  // 无搜索：随便看看 + 最新发布上下分区
   if (featSec) featSec.style.display = 'block';
   if (latestSec) latestSec.style.display = 'block';
   $('#cityEmpty').style.display = 'none';
