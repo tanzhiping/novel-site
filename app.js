@@ -996,12 +996,14 @@ function renderCity() {
   if (!cityPublicPick) pickPublicCity();
   if (!cityLatestPick) pickLatestCity();
   var featSec = $('#cityFeaturedSec'), latestSec = $('#cityLatestSec');
+  var featHead = featSec ? featSec.querySelector('.city-sec-head') : null;
   var sx = $('#searchX'); if (sx) sx.style.display = (searchEl && searchEl.value) ? 'block' : 'none';
   var cc = $('#deskCityCount'); if (cc) cc.textContent = (PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b){ return visibleChapters(b).length > 0; })).length;
 
   if (q) {
-    // 搜索结果：隐藏两个分区，用 #cityGrid 显示命中全部书的搜索结果
-    if (featSec) featSec.style.display = 'none';
+    // 搜索结果：#cityGrid 在 #cityFeaturedSec 内，故只隐藏其标题栏，保留网格可见；「最新发布」整块隐藏
+    if (featSec) featSec.style.display = 'block';
+    if (featHead) featHead.style.display = 'none';
     if (latestSec) latestSec.style.display = 'none';
     var res = PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b) {
       if (visibleChapters(b).length === 0) return false;
@@ -1017,6 +1019,7 @@ function renderCity() {
 
   // 无搜索：随便看看 + 最新发布上下分区
   if (featSec) featSec.style.display = 'block';
+  if (featHead) featHead.style.display = 'flex';
   if (latestSec) latestSec.style.display = 'block';
   $('#cityEmpty').style.display = 'none';
   var byId = {};

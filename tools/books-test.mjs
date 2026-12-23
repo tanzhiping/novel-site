@@ -59,6 +59,8 @@ t('search clear × appears when typing', await page.$eval('#searchX', e => getCo
 await page.click('#searchClear');
 await page.waitForTimeout(250);
 t('search finds 西游记 even if not in random 6', (await page.textContent('#cityGrid')).includes('西游记'));
+t('search results are actually visible', await page.$eval('#cityGrid .book', e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)));
+t('search hides section title but keeps grid', await page.$eval('#cityFeaturedSec .city-sec-head', e => getComputedStyle(e).display === 'none') && await page.$eval('#cityGrid', e => getComputedStyle(e).display === 'grid'));
 await page.click('#searchX');
 await page.waitForTimeout(250);
 t('search × clears input and restores list', (await page.inputValue('#searchInput')) === '' && (await page.$$eval('#cityGrid .book', bs => bs.length)) === 6);
