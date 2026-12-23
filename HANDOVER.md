@@ -7,7 +7,7 @@
 ## 架构（2026-12 重大改造）
 
 前端纯静态（GitHub Pages），**数据层用 Supabase**（账号 + Postgres + RLS）。
-- **公版书 + 正文按需加载 + 随机推荐（2026-12）**：`data/novels.js` 的 `window.__NOVELS__` 与 `data/novels.json` 含 12 本公版古典名著节选（四大名著各 20 回 + 封神演义/聊斋志异/儒林外史/三言二拍，共 184 章约 125 万字）的**元信息 + 章节目录（不含 body，仅 23KB）**；每本正文按书拆在 `data/books/<id>.js`（`window.__BOOK_BODIES__[bookId] = {chId: body}`，共约 3.75MB）。来源：开源整理仓库 `x-itg/guwen`（公有领域，繁转简 OpenCC t2s、清洗 HTML），每本配简介、双色封面、tags，status「节选」、owner「public」。`renderCity()` 无搜索时公版书随机取 6 本（`CITY_REROLL_N`），加「换一批 ↻」按钮 `#cityReroll`（`pickPublicCity` 避开上一批；提示文案已按用户要求删除，仅保留按钮右对齐）；**搜索时命中全部 12 本**。正文按需加载：`ensurePublicBody(bookId)` 动态注入 `<script src="data/books/<id>.js?v=构建hash">`（用 script 而非 fetch 以防老 WebView 卡死），`onload` 合并 body 到章节并缓存 `bookBodyLoaded`/`bookBodyPromises`；`openReader()` 改 async、渲染前 await 加载并显示「正在加载正文…」，失败在正文区显示「重新加载」按钮 `#bodyRetry` 可点击重试；加载成功后 `cachePublicBody()` 按书存 `yg-body-<id>`（带 `__v` 构建版本校验，LRU 最多 4 本 `BODY_CACHE_MAX`，静默写入容量满不打扰），命中缓存秒开不发网络请求。`openReader()` 成功打开书时若不在书架则 `addToShelf()` **自动加入书架**（含云端同步）。书城改为**上下两分区**（2026-12 定稿，不再 tab 切换）：`#cityFeaturedSec`「精品推荐」随机 6 本（公版优先、不足补用户书，`#cityReroll` 换一批避开上一批）+ `#cityLatestSec`「最新发布」筛 `created_at` 在最近 7 天内（`LATEST_DAYS`）的用户书最多 6 本（`#latestReroll` 换一批，无则显示 `#latestEmpty`）；分区标题 `.city-sec-title` 蓝色竖条高亮、换一批 `.city-reroll` 蓝色描边高亮；删除搜索框上方「书城 / 发现本站所有小说」手机提示、搜索框上移并加蓝色边框高亮；搜索时隐藏分区、单网格显示命中结果 `#cityGrid` + 清除 × `#searchX` + 空结果建议；`sbLoadBooks()` 加载完成后重置 `cityPublicPick`/`cityLatestPick`；管理后台段评原文 `renderAdminComments()` 也按需加载涉及公版书正文。公版书章节无 `approved` 字段视为已上架、免审核即显示。首屏静态 JS 从 3.77MB 降到 23KB，实测 boot 136ms、书城导航 13ms。⚠️ 三套主测试把 `data/novels.js` 路由覆盖为空数组隔离真实书库；`tools/books-test.mjs` 专测真实书库（21 项：元信息轻量/12 正文文件/启动不加载正文/精品推荐6本+换一批/最新发布7天内筛选+换一批+排除超期/上下分区/搜索清除×/空结果建议/按需加载单本/阅读自动加书架/本地正文缓存/刷新命中缓存不发请求）。
+- **公版书 + 正文按需加载 + 随机推荐（2026-12）**：`data/novels.js` 的 `window.__NOVELS__` 与 `data/novels.json` 含 12 本公版古典名著节选（四大名著各 20 回 + 封神演义/聊斋志异/儒林外史/三言二拍，共 184 章约 125 万字）的**元信息 + 章节目录（不含 body，仅 23KB）**；每本正文按书拆在 `data/books/<id>.js`（`window.__BOOK_BODIES__[bookId] = {chId: body}`，共约 3.75MB）。来源：开源整理仓库 `x-itg/guwen`（公有领域，繁转简 OpenCC t2s、清洗 HTML），每本配简介、双色封面、tags，status「节选」、owner「public」。`renderCity()` 无搜索时公版书随机取 6 本（`CITY_REROLL_N`），加「换一批 ↻」按钮 `#cityReroll`（`pickPublicCity` 避开上一批；提示文案已按用户要求删除，仅保留按钮右对齐）；**搜索时命中全部 12 本**。正文按需加载：`ensurePublicBody(bookId)` 动态注入 `<script src="data/books/<id>.js?v=构建hash">`（用 script 而非 fetch 以防老 WebView 卡死），`onload` 合并 body 到章节并缓存 `bookBodyLoaded`/`bookBodyPromises`；`openReader()` 改 async、渲染前 await 加载并显示「正在加载正文…」，失败在正文区显示「重新加载」按钮 `#bodyRetry` 可点击重试；加载成功后 `cachePublicBody()` 按书存 `yg-body-<id>`（带 `__v` 构建版本校验，LRU 最多 4 本 `BODY_CACHE_MAX`，静默写入容量满不打扰），命中缓存秒开不发网络请求。`openReader()` 成功打开书时若不在书架则 `addToShelf()` **自动加入书架**（含云端同步）。书城改为**上下两分区**（2026-12 定稿，不再 tab 切换）：**上** `#cityLatestSec`「最新发布」筛 `created_at` 在最近 7 天内（`LATEST_DAYS`）的用户书最多 6 本（`#latestReroll` 换一批，无则显示 `#latestEmpty`）+ **下** `#cityFeaturedSec`「精品推荐」随机 6 本（公版优先、不足补用户书，`#cityReroll` 换一批避开上一批）（2026-12-23 按用户要求把最新发布移到精品推荐上面）；分区标题 `.city-sec-title` 蓝色竖条高亮、换一批 `.city-reroll` 蓝色描边高亮；删除搜索框上方「书城 / 发现本站所有小说」手机提示、搜索框上移并加蓝色边框高亮；搜索时隐藏分区、单网格显示命中结果 `#cityGrid` + 清除 × `#searchX` + 空结果建议；`sbLoadBooks()` 加载完成后重置 `cityPublicPick`/`cityLatestPick`；管理后台段评原文 `renderAdminComments()` 也按需加载涉及公版书正文。公版书章节无 `approved` 字段视为已上架、免审核即显示。首屏静态 JS 从 3.77MB 降到 23KB，实测 boot 136ms、书城导航 13ms。⚠️ 三套主测试把 `data/novels.js` 路由覆盖为空数组隔离真实书库；`tools/books-test.mjs` 专测真实书库（22 项：元信息轻量/12 正文文件/启动不加载正文/精品推荐6本+换一批/最新发布7天内筛选+换一批+排除超期/上下分区/搜索清除×/空结果建议/按需加载单本/阅读自动加书架/本地正文缓存/刷新命中缓存不发请求）。
 - **用户书**：存 Supabase `books` 表，注册登录即可写作，发布/下架走 REST API，**RLS 在服务端强制只能改自己的书**。
 - **彻底去掉了 GitHub token**：以前让作者填 token 是错误设计（普通用户不会用、且 token 有整库写权限不安全）。现在是标准的"注册登录"模式。
 
@@ -28,7 +28,7 @@ novel-site/
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
 ├── tools/smoke.mjs       # 主无头测试（301 项，mock Supabase API，手机视口，含章节级审核+三级评论+账号验证/找回密码/单设备登录+资料跨账户同步+搜索+按钮loading+Realtime全表即时同步+启动导航性能+待审核过滤+通知展示+全部驳回+书籍设置按钮+阅读自动加书架）
-├── tools/books-test.mjs  # 真实静态公版书库测试（21 项：元信息轻量/按需正文/本地缓存/精品推荐/最新发布7天内/换一批/搜索清除×/阅读自动加书架）
+├── tools/books-test.mjs  # 真实静态公版书库测试（22 项：元信息轻量/按需正文/本地缓存/精品推荐/最新发布7天内/换一批/搜索清除×/阅读自动加书架）
 ├── data/books/           # 12 本公版书正文（按书独立文件，点开阅读时按需加载）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
@@ -154,5 +154,5 @@ CHROME=/usr/bin/chromium node tools/import-test.mjs
 CHROME=/usr/bin/chromium node tools/desk-test.mjs
 # 期望：28 项 PASS，errors: none（手机390/桌面1280视口切换，验证两套布局）
 CHROME=/usr/bin/chromium node tools/books-test.mjs
-# 期望：21 项 PASS，errors: none（真实书库元信息轻量/按需正文/本地缓存/精品推荐/最新发布7天内/换一批/搜索清除×/阅读自动加书架）
+# 期望：22 项 PASS，errors: none（真实书库元信息轻量/按需正文/本地缓存/最新发布在精品推荐之上/换一批/搜索清除×/阅读自动加书架）
 ```
