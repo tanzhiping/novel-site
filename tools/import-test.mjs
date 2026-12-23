@@ -131,26 +131,6 @@ await p.waitForTimeout(300);
 t('removed local book deleted from localbooks', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').length === 1));
 t('removed local book body cache deleted', await p.evaluate((id) => !localStorage.getItem('yg-body-' + id), firstLocalId));
 
-// ---- 粘贴文字导入（UC 兜底）----
-await p.evaluate(() => location.hash = '#shelf');
-await p.waitForTimeout(200);
-t('paste import button on shelf', !!(await p.$('#shelfPasteBtn')));
-await p.click('#shelfPasteBtn');
-await p.waitForTimeout(150);
-t('paste modal opens', await p.$eval('#pasteModal', e => getComputedStyle(e).display !== 'none'));
-const pasteTxt = '第一章　初见\n粘贴导入的第一章正文。\n\n第二章　再会\n粘贴导入的第二章正文。';
-await p.fill('#pasteTitle', '粘贴测试书');
-await p.fill('#pasteText', pasteTxt);
-await p.click('#pasteParse');
-await p.waitForTimeout(300);
-t('paste import shows preview', await p.$eval('#importView', e => getComputedStyle(e).display !== 'none'));
-t('paste import title kept', await p.$eval('#impTitle', e => e.value === '粘贴测试书'));
-t('paste import detected 2 chapters', (await p.$$eval('.import-preview .ch-list div', els => els.length)) === 2);
-await p.click('#impSaveLocal');
-await p.waitForTimeout(500);
-t('paste import saved to localbooks', await p.evaluate(() => JSON.parse(localStorage.getItem('yg-localbooks') || '[]').some(b => b.title === '粘贴测试书')));
-t('paste import NOT published', rows.length === 0);
-
 console.log('errors:', errs.length ? errs : 'none');
 await b.close();
 process.exit(errs.length ? 1 : 0);

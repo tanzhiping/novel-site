@@ -551,7 +551,6 @@ body.hide-para .para-bubble { display: none !important; }
     <div class="grid" id="shelf"></div>
     <div class="empty-tip" id="shelfEmpty" style="display:none">书架还是空的<br>去书城发现好书，或导入本地小说（只给自己看）</div>
     <button class="newbook" id="shelfImportBtn" style="cursor:pointer">📥 导入本地小说（TXT / EPUB）</button>
-    <button class="newbook" id="shelfPasteBtn" style="cursor:pointer;margin-top:8px">📋 粘贴文字导入（UC 等浏览器可改用此项）</button>
     <input type="file" id="shelfImportFile" accept=".txt,.epub" style="position:absolute;left:-9999px;top:0;width:1px;height:1px;opacity:0">
     <a class="newbook" href="#city" style="margin-top:10px">＋ 去书城找书</a>
   </section>
@@ -777,18 +776,6 @@ body.hide-para .para-bubble { display: none !important; }
 </div>
 <!-- 统一应用内弹窗：轻提示 + 确认/输入 -->
 <div id="uiToast" class="ui-toast" style="display:none"></div>
-<!-- 粘贴文字导入（UC 等浏览器文件选择器异常时的兜底） -->
-<div id="pasteMask" class="cmt-mask" style="display:none"></div>
-<div id="pasteModal" class="nb-modal" style="display:none">
-  <div class="nb-head"><b>粘贴文字导入</b><button class="btn ghost" id="pasteClose" style="flex:none;padding:6px 12px">关闭</button></div>
-  <div class="nb-body">
-    <div class="rp-field"><label class="rp-label">书名（不填则取正文首行）</label><input id="pasteTitle" class="rp-select" placeholder="例如：我的小说" style="margin-top:0"></div>
-    <div class="rp-field"><label class="rp-label">小说正文（把 TXT 内容全选复制粘贴到这里）</label><textarea id="pasteText" class="rp-detail" style="min-height:180px" placeholder="第一章　开端&#10;正文内容……&#10;&#10;第二章　奇遇&#10;正文内容……"></textarea></div>
-    <button class="btn rp-submit" id="pasteParse">解析并预览</button>
-    <p class="ip-note">只保存在这台设备、只给你自己看，不会发布到网站。识别不到章节时整篇当一章。</p>
-  </div>
-</div>
-
 <div id="uiDialogMask" class="cmt-mask" style="display:none"></div>
 <div id="uiDialog" class="ui-dialog" style="display:none">
   <div class="ui-dialog-title" id="uiDialogTitle">提示</div>
@@ -799,13 +786,13 @@ body.hide-para .para-bubble { display: none !important; }
     <button class="btn" id="uiDialogOk">确定</button>
   </div>
 </div>
-<div class="buildver" id="buildVer">版本 20261223.2020-c0eb5a59</div>
+<div class="buildver" id="buildVer">版本 20261223.2303-d147c9f2</div>
 
 <!-- JSZip 仅导入 EPUB 时需要，按需注入（此标签不执行，仅携带版本化地址供 app.js 读取） -->
 <script id="jszipLazy" type="text/plain" src="vendor/jszip.min.js?v=acc7e41455"></script>
 <script src="config.js?v=9d8204fa2c"></script>
 <script src="data/novels.js?v=b08123753d"></script>
-<script src="app.js?v=4377400df6"></script>
+<script src="app.js?v=00f07d3c61"></script>
 <script>
 // 自检：若 app.js 成功执行会设置 window.__APP_OK__；否则 2 秒后给出可见提示
 setTimeout(function(){

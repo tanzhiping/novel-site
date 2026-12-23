@@ -1124,40 +1124,6 @@ if (shelfImpBtn && shelfImpFile) {
   shelfImpBtn.onclick = function(){ shelfImpFile.click(); };
   shelfImpFile.onchange = handleImportFile;
 }
-// 粘贴文字导入（UC 等浏览器文件选择器异常时的兜底）
-function openPasteModal() {
-  var t = $('#pasteTitle'), x = $('#pasteText');
-  if (t) t.value = '';
-  if (x) x.value = '';
-  var m = $('#pasteMask'); if (m) m.style.display = 'block';
-  var b = $('#pasteModal'); if (b) b.style.display = 'block';
-}
-function closePasteModal() {
-  var m = $('#pasteMask'); if (m) m.style.display = 'none';
-  var b = $('#pasteModal'); if (b) b.style.display = 'none';
-}
-(function bindPasteImport(){
-  var pb = $('#shelfPasteBtn'); if (pb) pb.onclick = openPasteModal;
-  var pm = $('#pasteMask'); if (pm) pm.onclick = closePasteModal;
-  var pc = $('#pasteClose'); if (pc) pc.onclick = closePasteModal;
-  var pp = $('#pasteParse'); if (pp) pp.onclick = function(){
-    var text = ($('#pasteText').value || '').trim();
-    if (!text) return toast('请先粘贴小说正文');
-    var title = ($('#pasteTitle').value || '').trim();
-    try {
-      var parsed = parseTxt(text, title); // title 留空时 parseTxt 自动从正文首行推断
-      if (!parsed.chapters.length) throw new Error('没有解析到任何章节内容');
-      importDraft = {
-        title: parsed.title || '导入的小说',
-        summary: parsed.summary || '',
-        tags: ['原创'],
-        chapters: parsed.chapters
-      };
-      closePasteModal();
-      showImportPreview();
-    } catch(err) { toast('解析失败：' + err.message); }
-  };
-})();
 // 搜索框：输入不即时过滤，点「搜索」按钮或回车后才执行搜索
 var searchEl = $('#searchInput');
 function citySearchNow() {
