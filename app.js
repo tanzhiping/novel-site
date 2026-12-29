@@ -171,17 +171,55 @@ var SUPA_READY = SUPA_URL.indexOf('YOUR_PROJECT') < 0 && SUPA_ANON.indexOf('YOUR
 
 var store = {
   get: function(k, d) { try { return val(JSON.parse(localStorage.getItem('yg-' + k)), d); } catch(e) { return d; } },
-  put: function(k, v) {
+  put: function(k, v, quiet) {
     try { localStorage.setItem('yg-' + k, JSON.stringify(v)); return true; }
     catch(e) {
-      try { toast('本机存储空间已满，请删除部分本地导入的小说或换张更小的头像'); } catch(e2){}
+      // quiet=true 用于发布成功后的草稿清理：线上已成功，不再弹「存储已满」误导用户
+      if (!quiet) {
+        try { toast('本机存储空间已满，请删除部分草稿、本地导入的小说或换张更小的头像'); } catch(e2){}
+      }
       console.error('本地存储写入失败', k, e);
       return false;
     }
   },
   del: function(k) { localStorage.removeItem('yg-' + k); }
 };
-var drafts = store.get('drafts', {});
+// 草稿按章独立 key 存储（yg-draft-<bookId>|<chId>），避免整本草稿一个大 key 反复重写撑爆 localStorage
+function draftKey(bookId, chId) { return 'draft-' + bookId + '|' + chId; }
+function saveDraftEntry(bookId, chId, entry) { return store.put(draftKey(bookId, chId), entry); }
+function removeDraftEntry(bookId, chId) { store.del(draftKey(bookId, chId)); }
+function removeBookDrafts(bookId) {
+  var prefix = 'yg-draft-' + bookId + '|', keys = [];
+  for (var i = 0; i < localStorage.length; i++) {
+    var k = localStorage.key(i);
+    if (k && k.indexOf(prefix) === 0) keys.push(k);
+  }
+  keys.forEach(function(k){ localStorage.removeItem(k); });
+}
+function loadDrafts() {
+  var d = {}, prefix = 'yg-draft-';
+  for (var i = 0; i < localStorage.length; i++) {
+    var k = localStorage.key(i);
+    if (!k || k.indexOf(prefix) !== 0) continue;
+    var sep = k.indexOf('|', prefix.length);
+    if (sep < 0) continue;
+    var bid = k.slice(prefix.length, sep), cid = k.slice(sep + 1);
+    var entry = null;
+    try { entry = JSON.parse(localStorage.getItem(k)); } catch(e) {}
+    if (entry) { d[bid] = obj(d[bid]); d[bid][cid] = entry; }
+  }
+  // 迁移旧版单一 yg-drafts（按章写回后删除旧键）
+  var old = store.get('drafts', null);
+  if (old && typeof old === 'object') {
+    Object.keys(old).forEach(function(bid){
+      var chs = obj(old[bid]);
+      Object.keys(chs).forEach(function(cid){ saveDraftEntry(bid, cid, chs[cid]); });
+    });
+    localStorage.removeItem('yg-drafts');
+  }
+  return d;
+}
+var drafts = loadDrafts();
 var progress = store.get('progress', {});
 var shelfIds = store.get('shelf', []); // 书架收藏的书 id 列表（本机）
 var LOCAL_BOOKS = store.get('localbooks', []); // 本机导入的书（只给自己看，不上服务器、不进书城）
@@ -3174,7 +3212,7 @@ async function unpublishBook() {
   try {
     await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(aBook.id), { method: 'DELETE', auth: true });
     var bookId = aBook.id;
-    delete drafts[bookId]; store.put('drafts', drafts);
+    delete drafts[bookId]; removeBookDrafts(bookId);
     delete progress[bookId]; store.put('progress', progress);
     await sbLoadBooks();
     toast('《' + aBook.title + '》已下架。');
@@ -3280,7 +3318,7 @@ function renderAuthorChapters() {
       var id = b.getAttribute('data-del');
       if (b.getAttribute('data-draft') === '1') {
         // 草稿：只删本机
-        delete drafts[aBook.id][id]; store.put('drafts', drafts); renderAuthorChapters();
+        delete drafts[aBook.id][id]; removeDraftEntry(aBook.id, id); renderAuthorChapters();
       } else {
         deletePublishedChapter(id);
       }
@@ -3351,9 +3389,16 @@ async function saveSplitChapters(draft) {
   var chs = splitChapters, stamp = Date.now();
   if (draft) {
     drafts[aBook.id] = obj(drafts[aBook.id]);
-    chs.forEach(function(c, i){ drafts[aBook.id]['up' + stamp + '-' + (i + 1)] = { title: c.title, body: c.body, draft: true }; });
-    store.put('drafts', drafts);
-    toast('已存入 ' + chs.length + ' 章草稿（仅本机）');
+    var saved = 0;
+    chs.forEach(function(c, i){
+      var cid = 'up' + stamp + '-' + (i + 1);
+      if (saveDraftEntry(aBook.id, cid, { title: c.title, body: c.body, draft: true })) {
+        drafts[aBook.id][cid] = { title: c.title, body: c.body, draft: true };
+        saved++;
+      }
+    });
+    if (saved < chs.length) toast('本机空间不足，仅存入 ' + saved + '/' + chs.length + ' 章草稿，建议直接发布或清理本机存储。');
+    else toast('已存入 ' + chs.length + ' 章草稿（仅本机）');
     splitChapters = null;
     $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters();
     return;
@@ -3383,8 +3428,8 @@ async function saveChapter(draft) {
   var id = val(editingId, 'ch' + Date.now());
   if (draft) {
     drafts[aBook.id] = obj(drafts[aBook.id]);
+    if (!saveDraftEntry(aBook.id, id, { title: title, body: body, draft: true })) return; // 写入失败已提示，不记入内存
     drafts[aBook.id][id] = { title: title, body: body, draft: true };
-    store.put('drafts', drafts);
     toast('草稿已存（本机）');
     $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters();
     return;
@@ -3401,7 +3446,7 @@ async function saveChapter(draft) {
       method: 'PATCH', auth: true, headers: { 'Prefer': 'return=representation' },
       body: JSON.stringify({ chapters: chapters, updated_at: new Date().toISOString() })
     });
-    if (drafts[aBook.id]) { delete drafts[aBook.id][id]; store.put('drafts', drafts); }
+    if (drafts[aBook.id]) { delete drafts[aBook.id][id]; removeDraftEntry(aBook.id, id); }
     await sbLoadBooks();
     aBook = bookById(aBook.id); // 刷新内存引用，确保列表显示最新内容
     toast(editingPublished ? '章节已更新并重新提交审核，通过后读者可见。' : '章节已提交，待管理员审核通过后读者可见。');
@@ -3437,7 +3482,7 @@ async function deletePublishedChapter(chId) {
       body: JSON.stringify({ chapters: chapters, updated_at: new Date().toISOString() })
     });
     // 清掉本机可能存在的对应草稿/进度
-    if (drafts[aBook.id]) { delete drafts[aBook.id][chId]; store.put('drafts', drafts); }
+    if (drafts[aBook.id]) { delete drafts[aBook.id][chId]; removeDraftEntry(aBook.id, chId); }
     if (progress[aBook.id] && progress[aBook.id].chId === chId) { delete progress[aBook.id]; store.put('progress', progress); }
     await sbLoadBooks();
     aBook = bookById(aBook.id);

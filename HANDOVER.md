@@ -25,7 +25,7 @@ novel-site/
 ├── supabase/features.sql # 点赞(每人一次可取消)+评论审核+通知（在 admin.sql/comments.sql 之后执行）
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
-├── tools/smoke.mjs       # 主无头测试（334 项，mock Supabase API，手机视口，含章节级审核+三级评论+账号验证/找回密码/单设备登录+资料跨账户同步+搜索+按钮loading+Realtime全表即时同步+启动导航性能+待审核过滤+通知展示+全部驳回+书籍设置按钮+阅读自动加书架）
+├── tools/smoke.mjs       # 主无头测试（337 项，mock Supabase API，手机视口，含章节级审核+三级评论+账号验证/找回密码/单设备登录+资料跨账户同步+搜索+按钮loading+Realtime全表即时同步+启动导航性能+待审核过滤+通知展示+全部驳回+书籍设置按钮+阅读自动加书架）
 ├── data/books/           # 12 本公版书正文（184 个 <id>/<chId>.js 按章文件，阅读按需加载单章；整本冗余文件已删）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
@@ -123,6 +123,8 @@ novel-site/
 - **书库清空（2026-12-30）**：按用户要求删除全部静态书籍数据与入口——`data/novels.js`、`data/novels.json`、`data/books/`（含 3 部原创小说 22 章）、`tools/books-test.mjs`；`index.html` 去掉 novels.js 脚本标签，`tools/version.mjs` 移出 novels.js。app.js 的静态书库逻辑保留且兼容空库，便于日后恢复。书城现只显示用户发布的书；测试为 smoke 326 / desk-test 28 / import-test 33。
 
 - **写新章节支持上传 TXT 自动分章（2026-12-30）**：`editChapter(null)` 写新章节编辑器顶部新增「📥 上传 TXT 按章拆分」按钮与 `#chUploadFile`（`accept=".txt,text/plain"`），复用现有 `readFileAsText` + `chaptersFromLines` / `chapterHeading` 识别「第X章/回/节/Chapter N/1. 标题」等章节标题；解析后进入 `#editor` 内的分章预览（识别章数、总字数、章节目录，最多展示前 100 章但保存全部），可「全部存草稿」（写入 `drafts[aBook.id]`，id 前缀 `up<时间戳>-<序号>`）、「全部发布」（一次性 PATCH 追加全部章节，每章 `approved:false` 待审核，`sortChapters` 排序）或取消。smoke 增至 334 项（新增 8 条上传分章断言）。
+
+- **localStorage 存储满根治（2026-12-30）**：①草稿持久化由单一 `yg-drafts` 大 key 改为**按章独立 key** `yg-draft-<bookId>|<chId>`（`draftKey`/`saveDraftEntry`/`removeDraftEntry`/`removeBookDrafts`/`loadDrafts`），内存 `drafts` 结构不变、启动兼容旧 `yg-drafts` 自动迁移后删旧键；单章存草稿/删草稿不再重写整本草稿，彻底避免整本上传草稿撑爆 5MB 配额。②`store.put(k,v,quiet)` 支持静默模式，发布成功后清理草稿（`removeDraftEntry`）不再弹「存储已满」误导（线上已提交成功）。③「全部存草稿」检查每条 `saveDraftEntry` 返回值，部分失败时如实提示「仅存入 X/Y 章，建议直接发布」；单章 `saveChapter(true)` 写入失败不记入内存、不假成功。④提示文案补上「草稿」：「本机存储空间已满，请删除部分草稿、本地导入的小说或换张更小的头像」。smoke 增至 337 项（新增 3 条存储满断言）。
 ## 常见坑（都踩过）
 
 1. ES5 兼容：老安卓浏览器不支持 `?.`/`??`（Chrome 80+）、`type="module"`（Chrome 61+），会**整脚本不解析**导致空书架。app.js 保持无 `?.`/`??`/顶层 await/module，用 `val()`/`obj()` 辅助 + polyfill。index.html 有自检：2.5s 后 `window.__APP_OK__` 未置位则显示红字提示。
@@ -161,7 +163,7 @@ novel-site/
 ```sh
 cd novel-site && python3 -m http.server 5577 &
 CHROME=/usr/bin/chromium node tools/smoke.mjs
-# 期望：334 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
+# 期望：337 项 PASS，errors: none（mock 了 Supabase Auth + REST，无需真实后端）
 CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：33 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，标准上传 accept，本地书正文缓存/阅读/无评论举报/清理，⋯设置按钮移出，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs

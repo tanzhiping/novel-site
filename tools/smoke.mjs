@@ -7,7 +7,7 @@ const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasT
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 // 忽略测试 mock 域名下 Realtime WebSocket 连接失败（test.supabase.co 无真实 DNS）
-page.on('console', (m) => { if (m.type() === 'error' && !/401/.test(m.text()) && !(expect400 && /400/.test(m.text())) && !/WebSocket connection to 'wss:\/\/test\.supabase\.co/.test(m.text())) errors.push('console: ' + m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' && !/401/.test(m.text()) && !(expect400 && /400/.test(m.text())) && !(expectQuota && /本地存储写入失败/.test(m.text())) && !/WebSocket connection to 'wss:\/\/test\.supabase\.co/.test(m.text())) errors.push('console: ' + m.text()); });
 page.on('dialog', (d) => d.dismiss());
 const t = (name, cond) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`);
 
@@ -62,6 +62,7 @@ let loginAccount = { uid: UID, email: 'author@test.com' }; // 测试用：passwo
 let loginDelay = 0; // 测试用：登录接口延迟毫秒（观察"登录中…"）
 let loginFail = false; // 测试用：登录接口返回 400（观察失败复原）
 let expect400 = false; // 测试用：故意触发 400 时忽略浏览器 console 噪声
+let expectQuota = false; // 测试用：故意触发 QuotaExceededError 时忽略 console 噪声
 let consentRows = []; // 模拟 agreement_consents 表（原创承诺同意留痕）
 let reportRows = []; // 模拟 reports 表（举报）
 let reportHandleCalls = []; // 记录 handle_report 调用
@@ -766,8 +767,8 @@ const chapters = published ? (typeof published.chapters === 'string' ? JSON.pars
 t('all 3 chapters merged', chapters.length === 3);
 t('chapters stored in order 1,2,3', chapters.map((c) => c.title).join('|') === '第 1 章　一|第 2 章　二|第 3 章　三');
 t('published chapter cleared from device', await page.evaluate(() => {
-  const d = JSON.parse(localStorage.getItem('yg-drafts') || '{}');
-  return Object.values(d).every((cs) => !Object.values(cs).some((c) => c.title.includes('第一章')));
+  return Object.values(window.drafts).every((cs) => !Object.values(cs).some((c) => c.title.includes('第一章')))
+    && Object.keys(localStorage).filter(k => k.indexOf('yg-draft-') === 0).every(k => !localStorage.getItem(k).includes('第一章'));
 }));
 
 // ---- 已发布章节可再次编辑 ----
@@ -806,8 +807,9 @@ await page.fill('#chBody', '这是只存草稿不发布的内容。');
 await page.click('#chSave');
 await page.waitForTimeout(400);
 t('save-draft stored locally', await page.evaluate((id) => {
-  var d = JSON.parse(localStorage.getItem('yg-drafts') || '{}');
-  return Object.values(d).some(function(cs){ return cs[id] && cs[id].body === '这是只存草稿不发布的内容。'; });
+  var inMem = Object.values(window.drafts).some(function(cs){ return cs[id] && cs[id].body === '这是只存草稿不发布的内容。'; });
+  var inStore = Object.keys(localStorage).some(function(k){ return k.indexOf('yg-draft-') === 0 && (localStorage.getItem(k) || '').includes('这是只存草稿不发布的内容。'); });
+  return inMem && inStore;
 }, firstEditId));
 const afterDraft = rows.find((r) => r.id === created.id);
 const dChs = typeof afterDraft.chapters === 'string' ? JSON.parse(afterDraft.chapters) : afterDraft.chapters;
@@ -827,8 +829,8 @@ t('split preview lists chapter titles', (await page.textContent('.import-preview
 await page.click('#chupDraft');
 await page.waitForTimeout(350);
 t('split chapters saved as 3 separate drafts', await page.evaluate(() => {
-  const d = JSON.parse(localStorage.getItem('yg-drafts') || '{}');
-  return Object.values(d).some(cs => Object.keys(cs).filter(k => k.indexOf('up') === 0).length === 3);
+  const keys = Object.keys(localStorage).filter(k => k.indexOf('yg-draft-') === 0 && k.indexOf('|up') > 0);
+  return keys.length === 3 && Object.values(window.drafts).some(cs => Object.keys(cs).filter(k => k.indexOf('up') === 0).length === 3);
 }));
 // 再上传一次走「全部发布」
 await page.click('#newCh');
@@ -842,14 +844,46 @@ const upChs = typeof afterUp.chapters === 'string' ? JSON.parse(afterUp.chapters
 t('uploaded 3 chapters published as independent chapters', upChs.length === 6 && upChs.filter(c => c.title.indexOf('初来') >= 0 || c.title.indexOf('相逢') >= 0 || c.title.indexOf('别离') >= 0).length === 3);
 t('uploaded chapters sorted by chapter number', upChs.map(c => c.title).join('|').includes('第 1 章　一|第 1 章　初来|第 2 章　二|第 2 章　相逢|第 3 章　三|第 3 章　别离'));
 t('uploaded chapters pending approval', upChs.filter(c => c.id.indexOf('up') === 0).every(c => c.approved === false && c.draft === false));
+// ---- 本机存储满：文案含草稿、发布后清理静默、草稿写入失败不假成功 ----
+expectQuota = true;
+t('quota error message mentions drafts', await page.evaluate(() => {
+  let msg = '';
+  const orig = window.toast;
+  window.toast = function(m){ msg = m; };
+  // 临时制造超限：put 一个大 key 触发 QuotaExceededError（用 mock 覆盖 setItem 更可靠）
+  const origSet = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(){ throw new DOMException('QuotaExceededError', 'QuotaExceededError'); };
+  window.store.put('drafts', {});
+  Storage.prototype.setItem = origSet;
+  window.toast = orig;
+  return msg.indexOf('草稿') >= 0 && msg.indexOf('本地导入的小说') >= 0;
+}));
+t('quiet put does not toast on failure', await page.evaluate(() => {
+  let msg = '';
+  const orig = window.toast;
+  window.toast = function(m){ msg = m; };
+  const origSet = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(){ throw new DOMException('QuotaExceededError', 'QuotaExceededError'); };
+  const ok = window.store.put('drafts', {}, true);
+  Storage.prototype.setItem = origSet;
+  window.toast = orig;
+  return ok === false && msg === '';
+}));
+t('saveDraftEntry returns false on quota failure', await page.evaluate(() => {
+  const origSet = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(){ throw new DOMException('QuotaExceededError', 'QuotaExceededError'); };
+  const ok = window.saveDraftEntry('probe', 'c1', { title: 't', body: 'b', draft: true });
+  Storage.prototype.setItem = origSet;
+  return ok === false;
+}));
+expectQuota = false;
+
 // 恢复原有 3 章状态，避免影响后续基于 3 章的审核/驳回断言
 const rowToRestore = rows.find((r) => r.id === created.id);
 rowToRestore.chapters = upChs.filter((c) => c.id.indexOf('up') !== 0);
 await page.evaluate(() => {
-  const d = JSON.parse(localStorage.getItem('yg-drafts') || '{}');
-  Object.keys(d).forEach((bid) => Object.keys(d[bid]).forEach((cid) => { if (cid.indexOf('up') === 0) delete d[bid][cid]; }));
-  localStorage.setItem('yg-drafts', JSON.stringify(d));
-  window.drafts = d;
+  Object.keys(localStorage).filter(k => k.indexOf('yg-draft-') === 0 && k.indexOf('|up') > 0).forEach(k => localStorage.removeItem(k));
+  window.drafts = loadDrafts();
 });
 await page.evaluate(() => sbLoadBooks());
 await page.waitForTimeout(250);
