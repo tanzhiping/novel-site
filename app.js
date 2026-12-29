@@ -3384,6 +3384,36 @@ function showChapterSplitPreview(chs, fileName) {
   $('#chupDraft').onclick = function() { withBtnLoading(this, '保存中…', function(){ return saveSplitChapters(true); }); };
   $('#chupPublish').onclick = function() { withBtnLoading(this, '发布中…', function(){ return saveSplitChapters(false); }); };
 }
+// 单批正文上限（字符）：控制单次 PATCH 体积，避免大请求超时或触发服务端限制
+var CHUP_BATCH_CHARS = 20000;
+// 分批追加章节到线上：逐批串行 PATCH，失败时保留剩余章节可续传
+async function patchChaptersBatch(newEntries, onProgress) {
+  var done = 0, total = newEntries.length, stamp = Date.now();
+  while (done < total) {
+    var batch = [], chars = 0;
+    while (done + batch.length < total) {
+      var c = newEntries[done + batch.length];
+      var sz = (c.body || '').length;
+      if (batch.length && chars + sz > CHUP_BATCH_CHARS) break;
+      batch.push(c); chars += sz;
+    }
+    // 每批基于最新线上章节追加，避免覆盖前一批或他人改动
+    await sbLoadBooks();
+    var base = bookById(aBook.id);
+    var chapters = JSON.parse(JSON.stringify((base && base.chapters) || []));
+    batch.forEach(function(c, i){
+      chapters.push({ id: 'up' + stamp + '-' + (done + i + 1), title: c.title, body: c.body, words: c.body.length, draft: false, approved: false });
+    });
+    chapters = sortChapters(chapters);
+    await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(aBook.id), {
+      method: 'PATCH', auth: true, headers: { 'Prefer': 'return=minimal' },
+      body: JSON.stringify({ chapters: chapters, updated_at: new Date().toISOString() })
+    });
+    done += batch.length;
+    if (onProgress) onProgress(done, total);
+  }
+  return done;
+}
 async function saveSplitChapters(draft) {
   if (!aBook || aBook.owner_id !== myUid() || !splitChapters) return;
   var chs = splitChapters, stamp = Date.now();
@@ -3404,22 +3434,27 @@ async function saveSplitChapters(draft) {
     return;
   }
   if (!requireLogin()) return;
-  var chapters = JSON.parse(JSON.stringify(aBook.chapters || []));
-  chs.forEach(function(c, i){
-    chapters.push({ id: 'up' + stamp + '-' + (i + 1), title: c.title, body: c.body, words: c.body.length, draft: false, approved: false });
-  });
-  chapters = sortChapters(chapters);
+  var done = 0;
   try {
-    await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(aBook.id), {
-      method: 'PATCH', auth: true, headers: { 'Prefer': 'return=representation' },
-      body: JSON.stringify({ chapters: chapters, updated_at: new Date().toISOString() })
+    done = await patchChaptersBatch(chs, function(d, t){
+      var pb = $('#chupPublish'); if (pb) pb.textContent = '发布中… ' + d + '/' + t;
     });
     await sbLoadBooks();
     aBook = bookById(aBook.id);
-    toast('已发布 ' + chs.length + ' 章，待管理员审核通过后读者可见。');
+    toast('已发布 ' + done + ' 章，待管理员审核通过后读者可见。');
     splitChapters = null;
     $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); renderShelf(); renderCity();
-  } catch(e) { toast('发布失败：' + e.message); }
+  } catch(e) {
+    // 已成功的批次保留在线上，剩余未发布章节留在 splitChapters 供续传
+    splitChapters = chs.slice(done);
+    if (done > 0) {
+      toast('已发布 ' + done + '/' + chs.length + ' 章，剩余 ' + splitChapters.length + ' 章失败（' + e.message + '），可点「继续发布剩余」。');
+      showChapterSplitPreview(splitChapters, '剩余未发布章节（' + done + '/' + chs.length + ' 已发布）');
+      var pb2 = $('#chupPublish'); if (pb2) pb2.textContent = '继续发布剩余 ' + splitChapters.length + ' 章';
+    } else {
+      toast('发布失败：' + e.message);
+    }
+  }
 }
 async function saveChapter(draft) {
   if (!aBook || aBook.owner_id !== myUid()) return toast('只能编辑自己书里的章节');

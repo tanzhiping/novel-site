@@ -844,6 +844,22 @@ const upChs = typeof afterUp.chapters === 'string' ? JSON.parse(afterUp.chapters
 t('uploaded 3 chapters published as independent chapters', upChs.length === 6 && upChs.filter(c => c.title.indexOf('初来') >= 0 || c.title.indexOf('相逢') >= 0 || c.title.indexOf('别离') >= 0).length === 3);
 t('uploaded chapters sorted by chapter number', upChs.map(c => c.title).join('|').includes('第 1 章　一|第 1 章　初来|第 2 章　二|第 2 章　相逢|第 3 章　三|第 3 章　别离'));
 t('uploaded chapters pending approval', upChs.filter(c => c.id.indexOf('up') === 0).every(c => c.approved === false && c.draft === false));
+// 大批量章节（超单批字符上限）应分多次 PATCH，全部落地
+const patchBefore = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/rest/v1/books')).length;
+const bigChs = [1, 2, 3].map((n) => '第 ' + n + ' 章　大章' + n + '\n' + ('大章正文内容。').repeat(1600));
+const bigTxt = bigChs.join('\n\n');
+await page.click('#newCh');
+await page.waitForTimeout(200);
+await page.setInputFiles('#chUploadFile', { name: '大批量.txt', mimeType: 'text/plain', buffer: Buffer.from(bigTxt, 'utf8') });
+await page.waitForTimeout(350);
+await page.click('#chupPublish');
+await page.waitForTimeout(900);
+const patchAfter = calls.filter((c) => c.method === 'PATCH' && c.url.includes('/rest/v1/books')).length;
+t('large upload split into multiple PATCH batches', patchAfter - patchBefore >= 2);
+const afterBig = rows.find((r) => r.id === created.id);
+const bigStored = typeof afterBig.chapters === 'string' ? JSON.parse(afterBig.chapters) : afterBig.chapters;
+t('all batched chapters persisted', bigStored.length === 9 && bigStored.filter((c) => c.title.indexOf('大章') >= 0).length === 3);
+
 // ---- 本机存储满：文案含草稿、发布后清理静默、草稿写入失败不假成功 ----
 expectQuota = true;
 t('quota error message mentions drafts', await page.evaluate(() => {
@@ -880,7 +896,7 @@ expectQuota = false;
 
 // 恢复原有 3 章状态，避免影响后续基于 3 章的审核/驳回断言
 const rowToRestore = rows.find((r) => r.id === created.id);
-rowToRestore.chapters = upChs.filter((c) => c.id.indexOf('up') !== 0);
+rowToRestore.chapters = bigStored.filter((c) => c.id.indexOf('up') !== 0);
 await page.evaluate(() => {
   Object.keys(localStorage).filter(k => k.indexOf('yg-draft-') === 0 && k.indexOf('|up') > 0).forEach(k => localStorage.removeItem(k));
   window.drafts = loadDrafts();
