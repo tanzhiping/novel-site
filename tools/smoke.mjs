@@ -814,6 +814,48 @@ const dChs = typeof afterDraft.chapters === 'string' ? JSON.parse(afterDraft.cha
 t('save-draft did NOT change online', dChs.find((c) => c.id === firstEditId).body === '第一章正文（已修改）。');
 t('draft badge shown on chapter', (await page.textContent('#authorChapters')).includes('有未发布修改'));
 
+// ---- 写新章节：上传 TXT 按章拆分成独立章节 ----
+await page.click('#newCh');
+await page.waitForTimeout(200);
+t('chapter upload button present in new-chapter editor', !!(await page.$('#chUploadBtn')));
+t('chapter upload input uses extension accept', (await page.$eval('#chUploadFile', e => e.getAttribute('accept'))) === '.txt,text/plain');
+const upTxt = '第 1 章　初来\n初来正文内容。\n\n第 2 章　相逢\n相逢正文内容。\n\n第 3 章　别离\n别离正文内容。';
+await page.setInputFiles('#chUploadFile', { name: '上传分章.txt', mimeType: 'text/plain', buffer: Buffer.from(upTxt, 'utf8') });
+await page.waitForTimeout(350);
+t('split preview shows 3 chapters', (await page.textContent('#editor')).includes('识别到 3 章') && (await page.$$eval('.import-preview .ch-list div', els => els.length)) === 3);
+t('split preview lists chapter titles', (await page.textContent('.import-preview .ch-list')).includes('相逢'));
+await page.click('#chupDraft');
+await page.waitForTimeout(350);
+t('split chapters saved as 3 separate drafts', await page.evaluate(() => {
+  const d = JSON.parse(localStorage.getItem('yg-drafts') || '{}');
+  return Object.values(d).some(cs => Object.keys(cs).filter(k => k.indexOf('up') === 0).length === 3);
+}));
+// 再上传一次走「全部发布」
+await page.click('#newCh');
+await page.waitForTimeout(200);
+await page.setInputFiles('#chUploadFile', { name: '上传发布.txt', mimeType: 'text/plain', buffer: Buffer.from(upTxt, 'utf8') });
+await page.waitForTimeout(350);
+await page.click('#chupPublish');
+await page.waitForTimeout(600);
+const afterUp = rows.find((r) => r.id === created.id);
+const upChs = typeof afterUp.chapters === 'string' ? JSON.parse(afterUp.chapters) : afterUp.chapters;
+t('uploaded 3 chapters published as independent chapters', upChs.length === 6 && upChs.filter(c => c.title.indexOf('初来') >= 0 || c.title.indexOf('相逢') >= 0 || c.title.indexOf('别离') >= 0).length === 3);
+t('uploaded chapters sorted by chapter number', upChs.map(c => c.title).join('|').includes('第 1 章　一|第 1 章　初来|第 2 章　二|第 2 章　相逢|第 3 章　三|第 3 章　别离'));
+t('uploaded chapters pending approval', upChs.filter(c => c.id.indexOf('up') === 0).every(c => c.approved === false && c.draft === false));
+// 恢复原有 3 章状态，避免影响后续基于 3 章的审核/驳回断言
+const rowToRestore = rows.find((r) => r.id === created.id);
+rowToRestore.chapters = upChs.filter((c) => c.id.indexOf('up') !== 0);
+await page.evaluate(() => {
+  const d = JSON.parse(localStorage.getItem('yg-drafts') || '{}');
+  Object.keys(d).forEach((bid) => Object.keys(d[bid]).forEach((cid) => { if (cid.indexOf('up') === 0) delete d[bid][cid]; }));
+  localStorage.setItem('yg-drafts', JSON.stringify(d));
+  window.drafts = d;
+});
+await page.evaluate(() => sbLoadBooks());
+await page.waitForTimeout(250);
+await page.evaluate(() => renderAuthorChapters());
+await page.waitForTimeout(150);
+
 // ---- 编辑书籍信息（简介/标签/书名/状态）----
 t('edit info button present', !!(await page.$('#aEditInfo')));
 await page.click('#aEditInfo');

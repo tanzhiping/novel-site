@@ -3299,15 +3299,82 @@ function editChapter(chId) {
   $('#authorChapters').style.display = 'none';
   $('#editor').style.display = 'block';
   $('#editor').innerHTML = '<h2>' + heading + '</h2>' +
+    (!chId ? '<div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn ghost" id="chUploadBtn" style="flex:none;padding:8px 12px">📥 上传 TXT 按章拆分</button><input type="file" id="chUploadFile" accept=".txt,text/plain" style="display:none"></div>' : '') +
     '<input id="chTitle" placeholder="章节标题（如：第 1 章　开局）" value="' + (existing ? esc(existing.title) : '') + '">' +
     '<textarea id="chBody" placeholder="正文…">' + (existing ? esc(existing.body) : '') + '</textarea>' +
     '<div class="bar"><button class="btn ghost" id="chCancel">放弃</button>' +
     '<button class="btn ghost" id="chSave">存草稿</button>' +
     '<button class="btn" id="chPublish">发布</button></div>' +
-    '<p class="pub-note">「存草稿」只留在本机、不对外；「发布」提交到线上（所有人可见）。已发布章节改完可先存草稿，确认后再发布覆盖。</p>';
+    '<p class="pub-note">「存草稿」只留在本机、不对外；「发布」提交到线上（所有人可见）。已发布章节改完可先存草稿，确认后再发布覆盖。上传 TXT 可按「第X章/回/节」等标题自动拆成独立章节。</p>';
   $('#chCancel').onclick = function() { $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); };
   $('#chSave').onclick = function() { withBtnLoading(this, '保存中…', function(){ return saveChapter(true); }); };
   $('#chPublish').onclick = function() { withBtnLoading(this, '发布中…', function(){ return saveChapter(false); }); };
+  var ub = $('#chUploadBtn'), uf = $('#chUploadFile');
+  if (ub && uf) { ub.onclick = function(){ uf.click(); }; uf.onchange = handleChapterUploadFile; }
+}
+// ---- 写新章节：上传 TXT 按章拆分成独立章节 ----
+var splitChapters = null;
+async function handleChapterUploadFile(e) {
+  var file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    var text = await readFileAsText(file);
+    var lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/);
+    var chs = chaptersFromLines(lines, '第 1 章').filter(function(c){ return c.body && c.body.trim(); });
+    if (!chs.length) return toast('没有识别到正文内容');
+    splitChapters = chs;
+    showChapterSplitPreview(chs, file.name || '上传文件');
+  } catch(err) { toast('读取失败：' + err.message); }
+}
+function showChapterSplitPreview(chs, fileName) {
+  var total = chs.reduce(function(s, c){ return s + c.words; }, 0);
+  $('#editor').innerHTML = '<div class="import-preview">' +
+    '<h2>上传分章预览</h2>' +
+    '<p class="sub">《' + esc(fileName) + '》识别到 ' + chs.length + ' 章 · 共 ' + total + ' 字。每章将保存为独立章节。</p>' +
+    '<div class="ip-chapters"><div class="ip-ch-head"><span>章节目录</span><span>共 ' + chs.length + ' 章</span></div>' +
+    '<div class="ch-list">' + chs.slice(0, 100).map(function(c, i) {
+      return '<div><span class="cn">' + (i + 1) + '.</span><span class="ct">' + esc(c.title) + '</span><span class="cw">' + c.words + ' 字</span></div>';
+    }).join('') + '</div></div>' +
+    (chs.length > 100 ? '<p class="sub">仅展示前 100 章，保存时会写入全部 ' + chs.length + ' 章。</p>' : '') +
+    '<div class="ip-bar"><button class="btn ghost" id="chupCancel">取消</button>' +
+    '<button class="btn ghost" id="chupDraft">全部存草稿</button>' +
+    '<button class="btn" id="chupPublish">全部发布</button></div>' +
+    '<p class="ip-note">「全部存草稿」只留在本机；「全部发布」提交到线上，每章需管理员审核通过后读者可见。</p>' +
+    '</div>';
+  $('#chupCancel').onclick = function() { splitChapters = null; $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); };
+  $('#chupDraft').onclick = function() { withBtnLoading(this, '保存中…', function(){ return saveSplitChapters(true); }); };
+  $('#chupPublish').onclick = function() { withBtnLoading(this, '发布中…', function(){ return saveSplitChapters(false); }); };
+}
+async function saveSplitChapters(draft) {
+  if (!aBook || aBook.owner_id !== myUid() || !splitChapters) return;
+  var chs = splitChapters, stamp = Date.now();
+  if (draft) {
+    drafts[aBook.id] = obj(drafts[aBook.id]);
+    chs.forEach(function(c, i){ drafts[aBook.id]['up' + stamp + '-' + (i + 1)] = { title: c.title, body: c.body, draft: true }; });
+    store.put('drafts', drafts);
+    toast('已存入 ' + chs.length + ' 章草稿（仅本机）');
+    splitChapters = null;
+    $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters();
+    return;
+  }
+  if (!requireLogin()) return;
+  var chapters = JSON.parse(JSON.stringify(aBook.chapters || []));
+  chs.forEach(function(c, i){
+    chapters.push({ id: 'up' + stamp + '-' + (i + 1), title: c.title, body: c.body, words: c.body.length, draft: false, approved: false });
+  });
+  chapters = sortChapters(chapters);
+  try {
+    await supaFetch('/rest/v1/books?id=eq.' + encodeURIComponent(aBook.id), {
+      method: 'PATCH', auth: true, headers: { 'Prefer': 'return=representation' },
+      body: JSON.stringify({ chapters: chapters, updated_at: new Date().toISOString() })
+    });
+    await sbLoadBooks();
+    aBook = bookById(aBook.id);
+    toast('已发布 ' + chs.length + ' 章，待管理员审核通过后读者可见。');
+    splitChapters = null;
+    $('#editor').style.display = 'none'; $('#authorChapters').style.display = 'block'; renderAuthorChapters(); renderShelf(); renderCity();
+  } catch(e) { toast('发布失败：' + e.message); }
 }
 async function saveChapter(draft) {
   if (!aBook || aBook.owner_id !== myUid()) return toast('只能编辑自己书里的章节');
