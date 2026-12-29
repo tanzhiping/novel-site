@@ -1,0 +1,1 @@
+window.__BOOK_CATALOGS__=window.__BOOK_CATALOGS__||{};window.__BOOK_CATALOGS__["g072"]=[{"id":"g072-ch1","title":"第一回 西王母瑶池开宴 天狼星月殿求姻","words":165184,"draft":false},{"id":"g072-ch2","title":"第三十回 吕军师献馘行宫 唐月君燕飨诸将","words":368395,"draft":false}];

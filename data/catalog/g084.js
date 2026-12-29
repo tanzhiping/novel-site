@@ -1,0 +1,1 @@
+window.__BOOK_CATALOGS__=window.__BOOK_CATALOGS__||{};window.__BOOK_CATALOGS__["g084"]=[{"id":"g084-ch1","title":"楔子","words":6606,"draft":false},{"id":"g084-ch2","title":"楔子","words":212,"draft":false}];

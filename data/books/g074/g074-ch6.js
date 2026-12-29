@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g074"]=window.__BOOK_BODIES__["g074"]||{};window.__BOOK_BODIES__["g074"]["g074-ch6"]="春夜愁生枕畔孤，春闺留月满庭无。\n\n思空架上书何限，恨落胸中泪不无。\n\n裘马长衢谁氏子，管弦中夜几家炉。\n\n妾生自许元龙傲，不作乾坤一腐儒。\n\n大座师提起笔来批道：“此卷神倾意豁，绝不似闺中少妇口吻，逼真佳品，取冠多士。”";

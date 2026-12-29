@@ -1,4 +1,4 @@
-// 校验真实静态公版书库：元信息轻量、随机6本+换一批、搜索命中全部12本、正文按需加载
+// 校验真实静态公版书库：311 本元信息轻量、目录按书懒加载、随机6本+换一批、搜索命中全部、正文按需加载
 import pkg from '../node_modules/playwright-core/index.js';
 import fs from 'node:fs';
 const { chromium } = pkg;
@@ -16,15 +16,25 @@ await page.reload({ waitUntil: 'load' });
 await page.waitForFunction(() => !!window.__APP_OK__);
 
 const meta = JSON.parse(fs.readFileSync('data/novels.json', 'utf-8'));
-t('novels.json has 12 books (meta only)', meta.length === 12 && meta.every(b => b.chapters.every(c => !c.body)));
-t('novels.js is lightweight (<100KB)', fs.statSync('data/novels.js').size < 100000);
+const legacy = meta.filter(b => b.chapters.length > 0);
+const lazy = meta.filter(b => b.chapters.length === 0 && b.chapterCount > 0);
+t('novels.json has 311 books (12 legacy + 299 lazy catalog, meta only)', meta.length === 311 && legacy.length === 12 && lazy.length === 299 && meta.every(b => b.chapters.every(c => !c.body)));
+t('novels.js is lightweight (<150KB for 311 books)', fs.statSync('data/novels.js').size < 150000);
 t('no redundant whole-book files', meta.every(b => !fs.existsSync('data/books/' + b.id + '.js')));
-t('per-chapter body files exist and are small', meta.every(b => b.chapters.every(c => {
+t('legacy per-chapter body files exist and are small', legacy.every(b => b.chapters.every(c => {
   const p = 'data/books/' + b.id + '/' + c.id + '.js';
   return fs.existsSync(p) && fs.statSync(p).size < 80000;
 })));
+t('lazy catalog files exist for all 299 new books', lazy.every(b => {
+  const p = 'data/catalog/' + b.id + '.js';
+  if (!fs.existsSync(p)) return false;
+  const src = fs.readFileSync(p, 'utf-8');
+  const cat = JSON.parse(src.slice(src.lastIndexOf(']=[') + 2).replace(/;\s*$/, ''));
+  return cat.length === b.chapterCount && cat.every(c => fs.existsSync('data/books/' + b.id + '/' + c.id + '.js'));
+}));
 const loadedAtBoot = await page.evaluate(() => Object.keys(window.__BOOK_BODIES__ || {}).length);
-t('no book body loaded at boot (on-demand)', loadedAtBoot === 0);
+const catalogsAtBoot = await page.evaluate(() => Object.keys(window.__BOOK_CATALOGS__ || {}).length);
+t('no book body or catalog loaded at boot (on-demand)', loadedAtBoot === 0 && catalogsAtBoot === 0);
 
 // 书城上下分区：随便看看 6 本 + 最新发布（7 天内）
 await page.evaluate(() => location.hash = '#city');
@@ -57,7 +67,24 @@ await page.waitForTimeout(300);
 t('latest reroll changes 6 books', (await page.$$eval('#cityLatestGrid .book', bs => bs.length)) === 6 && (await page.$$eval('#cityLatestGrid .book .cover', bs => bs.map(b => b.textContent).join('|'))) !== latest1);
 await page.evaluate(() => { window.USER_BOOKS = []; window.rebuildBooks(); window.cityLatestPick = null; window.cityPublicPick = null; window.renderCity(); });
 
-// 搜索命中全部 12 本（含未在随机 6 本里的）+ 清除×
+// 搜索命中新增公版书（目录懒加载书籍也能被搜索到）+ 点开后目录与正文按需加载
+await page.fill('#searchInput', '镜花缘');
+await page.click('#searchClear');
+await page.waitForTimeout(250);
+const jhy = meta.find(b => b.title === '镜花缘');
+t('search finds newly added public-domain book', (await page.textContent('#cityGrid')).includes('镜花缘'));
+await page.evaluate((id) => location.hash = '#book/' + id, jhy.id);
+await page.waitForTimeout(300);
+t('lazy catalog loaded when opening new book', await page.evaluate((id) => !!(window.__BOOK_CATALOGS__ && window.__BOOK_CATALOGS__[id] && window.__BOOK_CATALOGS__[id].length > 0), jhy.id));
+t('new book detail shows chapter list', (await page.$$eval('#toc a', els => els.length)) > 0);
+await page.click('#bookStartRead');
+await page.waitForTimeout(700);
+t('new book body loads on demand', (await page.textContent('#sheet')).length > 100);
+await page.click('#searchX').catch(() => {});
+await page.evaluate(() => { location.hash = '#city'; });
+await page.waitForTimeout(250);
+
+// 搜索命中全部书（含未在随机 6 本里的）+ 清除×
 await page.fill('#searchInput', '西游记');
 t('search clear × appears when typing', await page.$eval('#searchX', e => getComputedStyle(e).display !== 'none'));
 await page.click('#searchClear');
@@ -80,6 +107,7 @@ await page.waitForTimeout(200);
 const xiyou = meta.find(b => b.title === '西游记');
 await page.evaluate((id) => location.hash = '#book/' + id, xiyou.id);
 await page.waitForTimeout(250);
+const beforeIds = await page.evaluate(() => Object.keys(window.__BOOK_BODIES__ || {}));
 const firstReq = [];
 const onFirstReq = (r) => { if (r.url().includes('data/books/')) firstReq.push(r.url()); };
 page.on('request', onFirstReq);
@@ -87,7 +115,8 @@ await page.click('#bookStartRead');
 await page.waitForTimeout(600);
 page.off('request', onFirstReq);
 const loadedIds = await page.evaluate(() => Object.keys(window.__BOOK_BODIES__ || {}));
-t('only clicked book body loaded on demand', loadedIds.length === 1 && loadedIds[0] === xiyou.id);
+const newIds = loadedIds.filter(id => beforeIds.indexOf(id) < 0);
+t('only clicked book body loaded on demand', newIds.length === 1 && newIds[0] === xiyou.id);
 t('first open fetches only a few chapter files (not whole book)', firstReq.length > 0 && firstReq.length <= 3 && firstReq.every(u => u.includes('/data/books/' + xiyou.id + '/')));
 t('reader shows chapter body after on-demand load', (await page.textContent('#sheet')).includes('混沌未分天地乱'));
 t('reading auto-adds book to shelf', await page.evaluate((id) => JSON.parse(localStorage.getItem('yg-shelf') || '[]').indexOf(id) >= 0, xiyou.id));

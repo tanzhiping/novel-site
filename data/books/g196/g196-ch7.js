@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g196"]=window.__BOOK_BODIES__["g196"]||{};window.__BOOK_BODIES__["g196"]["g196-ch7"]="三十八回　宋江智取无为军　张顺活捉黄文炳\n\n三十九回　还道村受三卷书　宋江遇九天玄女\n\n四十回　假李逵剪径劫单人　黑旋风沂岭杀四虎\n\n四十一回　锦豹子径逢戴宗　病関索街遇石秀\n\n四十二回　杨雄醉骂潘巧云　石秀智杀裴如海";

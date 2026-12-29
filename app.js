@@ -333,9 +333,10 @@ function avoidPrevious(ids, avoid, n) {
   }
   return ids.slice(0, n);
 }
+function hasChapters(b) { return (b && b.chapterCount > 0) || visibleChapters(b).length > 0; }
 function pickPublicCity(avoid) {
   // 公版书优先，不足 6 本时用用户书补齐（保证测试/小书库也有内容）
-  var pub = shuffleIds(PUBLIC_BOOKS.filter(function(b){ return visibleChapters(b).length > 0; }).map(function(b){ return b.id; }));
+  var pub = shuffleIds(PUBLIC_BOOKS.filter(hasChapters).map(function(b){ return b.id; }));
   var usr = shuffleIds(USER_BOOKS.filter(function(b){ return visibleChapters(b).length > 0; }).map(function(b){ return b.id; }));
   cityPublicPick = avoidPrevious(pub.concat(usr), avoid, CITY_REROLL_N);
   return cityPublicPick;
@@ -428,6 +429,27 @@ function migrateLocalBooks() {
   if (changed) store.put('localbooks', LOCAL_BOOKS);
 }
 var chapterBodyPromises = {};
+var catalogPromises = {};
+// 公版书章节目录按书懒加载：data/catalog/<id>.js（约 1~5KB/本），避免首屏 novels.js 膨胀
+function ensureCatalog(bookId) {
+  var b = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
+  if (!b || (b.chapters && b.chapters.length) || !b.chapterCount) return Promise.resolve(true);
+  if (catalogPromises[bookId]) return catalogPromises[bookId];
+  var p = new Promise(function(resolve) {
+    var s = document.createElement('script');
+    s.src = 'data/catalog/' + encodeURIComponent(bookId) + '.js' + (buildAssetVer() ? '?v=' + buildAssetVer() : '');
+    s.onload = function() {
+      var cat = window.__BOOK_CATALOGS__ && window.__BOOK_CATALOGS__[bookId];
+      if (cat) b.chapters = cat;
+      delete catalogPromises[bookId];
+      resolve(!!cat);
+    };
+    s.onerror = function() { delete catalogPromises[bookId]; resolve(false); };
+    document.head.appendChild(s);
+  });
+  catalogPromises[bookId] = p;
+  return p;
+}
 // 按章加载公版书正文：单章约 2~24KB（整本约 400KB），打开阅读器只取当前章及前后各一章
 function ensureChapterBody(bookId, chId) {
   var b = PUBLIC_BOOKS.find(function(x){ return x.id === bookId; });
@@ -993,13 +1015,22 @@ function renderShelf() {
   renderContinueCard(list);
 }
 // 书架顶部「继续阅读」卡片：取有阅读进度且有已上架章节的书
+var continueCatTried = {};
 function renderContinueCard(list) {
   var card = $('#continueCard'); if (!card) return;
   var pick = null, pct = 0;
   for (var i = 0; i < list.length; i++) {
     var b = list[i], p = progress[b.id];
+    if (!p || !p.chId || !hasChapters(b)) continue;
     var vis = visibleChapters(b);
-    if (!p || !p.chId || !vis.length) continue;
+    if (!vis.length) { // 目录未加载的公版书：加载后重绘一次（每本只尝试一次，防加载失败循环）
+      (function(bid){
+        if (continueCatTried[bid]) return;
+        continueCatTried[bid] = true;
+        ensureCatalog(bid).then(function(){ renderContinueCard(list); });
+      })(b.id);
+      continue;
+    }
     var idx = vis.findIndex(function(c){ return c.id === p.chId; });
     if (idx < 0) idx = 0;
     pick = b; pct = Math.round((idx + 1) / vis.length * 100);
@@ -1037,7 +1068,7 @@ function renderCity() {
   var featSec = $('#cityFeaturedSec'), latestSec = $('#cityLatestSec');
   var featHead = featSec ? featSec.querySelector('.city-sec-head') : null;
   var sx = $('#searchX'); if (sx) sx.style.display = (searchEl && searchEl.value) ? 'block' : 'none';
-  var cc = $('#deskCityCount'); if (cc) cc.textContent = (PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b){ return visibleChapters(b).length > 0; })).length;
+  var cc = $('#deskCityCount'); if (cc) cc.textContent = (PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b){ return hasChapters(b); })).length;
 
   if (q) {
     // 搜索结果：#cityGrid 在 #cityFeaturedSec 内，故只隐藏其标题栏，保留网格可见；「最新发布」整块隐藏
@@ -1045,7 +1076,7 @@ function renderCity() {
     if (featHead) featHead.style.display = 'none';
     if (latestSec) latestSec.style.display = 'none';
     var res = PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b) {
-      if (visibleChapters(b).length === 0) return false;
+      if (!hasChapters(b)) return false;
       var hay = [b.title, b.author, b.summary, (b.tags || []).join(' ')].join(' ').toLowerCase();
       return hay.indexOf(q) >= 0;
     });
@@ -1063,13 +1094,13 @@ function renderCity() {
   $('#cityEmpty').style.display = 'none';
   var byId = {};
   BOOKS.forEach(function(b){ byId[b.id] = b; });
-  var feat = cityPublicPick.map(function(id){ return byId[id]; }).filter(function(b){ return b && visibleChapters(b).length > 0; });
+  var feat = cityPublicPick.map(function(id){ return byId[id]; }).filter(function(b){ return b && hasChapters(b); });
   $('#cityGrid').innerHTML = feat.map(function(b){ return bookCard(b, 'city'); }).join('');
   $('#cityGrid').style.display = feat.length ? 'grid' : 'none';
   var rr = $('#cityReroll');
-  if (rr) rr.style.display = (PUBLIC_BOOKS.concat(USER_BOOKS).filter(function(b){ return visibleChapters(b).length > 0; }).length > CITY_REROLL_N) ? '' : 'none';
+  if (rr) rr.style.display = (PUBLIC_BOOKS.concat(USER_BOOKS).filter(hasChapters).length > CITY_REROLL_N) ? '' : 'none';
 
-  var latest = cityLatestPick.map(function(id){ return byId[id]; }).filter(function(b){ return b && visibleChapters(b).length > 0; });
+  var latest = cityLatestPick.map(function(id){ return byId[id]; }).filter(function(b){ return b && hasChapters(b); });
   $('#cityLatestGrid').innerHTML = latest.map(function(b){ return bookCard(b, 'city'); }).join('');
   $('#cityLatestGrid').style.display = latest.length ? 'grid' : 'none';
   var le = $('#latestEmpty'); if (le) le.style.display = latest.length ? 'none' : 'block';
@@ -1180,7 +1211,8 @@ function bookDetailActs(b) {
     '<button class="btn ghost" id="bookReportBtn" style="flex:0 0 auto;min-width:0;padding:11px 14px">🚩 举报</button>' +
     '</div>';
 }
-function openBook(id) {
+async function openBook(id) {
+  await ensureCatalog(id);
   var b = bookById(id);
   if (!b) return go('shelf');
   if (isLocalBookId(id)) return openContinue(id); // 本地书只保留基本阅读，不进详情页（无书评/举报）
@@ -1213,7 +1245,8 @@ function openBook(id) {
 // ---- 阅读器 ----
 var state = { book: null, ch: null, para: 0, readMode: store.get('readmode', 'scroll') };
 // 从书架/书城点书直接进入阅读：从上次读到的章节继续，没读过就从第一章
-function openContinue(bookId) {
+async function openContinue(bookId) {
+  await ensureCatalog(bookId);
   var b = readerBook(bookById(bookId));
   if (!b || !(b.chapters || []).length) return toast('这本书还没有已上架的章节');
   var p = progress[bookId];
@@ -1229,6 +1262,7 @@ function fillReaderBookInfo(b) {
   if (!isLocalBookId(b.id)) loadCommentCount(b.id, null, null, '#rpCmtCnt');
 }
 async function openReader(bookId, chId, preview) {
+  await ensureCatalog(bookId);
   // 本地导入书正文从统一缓存按需合并回章节对象
   if (isLocalBookId(bookId)) hydrateLocalBody(bookId);
   // 公版书正文按章按需加载：只取当前章及前后各一章（renderSheet 预渲染 3 章），首开从 400KB 降到约 40~60KB
@@ -2054,14 +2088,16 @@ async function renderAdminComments(box) {
   try {
     var rows = await supaFetch('/rest/v1/comments?select=*&order=created_at.desc', { auth: true });
     // 段评原文需要正文：按章加载涉及到的公版书章节（用户书正文本就在内存）
-    var needChs = [];
+    var needChs = [], needBooks = [];
     (rows || []).forEach(function(r){
       if (r.para === null || r.para === undefined || !r.chapter_id) return;
       if (isPublicBookId(r.book_id)) {
         var key = r.book_id + '|' + r.chapter_id;
         if (needChs.indexOf(key) < 0) needChs.push(key);
+        if (needBooks.indexOf(r.book_id) < 0) needBooks.push(r.book_id);
       }
     });
+    if (needBooks.length) await Promise.all(needBooks.map(ensureCatalog));
     if (needChs.length) {
       await Promise.all(needChs.map(function(k){ var p = k.split('|'); return ensureChapterBody(p[0], p[1]); }));
     }
@@ -2145,9 +2181,10 @@ function bindCmtTabs(box) {
 // ---- 书籍/章节举报（读者提交 → 管理员处理 → 站内通知）----
 var REPORT_REASONS = ['侵权', '辱骂', '暴力', '违法', '色情低俗', '垃圾广告', '诈骗', '其他'];
 var reportCtx = { bookId: null, chapters: [] };
-function openReportModal(bookId) {
+async function openReportModal(bookId) {
   if (isLocalBookId(bookId)) return; // 本地书不支持举报
   if (!requireLogin()) return;
+  await ensureCatalog(bookId);
   var b = bookById(bookId); if (!b) return;
   reportCtx = { bookId: bookId, chapters: sortChapters(visibleChapters(b)) };
   var body = $('#reportBody'); if (!body) return;

@@ -1,0 +1,1 @@
+window.__BOOK_CATALOGS__=window.__BOOK_CATALOGS__||{};window.__BOOK_CATALOGS__["g039"]=[{"id":"g039-ch1","title":"第一回增感触开卷述原因惓孝友立身定基础","words":2573,"draft":false},{"id":"g039-ch2","title":"第二回掇芹香知己遇恩师折荆枝孔怀伤幼弟","words":2545,"draft":false}];

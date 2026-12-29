@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g074"]=window.__BOOK_BODIES__["g074"]||{};window.__BOOK_BODIES__["g074"]["g074-ch9"]="春来罗帐晓风生，被底留寒梦弗成。\n\n几卷残书消漏点，半轮孤月伴愁城。\n\n鹃啼未语肠疑断，柳眼初开夜欲明。\n\n受用深闺长寂寞，卓家何处认琴声。\n\n大座师批道：“此卷珠玑错落，满纸淋漓，疑是陇西一流人物。”";

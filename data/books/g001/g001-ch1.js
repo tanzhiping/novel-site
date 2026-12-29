@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g001"]=window.__BOOK_BODIES__["g001"]||{};window.__BOOK_BODIES__["g001"]["g001-ch1"]="卷一　一回    黄金榜被劫骂主司　白日鬼飞灾生婢子\n\n卷一　二回    新贵惹秋风一场没趣　寒儒辞乡馆百事难成\n\n卷一　三回    艳婢说春情文章有用　船家生毒计甥舅无知\n\n卷一　四回    成进士债主冤家齐证罪　说仇人泥犁刀剑总生花";

@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g193"]=window.__BOOK_BODIES__["g193"]||{};window.__BOOK_BODIES__["g193"]["g193-ch39"]="王命窦妃，总我六师，敢有不庭，汝则正之。余氛不殄，为魅为蝮，以耗□我子弟，汝则屠戮之。";

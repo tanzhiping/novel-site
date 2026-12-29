@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g225"]=window.__BOOK_BODIES__["g225"]||{};window.__BOOK_BODIES__["g225"]["g225-ch29"]="“簪挂在梅梢月。”\n\n第八四又轮着痴珠，痴珠说的是：\n\n“手拈玉梅低说。”";

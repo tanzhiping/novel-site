@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g196"]=window.__BOOK_BODIES__["g196"]||{};window.__BOOK_BODIES__["g196"]["g196-ch4"]="廿五回　郓哥知情报武松　武松怒杀西门庆\n\n廿六回　母夜丫坡前卖淋酒　武松遇救得张青\n\n廿七回　武松威镇安平寨　施恩义夺快活林\n\n廿八回　施恩重霸孟州道　武松醉打蒋门神\n\n廿九回　施恩三进死囚牢　武松大闹飞云浦";

@@ -1,0 +1,1 @@
+window.__BOOK_CATALOGS__=window.__BOOK_CATALOGS__||{};window.__BOOK_CATALOGS__["g068"]=[{"id":"g068-ch1","title":"第一回　余尔陈","words":10106,"draft":false},{"id":"g068-ch2","title":"第二回　陈都宪","words":9675,"draft":false},{"id":"g068-ch3","title":"第三回　曲云仙","words":11426,"draft":false}];

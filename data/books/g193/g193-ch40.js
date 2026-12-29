@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g193"]=window.__BOOK_BODIES__["g193"]||{};window.__BOOK_BODIES__["g193"]["g193-ch40"]="昭昭夷庚，乃有樊仙。□我辱我，秽焰滔天。曰黄道姑，实仙之缘，糜我肢体，夺我粥□。众命近止，哀恫涟涟。";

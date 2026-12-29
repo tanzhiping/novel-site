@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g196"]=window.__BOOK_BODIES__["g196"]||{};window.__BOOK_BODIES__["g196"]["g196-ch5"]="三十回　都监血溅鸳鸯楼　武松夜走蜈蚣岭\n\n三十一回　孔家庄宋江救武松　清风山燕顺释宋江\n\n三十二回　宋江夜看小鳌山　花荣大闹清风寨\n\n三十三回　镇三山闹清〖青〗州道　霹雳火走瓦砾场";

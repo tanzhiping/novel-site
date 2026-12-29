@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g196"]=window.__BOOK_BODIES__["g196"]||{};window.__BOOK_BODIES__["g196"]["g196-ch2"]="十五回　杨志押送金银担　吴用智取生辰槓\n\n十六回　花和尚单打二龙山　青面兽双夺宝珠寺\n\n十七回　美髯公智赚插翅虎　宋公明私放晁天王\n\n十八回　林冲山寨大并伙　晁盖梁山称为主\n\n十九回　梁山泊义士尊晁盖　郓城县月夜走刘唐";

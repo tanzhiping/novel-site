@@ -1,0 +1,1 @@
+window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g074"]=window.__BOOK_BODIES__["g074"]||{};window.__BOOK_BODIES__["g074"]["g074-ch8"]="闲步春阶春意驰，春风春雨乱春时，\n\n相逢柳叶窥人眼，何处梅花入梦思。\n\n只影曾怜双袖薄，孤灯应恨独归迟。\n\n闺中寥落应惆怅，云树依稀可是诗。\n\n大座师批道：“此卷清新秀逸，不减开府参军，未易多得。”";
