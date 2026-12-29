@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g074"]=window.__BOOK_BODIES__["g074"]||{};window.__BOOK_BODIES__["g074"]["g074-ch7"]="诗多愁绪倚阑干，几帙藏书强自宽。\n\n柳絮入帘池影乱，梅花满地阁香残。\n\n一弯明月侵衣冷，半榻清风惹梦酸。\n\n芳草亦烦深户锁，不知春色为谁看。\n\n大座师批道：“此卷韵致琳琅，丰情荡漾，掷地有声，无非金石。”";

@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g266"]=window.__BOOK_BODIES__["g266"]||{};window.__BOOK_BODIES__["g266"]["g266-ch8"]="第七条曰，司令部总长，都督兼充。\n\n第八条曰，司令官分二种：中央司令官若干员，由都督亲任；地方司令官，由各地镇守军事长官兼充，禀承都督执行任务。\n\n第九条曰，司令部置幕僚，由司令官请都督札任，置收掌员两人，书记员四人，传递官四人。";

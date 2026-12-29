@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g001"]=window.__BOOK_BODIES__["g001"]||{};window.__BOOK_BODIES__["g001"]["g001-ch2"]="卷二　一回    一文钱活逼英雄　三杯酒随身缧绁\n\n卷二　二回    真人不犯邪淫戒　出狱重生故旧灾\n\n卷二　三回    挥金穴上官制下官　侠女娘谈父还成父\n\n卷二　四回    举罪废双侠报君恩　化贪痴一门成忠孝";

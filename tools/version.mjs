@@ -15,7 +15,6 @@ let html = fs.readFileSync(htmlPath, 'utf8');
 const assets = [
   'vendor/jszip.min.js',
   'config.js',
-  'data/novels.js',
   'app.js',
 ];
 

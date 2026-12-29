@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g266"]=window.__BOOK_BODIES__["g266"]||{};window.__BOOK_BODIES__["g266"]["g266-ch11"]="第二十二条曰，政事部置部长一人，副长一人，及七局如左：外务局、内务局、财政局、司法局、交通局、文事局、编制局。政事部条例另定之。";

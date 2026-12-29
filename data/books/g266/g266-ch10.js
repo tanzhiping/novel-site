@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g266"]=window.__BOOK_BODIES__["g266"]||{};window.__BOOK_BODIES__["g266"]["g266-ch10"]="第十九条曰，参谋部置参谋长一人，副长两人，参谋官若干人，由都督于将校中选深通军事学者亲任之。\n\n第二十条曰，参谋辅佐都督，参划防战及关于用兵一切事项。参谋部应行各事，经都督核准画诺后，即移送于各该部管主任部课执行。";

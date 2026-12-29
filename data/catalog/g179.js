@@ -1,1 +1,0 @@
-window.__BOOK_CATALOGS__=window.__BOOK_CATALOGS__||{};window.__BOOK_CATALOGS__["g179"]=[{"id":"g179-ch1","title":"第十二回　解重围偷儿报恩兼成伟绩　脱貔貅佳人换相并受荣封","words":1293,"draft":false},{"id":"g179-ch2","title":"第一回贡副使宽恩御变康公子大义诛凶","words":94547,"draft":false}];

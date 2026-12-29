@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g196"]=window.__BOOK_BODIES__["g196"]||{};window.__BOOK_BODIES__["g196"]["g196-ch3"]="二十回　虔婆醉打唐牛儿　宋江怒杀阎婆惜\n\n廿一回　闹〖阎〗婆大闹郓城县　朱仝义释宋公明\n\n廿二回　横海郡柴进留宾　景阳冈武松打虎\n\n廿三回　王婆贪贿说风情　郓歌〖哥〗不忿闹茶肆\n\n廿四回　王婆计啜西门庆　淫夫〖妇〗药酖武大郎";

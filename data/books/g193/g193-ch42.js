@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g193"]=window.__BOOK_BODIES__["g193"]||{};window.__BOOK_BODIES__["g193"]["g193-ch42"]="乃命臣段，仗剑鸣环。乃命臣黎，灭□除犴。小子蹻蹻，用阚于樊仙之岩。血溅衣殷，唱凯以还。";

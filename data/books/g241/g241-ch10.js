@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g241"]=window.__BOOK_BODIES__["g241"]||{};window.__BOOK_BODIES__["g241"]["g241-ch10"]="分“阳梦”30回，写明末魏忠贤由困厄、发迹到灭亡的经过。“阴梦”10回，叙魏忠贤死后在阴司所受的报应。此书仅有明崇祯元年(1628)刊本，至今未发现其他传本。原书题“长安道人国清编次”。";

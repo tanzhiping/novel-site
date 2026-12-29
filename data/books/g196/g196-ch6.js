@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g196"]=window.__BOOK_BODIES__["g196"]||{};window.__BOOK_BODIES__["g196"]["g196-ch6"]="三十四回　梁山泊吴用举戴宗　揭阳岭宋江逢李俊\n\n三十五回　及时雨会神行太保　黑旋风斗浪里白跃〖跳〗\n\n三十六回　浔阳楼宋江吟反诗　梁山泊戴宗传假名〖信〗\n\n三十七回　梁山泊好汉劫法场　白龙庙英雄小聚义";

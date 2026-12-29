@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g196"]=window.__BOOK_BODIES__["g196"]||{};window.__BOOK_BODIES__["g196"]["g196-ch1"]="十一回　梁山泊林冲落草　汴梁城杨志卖刀\n\n十二回　急先锋东廓争功　青面兽北京演武\n\n十三回　赤发鬼夜卧灵官殿　晁天王举义东溪村\n\n十四回　吴学究说三阮撞筹　公孙胜应七星聚义";

@@ -18,8 +18,6 @@ novel-site/
 ├── index.html            # 全部 UI（响应式双布局：手机移动式 + 桌面高端式；原生 CSS 暗色模式）
 ├── app.js                # 全部逻辑（ES5 兼容写法；Supabase Auth + REST；hash 路由）
 ├── config.js             # Supabase 配置：URL + anon key
-├── data/novels.json      # 公版书规范数据（生成 novels.js 用）
-├── data/novels.js        # 公版书同步加载版（window.__NOVELS__）
 ├── vendor/jszip.min.js   # JSZip 3.10.1（EPUB 解压用，本地化避免 CDN 依赖）
 ├── supabase/schema.sql   # 数据库表 + RLS 策略（在 Supabase SQL Editor 执行）
 ├── supabase/admin.sql    # 管理员审核权限（章节审核 + admins 表）
@@ -28,7 +26,6 @@ novel-site/
 ├── supabase/seed.sql     # 公版书初始数据（schema 之后执行）
 ├── tools/version.mjs     # 自动版本号：按内容 hash 打 ?v=，并写构建号到页面（部署前跑）
 ├── tools/smoke.mjs       # 主无头测试（326 项，mock Supabase API，手机视口，含章节级审核+三级评论+账号验证/找回密码/单设备登录+资料跨账户同步+搜索+按钮loading+Realtime全表即时同步+启动导航性能+待审核过滤+通知展示+全部驳回+书籍设置按钮+阅读自动加书架）
-├── tools/books-test.mjs  # 真实静态公版书库测试（31 项：元信息轻量/按需正文/本地缓存/随便看看/最新发布7天内/换一批/搜索清除×/阅读自动加书架）
 ├── data/books/           # 12 本公版书正文（184 个 <id>/<chId>.js 按章文件，阅读按需加载单章；整本冗余文件已删）
 ├── tools/import-test.mjs # 导入功能测试（自包含 TXT/EPUB 样本）
 └── tools/desk-test.mjs   # 响应式双 UI 测试（手机+桌面视口切换）
@@ -47,7 +44,7 @@ novel-site/
 5. **打版本号（每次改完前端必做）**：`node tools/version.mjs`。它按各资源内容 hash 自动更新 index.html 里的 `?v=`，并把构建号写进页面底部。文件改了 hash 就变（强制浏览器拉新），没改就不变（继续用缓存）——**不用再手动改版本号、用户也不用清缓存**。
 6. **上线**：`git add -A && git commit && git push`，Pages 1–2 分钟生效。
 
-> 版本机制：`tools/version.mjs` 对 vendor/jszip.min.js、config.js、data/novels.js、app.js 逐个算 SHA-256 前 10 位作 `?v=`；构建号=时间戳+全部 hash 的摘要。幂等：文件不变则 hash 不变。
+> 版本机制：`tools/version.mjs` 对 vendor/jszip.min.js、config.js、app.js 逐个算 SHA-256 前 10 位作 `?v=`；构建号=时间戳+全部 hash 的摘要。幂等：文件不变则 hash 不变。
 
 ## 数据格式
 
@@ -118,6 +115,8 @@ novel-site/
 - **本地书正文缓存 + 导入预览改版 + 搜索框醒目（2026-12 最新）**：①**正文缓存统一**：正文缓存从公版书扩展到**本地导入书**，统一写 `yg-body-<id>`。`cacheBody(bookId,bd,local)` 泛化原 `cachePublicBody`，公版书仍受 `body-lru` 最多 4 本淘汰，本地书加 `local-` 前缀**常驻不参与 LRU**、且从 `body-lru` 过滤；`saveImportedBook()` 先写正文缓存成功才把章节正文从 `yg-localbooks` 剥离（只留目录，避免双份占空间；写入失败则保留正文兜底）。`openReader()` 对本地书先 `hydrateLocalBody()` 按需合并回内存章节，`removeLocalBook()` 同步删 `yg-body-<id>`，删除本地书章节同步更新缓存；`migrateLocalBooks()` 启动时兼容旧数据（补章节 id、正文迁缓存）。⚠️ 原导入章节无 `id` 导致缓存键与目录定位异常，现保存时补 `c1/c2…` 稳定 id。②**导入预览卡片式改版**：`.import-preview` 卡片容器 + 头部图标统计，`.ip-main` 左封面(108px)/右表单分栏，`.ip-chapters` 章节目录带序号/标题/字数与隔行底色可滚动，底部 `.ip-bar` 明确「取消 / 加入我的书架」按钮。③**搜索框醒目无黄框**：`.searchbar input` 常态 2px 蓝框 + 浅蓝底 + 蓝阴影、按钮实心蓝，显式 `outline:none` 与 `-webkit-autofill` 覆盖去掉点击/输入时的黄色高亮；桌面端媒体查询不再把边框覆盖回普通 `--line`。
 
 - **本地书纯本地化（2026-12-23）**：①上传框保持标准 `accept=".txt,.epub,text/plain,application/epub+zip"` + `display:none`（曾为 UC 做的兼容改动已回退：实为浏览器未开「读取本地文件」权限所致）②**本地书只保留最基本本地功能**：`local-` 前缀书禁用全部联网/社交功能——`openBook()` 直接转 `openContinue()` 不进详情页、`openBookActions()` 隐藏 `#baDetail`/`#baReport` 只留「移出书架」、`fillReaderBookInfo()` 隐藏 `#rpCmtEntry` 书评入口且不取评论数、`chapterSegHtml()` 不渲染 `.para-bubble` 段评气泡、`decorateComments`/`loadCommentCount`/`openComment`/`renderBookCmt`/`afterCommentChange`/`openReportModal` 对本地书直接跳过；保留阅读（正文/目录/字号行距背景/进度）、加入移出书架、本地正文缓存。import-test 增至 33 项。
+
+- **公版书功能暂停（2026-12-29）**：按用户要求删除全部公版书数据——`data/novels.js`、`data/novels.json`、`data/books/`（10440 按章文件）、`data/catalog/`（299 目录文件）、`supabase/seed.sql`、`tools/books-test.mjs`；`index.html` 去掉 novels.js 脚本标签，`tools/version.mjs` 移出 novels.js。app.js 中公版书相关逻辑（PUBLIC_BOOKS/ensureCatalog/ensureChapterBody 等）保留且兼容空库，便于日后恢复。书城现只显示用户发布的书；测试为 smoke 326 / desk-test 28 / import-test 33。
 ## 常见坑（都踩过）
 
 1. ES5 兼容：老安卓浏览器不支持 `?.`/`??`（Chrome 80+）、`type="module"`（Chrome 61+），会**整脚本不解析**导致空书架。app.js 保持无 `?.`/`??`/顶层 await/module，用 `val()`/`obj()` 辅助 + polyfill。index.html 有自检：2.5s 后 `window.__APP_OK__` 未置位则显示红字提示。
@@ -161,6 +160,4 @@ CHROME=/usr/bin/chromium node tools/import-test.mjs
 # 期望：33 项 PASS，errors: none（TXT/EPUB 导入分章→预览→加入书架，标准上传 accept，本地书正文缓存/阅读/无评论举报/清理，⋯设置按钮移出，不发布，自包含样本）
 CHROME=/usr/bin/chromium node tools/desk-test.mjs
 # 期望：28 项 PASS，errors: none（手机390/桌面1280视口切换，验证两套布局）
-CHROME=/usr/bin/chromium node tools/books-test.mjs
-# 期望：31 项 PASS，errors: none（真实书库元信息轻量/按需正文/本地缓存/最新发布在随便看看之上/换一批/搜索清除×/阅读自动加书架）
 ```

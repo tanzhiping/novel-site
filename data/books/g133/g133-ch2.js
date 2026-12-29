@@ -1,1 +1,0 @@
-window.__BOOK_BODIES__=window.__BOOK_BODIES__||{};window.__BOOK_BODIES__["g133"]=window.__BOOK_BODIES__["g133"]||{};window.__BOOK_BODIES__["g133"]["g133-ch2"]="又评：\n\n世之最下流者，莫如龟与奴两种。然不明者，必曰奴愈于龟。予曰：“否，否！”为奴之人既忘廉耻，甘以妻、女供人下陈，是龟与奴兼而有之也，算来还是龟之高为奴一等！";
